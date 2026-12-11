@@ -6,14 +6,60 @@
 #include <fstream>
 #include <memory>
 #include <atomic>
+#include <sstream>
+#include <cstring>
+#if ORION_EMBEDDED
+#include <juce_gui_extra/juce_gui_extra.h>
+#include <BinaryData.h>
+#endif
 
 class PluginWindow final:public juce::DocumentWindow {
  public:PluginWindow(juce::String name,juce::AudioProcessorEditor* editor):DocumentWindow(name,juce::Colour(0xff222b28),closeButton){setUsingNativeTitleBar(true);setContentOwned(editor,true);centreWithSize(getWidth(),getHeight());setVisible(true);}
  void closeButtonPressed()override{setVisible(false);}
 };
 
+#if ORION_EMBEDDED
+class ComposerView final : public juce::WebBrowserComponent {
+ public:
+ explicit ComposerView(const Options& o):WebBrowserComponent(o){}
+ bool pageAboutToLoad(const juce::String& url) override {
+  const auto root=getResourceProviderRoot();
+  return url==root || url==root+"index.html" || url=="about:blank";
+ }
+ void newWindowAttemptingToLoad(const juce::String&) override {}
+};
+#endif
 class Player final : public juce::AudioAppComponent, private juce::Timer {
  juce::TextButton open{"Open session"},play{"Play"},stop{"Stop"},settings{"Audio device"},loadPlugin{"Load VST3"},pluginUI{"Plugin editor"},unload{"Unload plugin"},record{"Record WAV"},endRecord{"Stop recording"};
+#if ORION_EMBEDDED
+ std::unique_ptr<ComposerView> composer;
+ void bridgeStatus(const juce::String& message){if(composer)composer->emitEventIfBrowserIsVisible("orion-status",message);}
+ void setupComposer(){
+  using W=juce::WebBrowserComponent;
+  auto opts=W::Options{}.withBackend(W::Options::Backend::webview2)
+    .withNativeIntegrationEnabled()
+    .withResourceProvider([](const juce::String& path)->std::optional<W::Resource>{
+      const char* data=nullptr;int size=0;juce::String mime;
+      if(path=="/"||path=="/index.html"){data=BinaryData::index_html;size=BinaryData::index_htmlSize;mime="text/html; charset=utf-8";}
+      else if(path=="/icon.svg"){data=BinaryData::icon_svg;size=BinaryData::icon_svgSize;mime="image/svg+xml";}
+      else if(path=="/manifest.webmanifest"){data=BinaryData::manifest_webmanifest;size=BinaryData::manifest_webmanifestSize;mime="application/manifest+json";}
+      else return std::nullopt;
+      std::vector<std::byte> bytes(size_t(size),std::byte{0});std::memcpy(bytes.data(),data,size_t(size));
+      return W::Resource{std::move(bytes),mime};
+    })
+    .withEventListener("orion-session",[this](juce::var payload){
+      try{auto* obj=payload.getDynamicObject();if(!obj)throw std::runtime_error("Invalid session message");
+        auto text=obj->getProperty("text").toString();if(text.isEmpty()||text.getNumBytesAsUTF8()>32000000)throw std::runtime_error("Invalid or oversized session");
+        std::istringstream input(text.toStdString());auto s=orion::readSession(input);install(std::move(s));
+        bool start=bool(obj->getProperty("play"));
+        if(start){const juce::ScopedLock l(lock);resetLocked();engine->start();midi.reset();transport=true;}
+        bridgeStatus(start?"Native playback started.":"Native arrangement received.");
+      }catch(const std::exception& e){bridgeStatus("Native session rejected: "+juce::String(e.what()));}
+    })
+    .withEventListener("orion-stop",[this](juce::var){const juce::ScopedLock l(lock);resetLocked();bridgeStatus("Native playback stopped.");});
+  composer=std::make_unique<ComposerView>(opts);addAndMakeVisible(*composer);composer->goToURL(W::getResourceProviderRoot());
+ }
+#endif
  juce::ComboBox route,trackChoice,recordSource;juce::Label title,info,pluginInfo,recordInfo,routeLabel,trackLabel,recordLabel;
  std::unique_ptr<juce::FileChooser> chooser;
  std::unique_ptr<orion::Engine> engine=std::make_unique<orion::Engine>();
@@ -111,8 +157,15 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
   trackChoice.onChange=[this]{const juce::ScopedLock l(lock);chosenTrack=std::max(0,trackChoice.getSelectedId()-1);rebuildLocked();};
   record.onClick=[this]{chooser=std::make_unique<juce::FileChooser>("Save stereo 24-bit WAV",juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("ORION take.wav"),"*.wav");auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(safe&&f.getResult()!=juce::File())safe->beginRecording(f.getResult().withFileExtension("wav"));});};
   endRecord.onClick=[this]{finishRecording();};setAudioChannels(0,2);startTimerHz(5);
+#if ORION_EMBEDDED
+ setupComposer();setSize(1280,920);
+#endif
  }
- ~Player() override {stopTimer();shutdownAudio();finishRecording();removePlugin();diskThread.stopThread(5000);}
+ ~Player() override {
+#if ORION_EMBEDDED
+ composer.reset();
+#endif
+ stopTimer();shutdownAudio();finishRecording();removePlugin();diskThread.stopThread(5000);}
  void install(orion::Session s){{const juce::ScopedLock l(lock);session=std::move(s);loaded=true;chosenTrack=std::min(chosenTrack,int(session.tracks.size())-1);rebuildLocked();}updateTracks();play.setEnabled(true);stop.setEnabled(true);}
  void prepareToPlay(int block,double sr) override {
   const juce::ScopedLock l(lock);if(writer)recordingFault=true;sampleRate=sr;maxBlock=std::max(1,block);scratch.setSize(2,maxBlock);
@@ -142,10 +195,14 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
   play.setButtonText(running?"Playing":"Play");if(rec&&recordingFault.load()){finishRecording();return;}recordInfo.setText(rec?"Recording · "+juce::String(double(recordedFrames.load())/sr,1)+" s":"Recorder idle · 24-bit stereo WAV",juce::dontSendNotification);
  }
  void paint(juce::Graphics& g) override {g.fillAll(juce::Colour(0xff181e1c));}
- void resized() override {auto r=getLocalBounds().reduced(18);title.setBounds(r.removeFromTop(42));info.setBounds(r.removeFromTop(54));auto row=r.removeFromTop(42);open.setBounds(row.removeFromLeft(180).reduced(3));play.setBounds(row.removeFromLeft(100).reduced(3));stop.setBounds(row.removeFromLeft(100).reduced(3));settings.setBounds(row.removeFromLeft(150).reduced(3));r.removeFromTop(12);row=r.removeFromTop(42);loadPlugin.setBounds(row.removeFromLeft(150).reduced(3));pluginUI.setBounds(row.removeFromLeft(150).reduced(3));unload.setBounds(row.removeFromLeft(150).reduced(3));pluginInfo.setBounds(r.removeFromTop(30));row=r.removeFromTop(40);routeLabel.setBounds(row.removeFromLeft(100));route.setBounds(row.removeFromLeft(155).reduced(3));trackLabel.setBounds(row.removeFromLeft(120));trackChoice.setBounds(row.removeFromLeft(145).reduced(3));r.removeFromTop(12);row=r.removeFromTop(42);recordLabel.setBounds(row.removeFromLeft(120));recordSource.setBounds(row.removeFromLeft(160).reduced(3));record.setBounds(row.removeFromLeft(140).reduced(3));endRecord.setBounds(row.removeFromLeft(150).reduced(3));recordInfo.setBounds(r.removeFromTop(30));}
+ void resized() override {auto r=getLocalBounds().reduced(18);
+#if ORION_EMBEDDED
+ if(composer){composer->setBounds(r.removeFromTop(std::max(250,r.getHeight()-385)));r.removeFromTop(8);}
+#endif
+title.setBounds(r.removeFromTop(42));info.setBounds(r.removeFromTop(54));auto row=r.removeFromTop(42);open.setBounds(row.removeFromLeft(180).reduced(3));play.setBounds(row.removeFromLeft(100).reduced(3));stop.setBounds(row.removeFromLeft(100).reduced(3));settings.setBounds(row.removeFromLeft(150).reduced(3));r.removeFromTop(12);row=r.removeFromTop(42);loadPlugin.setBounds(row.removeFromLeft(150).reduced(3));pluginUI.setBounds(row.removeFromLeft(150).reduced(3));unload.setBounds(row.removeFromLeft(150).reduced(3));pluginInfo.setBounds(r.removeFromTop(30));row=r.removeFromTop(40);routeLabel.setBounds(row.removeFromLeft(100));route.setBounds(row.removeFromLeft(155).reduced(3));trackLabel.setBounds(row.removeFromLeft(120));trackChoice.setBounds(row.removeFromLeft(145).reduced(3));r.removeFromTop(12);row=r.removeFromTop(42);recordLabel.setBounds(row.removeFromLeft(120));recordSource.setBounds(row.removeFromLeft(160).reduced(3));record.setBounds(row.removeFromLeft(140).reduced(3));endRecord.setBounds(row.removeFromLeft(150).reduced(3));recordInfo.setBounds(r.removeFromTop(30));}
 };
 class App final:public juce::JUCEApplication {
- struct Window:juce::DocumentWindow {Window():DocumentWindow("ORION Native Preview",juce::Colour(0xff181e1c),allButtons){setUsingNativeTitleBar(true);setContentOwned(new Player(),true);centreWithSize(getWidth(),getHeight());setVisible(true);}void closeButtonPressed()override{juce::JUCEApplication::getInstance()->systemRequestedQuit();}};
+ struct Window:juce::DocumentWindow {Window():DocumentWindow("ORION Native Preview",juce::Colour(0xff181e1c),allButtons){setUsingNativeTitleBar(true);setContentOwned(new Player(),true);setResizable(true,true);centreWithSize(getWidth(),getHeight());setVisible(true);}void closeButtonPressed()override{juce::JUCEApplication::getInstance()->systemRequestedQuit();}};
  std::unique_ptr<Window> window;
  public:const juce::String getApplicationName()override{return "ORION Native Preview";}const juce::String getApplicationVersion()override{return "0.7.0";}void initialise(const juce::String&)override{window=std::make_unique<Window>();}void shutdown()override{window.reset();}
 };
