@@ -118,6 +118,13 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  auto identical=paired;identical.rack.clips[0].dryPath=assetName(0);identical.waves.pop_back();validatePackage(identical);check(identical.waves.size()==1,"Identical dry and wet content can share a managed asset");
  size_t count=0;forEachAsset(restored.rack,[&](std::string& ref){++count;ref="new-"+ref;});check(count==2&&restored.rack.clips[0].dryPath=="new-audio-2.wav","Remap wet and dry asset references");
  std::cout<<"Dry/wet recording provenance, portable assets and reference remapping passed\n";
+ {
+ MixState a;a.channels.resize(pkg.rack.channels.size());a.groups=pkg.rack.groups;auto b=a;b.channels[0].gain=.2f;b.channels[0].group=2;auto c=b;c.master=.3f;
+ MixHistory history;history.record(a);history.record(b);MixState next;check(history.undo(c,next)&&sameMix(next,b)&&history.undo(b,next)&&sameMix(next,a),"Mix undo");check(history.redo(a,next)&&sameMix(next,b),"Mix redo");history.record(b);check(history.future.empty(),"New edit clears redo");
+ auto saved=pkg.rack;saved.mixes.push_back({"A",a});saved.mixes.push_back({"B",b});auto round=readRack(writeRack(saved));check(round.mixes.size()==2&&sameMix(round.mixes[1].state,b)&&oldRack.mixes.empty(),"Named mix persistence and migration");check(studioTemplate(saved).mixes.empty(),"Template strips named mixes");
+ auto invalid=saved;invalid.mixes[1].name="A";rejectRack(invalid);invalid=saved;invalid.mixes[0].state.channels[0].gain=2;rejectRack(invalid);
+ std::cout<<"Mixer undo/redo, named snapshot recall, migration and validation passed\n";
+ }
  }
  {
  RecoveryManifest recovery{pkg.composition,pkg.rack,"2026-12-11 20:00:00"};
