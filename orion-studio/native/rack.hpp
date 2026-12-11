@@ -25,6 +25,7 @@ namespace orion {
 constexpr size_t rackMaxBytes=64*1024*1024;
 struct RackChannel {std::string id,name;float gain=.55f,pan=0,send=0;bool mute=false,solo=false;Automation automation;bool committed=false;std::array<LayerSettings,instrumentLayers> layers{};std::array<OutputRoutes,instrumentLayers> outputs{defaultOutputs(),defaultOutputs(),defaultOutputs(),defaultOutputs()};Performer performer;std::array<Sidechain,2> sidechains{};int group=-1;BleedRow bleed{};RoomPlacement placement;MicSettings microphones;SoundcheckSettings calibration;int midiChannel=0;};
 struct RackPlugin {int track=-1,slot=1;std::string description,state;std::vector<ParameterLane> automation;PluginAB comparison;};
+inline bool deferPlugin(bool safeOpen,bool fileAvailable)noexcept{return safeOpen||!fileAvailable;}
 struct Rack {Session session;float master=.7f;std::vector<RackChannel> channels;std::vector<RackPlugin> plugins;std::vector<ClipSpec> clips;uint32_t ensemble=1977;MasterSettings mastering;std::array<GroupSettings,groupCount> groups{{{"Drums",1,false},{"Instruments",1,false},{"Vocals",1,false},{"Room",1,false}}};RoomSettings room;TapeSettings tape;SessionLog log;HardwareSettings hardware;std::vector<NamedMix> mixes;};
 inline std::string sessionText(const Session& s){
  validate(s);std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(17);
