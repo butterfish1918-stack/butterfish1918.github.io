@@ -206,6 +206,22 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  auto bad=bleedRack;bad.channels[0].bleed[0]=spill;rejectRack(bad);bad=bleedRack;bad.channels[1].bleed[0].highpass=7000;rejectRack(bad);
  std::cout<<"Acoustic bleed delay, polarity, isolation, reciprocal routing and rack recall passed\n";
  }
+ {
+ RoomSettings room;room.enabled=true;room.width=10;room.depth=6;room.spill=.2f;room.reflection=.4f;
+ RoomPlacement source,target;source.sx=.2f;source.sy=.5f;target.mx=.5f;target.my=.5f;target.angle=180;target.directional=1;
+ auto paths=roomRoutes(room,source,target,false);
+ check(std::abs(paths[0].delayMs-3000./343.)<1e-4&&std::abs(paths[0].gain-.2f/3)<1e-6,"Room distance attenuation and propagation");
+ check(paths[1].delayMs>paths[0].delayMs&&paths[1].gain>0&&paths[1].gain<paths[0].gain,"Wall reflection distance and attenuation");
+ auto away=target;away.angle=0;check(roomRoutes(room,source,away,false)[0].gain<1e-6,"Directional rejection");
+ auto isolated=source;isolated.isolation=20;check(std::abs(roomRoutes(room,isolated,target,false)[0].gain-paths[0].gain*.1f)<1e-6,"Room isolation attenuation");
+ auto self=roomRoutes(room,source,target,true);check(self[0].gain==0&&self[1].gain>0,"Self reflections without duplicated direct signal");
+ auto dry=room;dry.reflection=0;check(!hasRoomPath(roomRoutes(dry,source,target,true)),"No self path with reflections disabled");
+ room.enabled=false;check(!hasRoomPath(roomRoutes(room,source,target,false)),"Room disabled");
+ room.enabled=true;target.mic=false;check(!hasRoomPath(roomRoutes(room,source,target,false)),"Microphone isolation switch");target.mic=true;
+ auto rr=grouped;rr.room=room;rr.channels[0].placement=source;rr.channels[1].placement=target;auto recalled=readRack(writeRack(rr));check(recalled.room.enabled&&recalled.room.width==10&&recalled.channels[0].placement.sx==.2f&&recalled.channels[1].placement.angle==180&&!oldRack.room.enabled,"Room persistence and backward migration");
+ auto invalid=rr;invalid.room.width=30;rejectRack(invalid);invalid=rr;invalid.channels[0].placement.isolation=80;rejectRack(invalid);
+ std::cout<<"Shared room geometry, propagation, directionality, isolation, reflections and recall passed\n";
+ }
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
