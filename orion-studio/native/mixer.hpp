@@ -2,18 +2,18 @@
 #include <algorithm>
 #include <cmath>
 #include <array>
+#include "automation.hpp"
 namespace orion {
 struct ChannelMix {
  float gain=.55f,pan=0,send=0,smoothedGain=0,smoothedPan=0,peakL=0,peakR=0;
  bool mute=false,solo=false;
  void reset(){smoothedGain=0;smoothedPan=pan;peakL=peakR=0;}
- void add(const float* l,const float* r,float* ml,float* mr,float* sl,float* sr,int n,bool anySolo) noexcept {
-  float target=(mute||(anySolo&&!solo))?0:gain;
+ void add(const float* l,const float* r,float* ml,float* mr,float* sl,float* sr,int n,bool anySolo,const Automation* lanes=nullptr,double step=0,double stepPerSample=0) noexcept {
   peakL=peakR=0;
-  for(int i=0;i<n;i++){smoothedGain+=.006f*(target-smoothedGain);smoothedPan+=.006f*(pan-smoothedPan);
+  for(int i=0;i<n;i++){double pos=step+i*stepPerSample;float g=lanes?automationAt((*lanes)[0],pos,gain):gain,p=lanes?automationAt((*lanes)[1],pos,pan):pan,sendNow=lanes?automationAt((*lanes)[2],pos,send):send;float target=(mute||(anySolo&&!solo))?0:g;smoothedGain+=.006f*(target-smoothedGain);smoothedPan+=.006f*(p-smoothedPan);
    float a=std::isfinite(l[i])?l[i]*smoothedGain*std::sqrt(std::max(0.f,1-smoothedPan)):0;
    float b=std::isfinite(r[i])?r[i]*smoothedGain*std::sqrt(std::max(0.f,1+smoothedPan)):0;
-   ml[i]+=a;mr[i]+=b;sl[i]+=a*send;sr[i]+=b*send;peakL=std::max(peakL,std::abs(a));peakR=std::max(peakR,std::abs(b));}
+   ml[i]+=a;mr[i]+=b;sl[i]+=a*sendNow;sr[i]+=b*sendNow;peakL=std::max(peakL,std::abs(a));peakR=std::max(peakR,std::abs(b));}
  }
 };
 class SendDelay {
