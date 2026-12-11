@@ -198,6 +198,13 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  auto batchRack=grouped;batchRack.channels[0].committed=true;batchRack.channels[1].committed=true;auto micTake=batchRack.clips[0];micTake.track=1;micTake.take=true;micTake.path="second-take.wav";batchRack.clips.push_back(micTake);auto batchRecall=readRack(writeRack(batchRack));check(batchRecall.channels[0].committed&&batchRecall.channels[1].committed&&batchRecall.clips.size()==2,"Multitrack committed rack recall");
  std::cout<<"Multitrack recording selection, source dependencies, shared timing and take recall passed\n";
  {
+ auto archive=batchRack;auto alt=archive.clips[0];alt.path="alternate.wav";alt.active=false;alt.rating=4;alt.comment="Second interpretation";alt.date="2026-12-11";archive.clips.push_back(alt);auto recall=readRack(writeRack(archive));check(recall.clips.size()==3&&!recall.clips.back().active&&recall.clips.back().rating==4&&recall.clips.back().comment==alt.comment,"Archived take recall");
+ auto invalid=archive;invalid.clips.back().active=true;rejectRack(invalid);
+ AudioData a,b;a.rate=b.rate=8000;a.left.assign(80,.2f);a.right=a.left;b.left.assign(80,.8f);b.right=b.left;auto comp=compPassage(a,b,.002,.008,.001);check(comp.left[0]==.2f&&comp.left[16]==.2f&&comp.left[40]==.8f&&comp.left[63]==.2f&&comp.left[79]==.2f&&a.left[40]==.2f&&b.left[40]==.8f,"Non-destructive passage comp and boundary fades");
+ bool rejected=false;try{compPassage(a,b,0,.01,.006);}catch(...){rejected=true;}check(rejected,"Invalid comp crossfade rejection");
+ std::cout<<"Take archive metadata, active selection validation and passage comp crossfades passed\n";
+ }
+ {
  BleedRoute spill{.2f,1,6000,0,0,false};validateBleed(spill,0,1,2);
  BleedPath path;path.prepare(spill,48000,true);
  std::array<float,128> srcL{},srcR{},dstL{},dstR{},scratchL{},scratchR{};srcL[0]=1;srcR[0]=.5f;
