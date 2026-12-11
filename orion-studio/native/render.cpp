@@ -4,6 +4,7 @@
 #include "rack.hpp"
 #include "latency.hpp"
 #include "package.hpp"
+#include "print.hpp"
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -100,6 +101,18 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  bool mismatch=false;try{auto changed=restoredPackage.rack.session;changed.bpm+=1;verifyCompositionSnapshot(restoredPackage.rack,changed,{"track-A","track-B"});}catch(...){mismatch=true;}check(mismatch,"Mismatched arrangement accepted");
  bool badIds=false;try{verifyCompositionSnapshot(restoredPackage.rack,restoredPackage.rack.session,{"track-B","track-A"});}catch(...){badIds=true;}check(badIds,"Mismatched track identity accepted");
  std::cout<<"Unified package, binary WAV preservation, snapshot consistency and malformed archive tests passed\n";
+ AudioData printData;printData.left.resize(6);printData.right.resize(6);PrintProgress printing;printing.skip=3;float pL[]={0,.1f,.2f,.3f},pR[]={0,-.1f,-.2f,-.3f};
+ printing.capture(printData,pL,pR,4,0);check(printing.written==1&&!printing.ready,"Print latency skip");
+ float qL[]={.4f,.5f,.6f,.7f},qR[]={-.4f,-.5f,-.6f,-.7f};printing.capture(printData,qL,qR,4,4);printing.capture(printData,pL,pR,4,8);
+ check(printing.ready&&!printing.failed&&printing.written==6&&printData.left[0]==.3f&&printData.left[4]==.7f&&printData.right[4]==-.7f&&printData.left[5]==0,"Print boundary and block continuity");
+ PrintProgress overs;float hot[]={1.1f};overs.capture(printData,hot,hot,1,0);check(overs.failed&&!overs.ready,"Print overload rejection");
+ PrintProgress gap;gap.capture(printData,pL,pR,4,1);check(gap.failed,"Print missing frame rejection");
+ auto studio=rack;studio.channels[0].committed=true;studio.clips[0].take=true;studio.plugins.push_back({0,3,"mic-model","state"});studio.plugins.push_back({0,4,"compressor","state"});studio.plugins.push_back({0,5,"tape","state"});studio.plugins.push_back({0,6,"extra recording FX","state"});
+ auto recalledStudio=readRack(writeRack(studio));check(recalledStudio.channels[0].committed&&recalledStudio.clips[0].take&&recalledStudio.plugins.back().slot==6&&recalledStudio.session.notes.size()==rack.session.notes.size(),"Recording chain and committed source persistence");
+ auto badStudio=studio;badStudio.clips.clear();rejectRack(badStudio);badStudio=studio;badStudio.clips.push_back(badStudio.clips[0]);rejectRack(badStudio);badStudio=studio;badStudio.plugins.back().slot=7;rejectRack(badStudio);badStudio=studio;badStudio.plugins.back().track=-1;rejectRack(badStudio);
+ auto archived=studio;archived.channels[0].committed=false;auto archivedRoundtrip=readRack(writeRack(archived));check(!archivedRoundtrip.channels[0].committed&&archivedRoundtrip.clips[0].take,"Archived take persistence");
+ auto studioPackage=pkg;studioPackage.rack=studio;studioPackage.rack.clips[0].path=assetName(0);std::ostringstream studioOut;writePackage(studioOut,studioPackage);std::istringstream studioIn(studioOut.str());check(readPackage(studioIn).rack.channels[0].committed,"Committed package recall");
+ std::cout<<"Recording print latency, overload rejection, recording insert slots and source/take persistence passed\n";
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
