@@ -1501,6 +1501,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
 #if ORION_EMBEDDED
  setupComposer();setSize(1200,920);
 #endif
+ layoutWorkspace();
  }
  ~Player() override {
 #if ORION_EMBEDDED
