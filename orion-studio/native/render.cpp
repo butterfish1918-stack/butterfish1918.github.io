@@ -3,6 +3,7 @@
 #include "mixer.hpp"
 #include "rack.hpp"
 #include "latency.hpp"
+#include "package.hpp"
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -89,6 +90,16 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  StereoDelay testDelay;testDelay.prepare(5);float xl[3]={1,0,0},xr[3]={1,0,0};testDelay.process(xl,xr,3);testDelay.clear();std::fill(xl,xl+3,0);std::fill(xr,xr+3,0);testDelay.process(xl,xr,3);check(xl[2]==0&&xr[2]==0,"Delay reset");
  bool invalidLatency=false;try{synthLatency[0]=maxCompensation;fxLatency[0]=1;planLatency(3,synthLatency,fxLatency,0);}catch(...){invalidLatency=true;}check(invalidLatency,"Latency bounds");
  std::cout<<"Plugin latency graph, cross-block stereo alignment, clip alignment and reset tests passed\n";
+ ProjectPackage pkg;pkg.composition=R"({"schema":"orion-studio","version":5,"tracks":[]})";pkg.rack=rack;pkg.rack.clips[0].path=assetName(0);pkg.waves={std::string("RIFF\0\0\0\0WAVE",12)+std::string("\0\xff\x01",3)};
+ std::ostringstream packageOut(std::ios::binary|std::ios::out);writePackage(packageOut,pkg);std::istringstream packageIn(packageOut.str(),std::ios::binary|std::ios::in);auto restoredPackage=readPackage(packageIn);
+ check(restoredPackage.composition==pkg.composition&&restoredPackage.waves==pkg.waves&&restoredPackage.rack.clips[0].path=="audio-1.wav"&&restoredPackage.rack.plugins[0].automation[0].index==17,"Complete project package roundtrip");
+ verifyCompositionSnapshot(restoredPackage.rack,restoredPackage.rack.session,{"track-A","track-B"});
+ auto rejectPackage=[&](ProjectPackage bad){bool rejected=false;try{std::ostringstream o;writePackage(o,bad);}catch(...){rejected=true;}check(rejected,"Invalid project package accepted");};
+ auto badPackage=pkg;badPackage.rack.clips[0].path="../outside.wav";rejectPackage(badPackage);badPackage=pkg;badPackage.waves[0]="not a WAV";rejectPackage(badPackage);badPackage=pkg;badPackage.waves.push_back(pkg.waves[0]);rejectPackage(badPackage);
+ bool truncated=false;try{auto bytes=packageOut.str();bytes.pop_back();std::istringstream input(bytes);readPackage(input);}catch(...){truncated=true;}check(truncated,"Truncated project accepted");
+ bool mismatch=false;try{auto changed=restoredPackage.rack.session;changed.bpm+=1;verifyCompositionSnapshot(restoredPackage.rack,changed,{"track-A","track-B"});}catch(...){mismatch=true;}check(mismatch,"Mismatched arrangement accepted");
+ bool badIds=false;try{verifyCompositionSnapshot(restoredPackage.rack,restoredPackage.rack.session,{"track-B","track-A"});}catch(...){badIds=true;}check(badIds,"Mismatched track identity accepted");
+ std::cout<<"Unified package, binary WAV preservation, snapshot consistency and malformed archive tests passed\n";
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
