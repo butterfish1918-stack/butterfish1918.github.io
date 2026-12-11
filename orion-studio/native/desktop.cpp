@@ -22,7 +22,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
  juce::AudioPluginFormatManager formats;std::unique_ptr<juce::AudioPluginInstance> plugin;std::unique_ptr<PluginWindow> editorWindow;
  orion::MidiTimeline midi;juce::MidiBuffer midiBuffer;juce::AudioBuffer<float> scratch;bool instrument=false,transport=false,pluginReady=false;int chosenTrack=0;
  juce::TimeSliceThread diskThread{"ORION WAV writer"};
- std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;bool recordMaster=false;int inputChannels=0;std::atomic<bool> recordingFault{false};std::atomic<uint64_t> recordedFrames{0};juce::File recordingFile;
+ std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;bool recordMaster=false;int inputChannels=0;std::atomic<bool> recordingFault{false},captureActive{false};std::atomic<uint64_t> recordedFrames{0};juce::File recordingFile;
  void setInfo(juce::String s){info.setText(s,juce::dontSendNotification);}
  void updateTracks(){trackChoice.clear(juce::dontSendNotification);for(int i=0;i<int(session.tracks.size());i++)trackChoice.addItem("Track "+juce::String(i+1),i+1);chosenTrack=std::clamp(chosenTrack,0,std::max(0,int(session.tracks.size())-1));trackChoice.setSelectedId(chosenTrack+1,juce::dontSendNotification);}
  void resetLocked(){transport=false;engine->stop();midi.reset();if(plugin&&pluginReady)plugin->reset();}
@@ -36,7 +36,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
   p.enableAllBuses();
   // Deliberately accept only simple stereo-output plugins. No sidechain or multi-out support.
   auto layout=p.getBusesLayout();
-  if(layout.outputBuses.size()!=1||layout.inputBuses.size()>(isInstrument?1:1))return false;
+  if(layout.outputBuses.size()!=1||layout.inputBuses.size()>1)return false;
   layout.outputBuses.set(0,juce::AudioChannelSet::stereo());
   if(layout.inputBuses.size()==1)layout.inputBuses.set(0,isInstrument?juce::AudioChannelSet::disabled():juce::AudioChannelSet::stereo());
   if(!p.setBusesLayout(layout))return false;
@@ -78,12 +78,12 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
   auto out=wav.createWriterFor(stream,juce::AudioFormatWriterOptions{}.withSampleRate(sr).withNumChannels(2).withBitsPerSample(24));
   if(!out){setInfo("Cannot create 24-bit WAV writer.");return;}
   auto w=std::make_unique<juce::AudioFormatWriter::ThreadedWriter>(out.release(),diskThread,65536);
-  {const juce::ScopedLock l(lock);if(sampleRate!=sr){setInfo("Audio rate changed; retry recording.");return;}writer=std::move(w);recordMaster=masterSource;recordingFile=f;recordingFault=false;recordedFrames=0;}
+  {const juce::ScopedLock l(lock);if(sampleRate!=sr){setInfo("Audio rate changed; retry recording.");return;}writer=std::move(w);recordMaster=masterSource;recordingFile=f;recordingFault=false;recordedFrames=0;captureActive=true;}
   record.setEnabled(false);endRecord.setEnabled(true);recordSource.setEnabled(false);setInfo("Recording "+f.getFileName()+" (no input monitoring).");
  }
  void finishRecording(){
   std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> old;
-  {const juce::ScopedLock l(lock);old=std::move(writer);}
+  {const juce::ScopedLock l(lock);captureActive=false;old=std::move(writer);}
   if(!old)return;old.reset();record.setEnabled(true);endRecord.setEnabled(false);recordSource.setEnabled(true);
   setInfo((recordingFault.load()?"Recording interrupted; partial WAV saved: ":"WAV saved: ")+recordingFile.getFullPathName());
  }
@@ -101,15 +101,15 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
   trackChoice.setEnabled(false);recordSource.addItem("Dry audio input",1);recordSource.addItem("Master output",2);recordSource.setSelectedId(1);
   play.setEnabled(false);stop.setEnabled(false);pluginUI.setEnabled(false);unload.setEnabled(false);endRecord.setEnabled(false);
   juce::addDefaultFormatsToManager(formats);midiBuffer.ensureSize(65536);diskThread.startThread();
-  open.onClick=[this]{chooser=std::make_unique<juce::FileChooser>("Open ORION render session",juce::File(),"*.orion-render");chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe=juce::Component::SafePointer<Player>(this)](const juce::FileChooser& f){if(!safe)return;auto file=f.getResult();if(!file.existsAsFile())return;try{std::ifstream in(file.getFullPathName().toStdString());auto s=orion::readSession(in);safe->install(std::move(s));safe->setInfo(file.getFileName()+" loaded");}catch(const std::exception& ex){safe->setInfo(juce::String(ex.what()));}});};
+  open.onClick=[this]{chooser=std::make_unique<juce::FileChooser>("Open ORION render session",juce::File(),"*.orion-render");auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(!safe)return;auto file=f.getResult();if(!file.existsAsFile())return;try{std::ifstream in(file.getFullPathName().toStdString());auto s=orion::readSession(in);safe->install(std::move(s));safe->setInfo(file.getFileName()+" loaded");}catch(const std::exception& ex){safe->setInfo(juce::String(ex.what()));}});};
   play.onClick=[this]{const juce::ScopedLock l(lock);if(loaded){resetLocked();engine->start();midi.reset();transport=true;}};
   stop.onClick=[this]{const juce::ScopedLock l(lock);resetLocked();};
   settings.onClick=[this]{finishRecording();juce::DialogWindow::LaunchOptions o;o.content.setOwned(new juce::AudioDeviceSelectorComponent(deviceManager,0,2,2,2,false,false,true,false));o.content->setSize(550,420);o.dialogTitle="Audio input / output";o.dialogBackgroundColour=juce::Colour(0xff222b28);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();};
-  loadPlugin.onClick=[this]{if(!juce::AlertWindow::showOkCancelBox(juce::MessageBoxIconType::WarningIcon,"Load VST3","Only select plugins you trust. This preview loads plugins in-process; a faulty plugin can crash ORION. Save your project first.","Continue","Cancel",this))return;chooser=std::make_unique<juce::FileChooser>("Select VST3 file or bundle",juce::File(),"*.vst3",false);chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles|juce::FileBrowserComponent::canSelectDirectories,[safe=juce::Component::SafePointer<Player>(this)](const juce::FileChooser& f){if(safe&&f.getResult()!=juce::File())safe->installPlugin(f.getResult());});};
+  loadPlugin.onClick=[this]{setInfo("Choose a trusted VST3 only; plugins run in-process. Save your project first.");chooser=std::make_unique<juce::FileChooser>("Select VST3 file or bundle",juce::File(),"*.vst3",false);auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles|juce::FileBrowserComponent::canSelectDirectories,[safe](const juce::FileChooser& f){if(safe&&f.getResult()!=juce::File())safe->installPlugin(f.getResult());});};
   pluginUI.onClick=[this]{if(!plugin)return;if(editorWindow){editorWindow->setVisible(true);editorWindow->toFront(true);return;}auto* ed=plugin->createEditorIfNeeded();if(ed)editorWindow=std::make_unique<PluginWindow>(plugin->getName(),ed);else setInfo("This plugin provides no custom editor.");};
   unload.onClick=[this]{removePlugin();};
   trackChoice.onChange=[this]{const juce::ScopedLock l(lock);chosenTrack=std::max(0,trackChoice.getSelectedId()-1);rebuildLocked();};
-  record.onClick=[this]{chooser=std::make_unique<juce::FileChooser>("Save stereo 24-bit WAV",juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("ORION take.wav"),"*.wav");chooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles,[safe=juce::Component::SafePointer<Player>(this)](const juce::FileChooser& f){if(safe&&f.getResult()!=juce::File())safe->beginRecording(f.getResult().withFileExtension("wav"));});};
+  record.onClick=[this]{chooser=std::make_unique<juce::FileChooser>("Save stereo 24-bit WAV",juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("ORION take.wav"),"*.wav");auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(safe&&f.getResult()!=juce::File())safe->beginRecording(f.getResult().withFileExtension("wav"));});};
   endRecord.onClick=[this]{finishRecording();};setAudioChannels(0,2);startTimerHz(5);
  }
  ~Player() override {stopTimer();shutdownAudio();finishRecording();removePlugin();diskThread.stopThread(5000);}
@@ -122,7 +122,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
  void releaseResources() override {const juce::ScopedLock l(lock);resetLocked();if(writer)recordingFault=true;if(plugin&&pluginReady){plugin->releaseResources();pluginReady=false;}}
  void getNextAudioBlock(const juce::AudioSourceChannelInfo& b) override {
   const juce::ScopedTryLock l(lock);
-  if(!l.isLocked()){b.clearActiveBufferRegion();return;}
+  if(!l.isLocked()){if(captureActive.load())recordingFault=true;b.clearActiveBufferRegion();return;}
   auto& buf=*b.buffer;int n=b.numSamples,offset=b.startSample;
   if(writer&&!recordMaster&&inputChannels>0&&buf.getNumChannels()>0){auto* a=buf.getReadPointer(0,offset);auto* c=inputChannels>1&&buf.getNumChannels()>1?buf.getReadPointer(1,offset):a;capture(a,c,n);}
   b.clearActiveBufferRegion();if(buf.getNumChannels()<2||n>maxBlock)return;
