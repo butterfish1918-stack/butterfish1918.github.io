@@ -203,6 +203,14 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  AudioData a,b;a.rate=b.rate=8000;a.left.assign(80,.2f);a.right=a.left;b.left.assign(80,.8f);b.right=b.left;auto comp=compPassage(a,b,.002,.008,.001);check(comp.left[0]==.2f&&comp.left[16]==.2f&&comp.left[40]==.8f&&comp.left[63]==.2f&&comp.left[79]==.2f&&a.left[40]==.2f&&b.left[40]==.8f,"Non-destructive passage comp and boundary fades");
  bool rejected=false;try{compPassage(a,b,0,.01,.006);}catch(...){rejected=true;}check(rejected,"Invalid comp crossfade rejection");
  std::cout<<"Take archive metadata, active selection validation and passage comp crossfades passed\n";
+ {
+ auto documented=archive;documented.log.title="Studio test";documented.log.artist="Ensemble";documented.log.stage=3;documented.log.checks=15;documented.log.notes="Room notes\nSecond line";documented.log.entries.push_back({"2026-12-11","First take"});auto recall=readRack(writeRack(documented));check(recall.log.title=="Studio test"&&recall.log.notes==documented.log.notes&&recall.log.entries[0].text=="First take"&&recall.log.checks==15&&oldRack.log.entries.empty(),"Session log persistence");
+ auto setup=studioTemplate(documented);check(setup.clips.empty()&&setup.session.notes.empty()&&!setup.channels[0].committed&&setup.log.title.empty()&&setup.plugins.size()==documented.plugins.size(),"Template strips project recordings and notes");
+ auto current=studioTemplate(grouped);current.session=grouped.session;current.log.title="New work";auto applied=applyStudioTemplate(setup,current);check(sessionText(applied.session)==sessionText(current.session)&&applied.log.title=="New work"&&applied.clips.empty(),"Template apply retains composition and log");
+ bool blocked=false;try{applyStudioTemplate(setup,documented);}catch(...){blocked=true;}check(blocked,"Template cannot overwrite takes");
+ check(recordingSheet(documented).find("First take")!=std::string::npos,"Recording sheet includes log");documented.log.stage=7;rejectRack(documented);
+ std::cout<<"Session log, recording sheet and protected studio template recall passed\n";
+ }
  }
  {
  BleedRoute spill{.2f,1,6000,0,0,false};validateBleed(spill,0,1,2);
