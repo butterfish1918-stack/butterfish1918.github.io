@@ -559,7 +559,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
       if(!info.frames)throw std::runtime_error("No complete audio frames");
       auto target=folder.getChildFile("Track "+juce::String(stream.track+1).paddedLeft('0',2)+(stream.dry?" - DRY":" - WET")+" - RECOVERED.wav");juce::TemporaryFile temp(target);
       {std::ofstream out(recoveryPath(temp.getFile()),std::ios::binary|std::ios::trunc);orion::salvageWave(input,out,info);out.close();if(!out||source.getSize()!=size)throw std::runtime_error("Source changed during recovery");}
-      auto verify=safe->openWave(temp.getFile());if(verify->sampleRate!=j.rate||uint64_t(verify->lengthInSamples)!=info.frames)throw std::runtime_error("Recovered WAV verification failed");verify.reset();
+      juce::WavAudioFormat format;auto verifyStream=temp.getFile().createInputStream();if(!verifyStream)throw std::runtime_error("Cannot reopen recovered WAV");std::unique_ptr<juce::AudioFormatReader> verify(format.createReaderFor(verifyStream.release(),true));if(!verify||verify->numChannels!=2||verify->sampleRate!=j.rate||uint64_t(verify->lengthInSamples)!=info.frames)throw std::runtime_error("Recovered WAV verification failed");verify.reset();
       if(target.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize recovered WAV");
       ++recovered;shortest=std::min(shortest,info.frames);longest=std::max(longest,info.frames);report<<target.getFileName()<<" | "<<juce::String(double(info.frames)/j.rate,3)<<" s | "<<(info.frames==j.frames?"expected length":"partial")<<"\n";
      }catch(const std::exception& e){report<<"Track "<<stream.track+1<<(stream.dry?" DRY":" WET")<<": "<<juce::String(e.what())<<"\n";}}
