@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'orion-studio/native/**'
+      - 'orion-studio/index.html'
       - '.github/workflows/orion-native.yml'
 permissions:
   contents: read
@@ -43,5 +44,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ORION-Native-Preview-Windows
+          path: build/OrionDesktop_artefacts/Release/*.exe
+          if-no-files-found: error
+  desktop-integrated-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install WebView2 SDK
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory webview-sdk -NonInteractive
+      - name: Configure embedded desktop
+        run: cmake -S orion-studio/native -B build -DORION_DESKTOP=ON -DORION_EMBEDDED=ON "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=${{ github.workspace }}/webview-sdk"
+      - run: cmake --build build --config Release --target OrionDesktop --parallel 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ORION-Integrated-Desktop-Windows
           path: build/OrionDesktop_artefacts/Release/*.exe
           if-no-files-found: error
