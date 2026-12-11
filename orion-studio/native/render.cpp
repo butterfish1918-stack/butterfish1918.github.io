@@ -189,6 +189,12 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  AudioData takeA,takeB;takeA.left.resize(6);takeA.right.resize(6);takeB.left.resize(6);takeB.right.resize(6);PrintProgress takeProgressA,takeProgressB;takeProgressA.skip=2;takeProgressB.skip=5;
  for(int pos=0;pos<16;pos+=4){float a[4]{},b[4]{};for(int k=0;k<4;k++){if(pos+k==2)a[k]=.75f;if(pos+k==5)b[k]=.5f;}takeProgressA.capture(takeA,a,a,4,pos);takeProgressB.capture(takeB,b,b,4,pos);}
  check(takeProgressA.ready&&takeProgressB.ready&&!takeProgressA.failed&&!takeProgressB.failed&&takeA.left[0]==.75f&&takeB.left[0]==.5f&&takeA.left.size()==takeB.left.size(),"Multitrack shared time origin with unequal plugin latency");
+ check(validateParallelPrint(768000,0,true)==1536000,"Dry/wet memory doubles");
+ bool dryBudgetRejected=false;try{validateParallelPrint(clipMemoryLimit/2+1,0,true);}catch(...){dryBudgetRejected=true;}check(dryBudgetRejected,"Dry memory bound");
+ bool linkedReampRejected=false;try{validateReampRoute(1,2,micRoutes);}catch(...){linkedReampRejected=true;}check(linkedReampRejected,"Linked reamp rejection");
+ validateReampRoute(0,1,{});
+ float replayL[4]{},replayR[4]{};copyReampBlock(takeA,replayL,replayR,4,0);check(replayL[0]==.75f&&replayR[0]==.75f,"Reamp source exact stereo copy");
+ copyReampBlock(takeA,replayL,replayR,4,5);check(replayL[1]==0&&replayR[3]==0,"Reamp zero padding");
  auto batchRack=grouped;batchRack.channels[0].committed=true;batchRack.channels[1].committed=true;auto micTake=batchRack.clips[0];micTake.track=1;micTake.take=true;micTake.path="second-take.wav";batchRack.clips.push_back(micTake);auto batchRecall=readRack(writeRack(batchRack));check(batchRecall.channels[0].committed&&batchRecall.channels[1].committed&&batchRecall.clips.size()==2,"Multitrack committed rack recall");
  std::cout<<"Multitrack recording selection, source dependencies, shared timing and take recall passed\n";
  {
