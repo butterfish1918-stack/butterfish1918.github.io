@@ -1,5 +1,6 @@
 #pragma once
 #include "project_folder.hpp"
+#include <cstring>
 namespace orion {
 struct InterruptedStream {int track=0;bool dry=false;std::string partial,finalPath;};
 struct RecordingJournal {std::string id,date;uint32_t rate=48000;uint64_t frames=0;std::vector<InterruptedStream> streams;};
@@ -36,7 +37,9 @@ inline SalvageInfo inspectInterruptedWave(std::istream& in,uint64_t physical,uin
  while(pos+8<=physical&&pos<1048576){auto type=readTag();auto len=getU32(in);pos+=8;
   if(type=="data"){if(!fmt)throw std::runtime_error("Missing WAV format");return {pos,std::min(expected,(physical-pos)/6),rate};}
   if(uint64_t(len)+(len&1)>physical-pos||pos+len>1048576)throw std::runtime_error("Invalid WAV chunk");
-  if(type=="fmt "){if(fmt||len<16)throw std::runtime_error("Invalid PCM format");auto format=getU16(in),channels=getU16(in);auto sr=getU32(in),br=getU32(in);auto align=getU16(in),bits=getU16(in);if(format!=1||channels!=2||sr!=rate||br!=rate*6||align!=6||bits!=24)throw std::runtime_error("Recovery supports ORION 24-bit stereo PCM only");fmt=true;}
+  if(type=="fmt "){if(fmt||len<16)throw std::runtime_error("Invalid PCM format");auto format=getU16(in),channels=getU16(in);auto sr=getU32(in),br=getU32(in);auto align=getU16(in),bits=getU16(in);if(channels!=2||sr!=rate||br!=rate*6||align!=6||bits!=24)throw std::runtime_error("Recovery supports ORION 24-bit stereo PCM only");
+   if(format==0xfffe){if(len<40||getU16(in)<22||getU16(in)!=24)throw std::runtime_error("Invalid extensible PCM format");auto mask=getU32(in);if(mask!=0&&mask!=3)throw std::runtime_error("Invalid stereo speaker mask");const unsigned char pcm[16]={1,0,0,0,0,0,0x10,0,0x80,0,0,0xaa,0,0x38,0x9b,0x71};char guid[16];if(!in.read(guid,16)||std::memcmp(guid,pcm,16)!=0)throw std::runtime_error("Unsupported extensible WAV encoding");}
+   else if(format!=1)throw std::runtime_error("Recovery supports PCM WAV only");fmt=true;}
   pos+=uint64_t(len)+(len&1);in.seekg(std::streamoff(pos));if(!in)throw std::runtime_error("Cannot seek WAV chunk");
  }throw std::runtime_error("Missing WAV data chunk");
 }
