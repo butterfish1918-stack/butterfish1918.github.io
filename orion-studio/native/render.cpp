@@ -124,6 +124,22 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  auto layeredStudio=studio;layeredStudio.channels[0].layers[1]=kitB;layeredStudio.plugins.push_back({0,7,"Layer two","state"});auto recallLayered=readRack(writeRack(layeredStudio));check(recallLayered.channels[0].layers[1].transpose==-24&&recallLayered.channels[0].layers[1].mute&&recallLayered.channels[0].layers[1].invert&&recallLayered.plugins.back().slot==7,"Layer rack recall");
  auto invalidLayer=layeredStudio;invalidLayer.channels[0].layers[1].low=100;rejectRack(invalidLayer);check(oldRack.channels[0].layers[0].gain==1&&oldRack.channels[0].layers[0].high==127,"Legacy layer defaults");
  std::cout<<"Parallel instrument layer MIDI mapping, velocity split, polarity, latency and rack recall passed\n";
+ auto outputs=defaultOutputs();check(outputTarget(outputs[0],1)==1&&outputTarget(outputs[1],1)==-1,"Default output routing");
+ outputs[1]={1,.5f,-1,true};validateOutput(outputs[1],2);
+ LayerSettings neutral;std::array<float,4> micL{.4f,0,.2f,0},micR{.3f,0,.1f,0},destL{},destR{};
+ sumOutput(outputs[1],neutral,micL.data(),micR.data(),destL.data(),destR.data(),4);
+ check(std::abs(destL[0]+.2f*std::sqrt(2.f))<.00001f&&destR[0]==0,"Independent microphone trim, pan and polarity");
+ auto outputRack=layeredStudio;outputRack.channels[0].outputs[1]=outputs;auto outputRecall=readRack(writeRack(outputRack));
+ check(outputRecall.channels[0].outputs[1][1].target==1&&outputRecall.channels[0].outputs[1][1].invert&&outputRecall.channels[0].outputs[1][1].gain==.5f,"Microphone route persistence");
+ auto badOutput=outputRack;badOutput.channels[0].outputs[1][1].target=2;rejectRack(badOutput);
+ check(oldRack.channels[0].outputs[0][0].target==-2&&oldRack.channels[0].outputs[0][1].target==-1,"Legacy output defaults");
+ // Simulate two separate microphones from one source, routed to different recording strips.
+ StereoDelay early,late;early.prepare(12);late.prepare(5);std::array<float,24> earlyL{},earlyR{},lateL{},lateR{},kickL{},kickR{},roomL{},roomR{};
+ earlyL[0]=earlyR[0]=1;lateL[7]=lateR[7]=.5f;early.process(earlyL.data(),earlyR.data(),24);late.process(lateL.data(),lateR.data(),24);
+ sumOutput({0,1,0,false},neutral,earlyL.data(),earlyR.data(),kickL.data(),kickR.data(),24);
+ sumOutput({1,1,0,false},neutral,lateL.data(),lateR.data(),roomL.data(),roomR.data(),24);
+ check(kickL[12]==1&&roomL[12]==.5f&&kickL[7]==0&&roomL[7]==0,"Independent output destinations and alignment");
+ std::cout<<"Instrument microphone output routing, gain, polarity, alignment and rack recall passed\n";
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
