@@ -3,6 +3,8 @@
 #include "mixer.hpp"
 #include "rack.hpp"
 #include "latency.hpp"
+#include "package.hpp"
+#include <filesystem>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -57,6 +59,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
  juce::TextButton open{"Open session"},play{"Play"},stop{"Stop"},settings{"Audio device"},loadPlugin{"Load VST3"},pluginUI{"Plugin editor"},unload{"Unload plugin"},record{"Record WAV"},endRecord{"Stop recording"},saveRackButton{"Save rack"},openRackButton{"Open trusted rack"},paramSet{"Apply curve"},paramClear{"Clear curve"},importAudio{"Import WAV"},editAudio{"Audio clips"};
 #if ORION_EMBEDDED
  std::unique_ptr<ComposerView> composer;
+ std::unique_ptr<orion::ProjectPackage> pendingPackage;juce::String pendingToken;
  void bridgeStatus(const juce::String& message){if(composer)composer->emitEventIfBrowserIsVisible("orion-status",message);}
  void setupComposer(){
   using W=juce::WebBrowserComponent;
@@ -83,6 +86,10 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
         bridgeStatus(start?"Native playback started.":"Native arrangement received.");
       }catch(const std::exception& e){bridgeStatus("Native session rejected: "+juce::String(e.what()));}
     })
+    .withEventListener("orion-save-package",[this](juce::var payload){try{requestPackageSave(payload);}catch(const std::exception& e){bridgeStatus("Project save failed: "+juce::String(e.what()));}})
+    .withEventListener("orion-open-package",[this](juce::var){try{requestPackageOpen();}catch(const std::exception& e){bridgeStatus("Project open failed: "+juce::String(e.what()));}})
+    .withEventListener("orion-package-validated",[this](juce::var payload){try{completePackageOpen(payload);}catch(const std::exception& e){pendingPackage.reset();pendingToken.clear();bridgeStatus("Project open failed: "+juce::String(e.what()));}})
+    .withEventListener("orion-play-current",[this](juce::var payload){try{auto snapshot=packageSnapshot(payload);const juce::ScopedLock l(lock);if(!loaded)throw std::runtime_error("No native session");if(orion::sessionText(snapshot.first)!=orion::sessionText(session)||snapshot.second!=trackIds)throw std::runtime_error("Native arrangement changed; use Send to native");bridgeStatus(startLocked()?"Native saved mix playing.":"Native playback could not start.");}catch(const std::exception& e){bridgeStatus(juce::String(e.what()));}})
     .withEventListener("orion-stop",[this](juce::var){const juce::ScopedLock l(lock);resetLocked();bridgeStatus("Native playback stopped.");});
   composer=std::make_unique<ComposerView>(opts);addAndMakeVisible(*composer);composer->goToURL(W::getResourceProviderRoot());
  }
@@ -209,15 +216,18 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
    const juce::ScopedLock l(safe->lock);if(!erase){if(!spec)throw std::runtime_error("Missing clip edits");auto copy=safe->audioClips[size_t(i)];copy.spec=*spec;orion::validateClip(copy.spec,int(safe->session.tracks.size()),safe->session.bars*16,safe->session.bpm);copy.validateSource();safe->resetLocked();safe->audioClips[size_t(i)]=std::move(copy);}else{safe->resetLocked();safe->audioClips.erase(safe->audioClips.begin()+i);}*revision=++safe->clipRevision;return safe->clipSpecs();}));
   o.dialogTitle="ORION audio clip editor";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
  }
- void saveRack(const juce::File& file){
+ orion::Rack captureRack(){
   if(loadingPlugin||captureActive.load()||!loaded)throw std::runtime_error("Stop recording or plugin loading and open a session first.");
-  if(file.exists())throw std::runtime_error("Choose a new rack filename; existing files are not overwritten.");
   orion::Rack rack;
   {const juce::ScopedLock l(lock);resetLocked();rack.session=session;rack.master=masterGain;rack.clips=clipSpecs();
    auto captureSlot=[&](Slot& sl,int t,int i){if(!sl.instance)return;juce::MemoryBlock state;sl.instance->getStateInformation(state);if(state.getSize()>6*1024*1024)throw std::runtime_error("Plugin state exceeds 6 MiB");auto xml=sl.description.createXml();if(!xml)throw std::runtime_error("Missing plugin description");rack.plugins.push_back({t,i,xml->toString().toStdString(),state.toBase64Encoding().toStdString(),sl.automation});};
    for(size_t i=0;i<session.tracks.size();i++){auto& c=channels[i];rack.channels.push_back({i<trackIds.size()?trackIds[i]:"",i<trackNames.size()?trackNames[i]:"",c.mix.gain,c.mix.pan,c.mix.send,c.mix.mute,c.mix.solo,c.automation});captureSlot(c.synth,int(i),0);captureSlot(c.fx[0],int(i),1);captureSlot(c.fx[1],int(i),2);}
    for(int i=0;i<2;i++)captureSlot(masterFx[i],-1,i+1);}
-  auto data=orion::writeRack(rack);
+  return rack;
+ }
+ void saveRack(const juce::File& file){
+  if(file.exists())throw std::runtime_error("Choose a new rack filename; existing files are not overwritten.");
+  auto data=orion::writeRack(captureRack());
   if(!file.replaceWithData(data.data(),data.size()))throw std::runtime_error("Unable to write rack");
   setInfo("Native rack saved: "+file.getFileName()+" · save editable composition JSON separately.");
  }
@@ -225,7 +235,11 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
   if(loadingPlugin||captureActive.load())throw std::runtime_error("Stop recording or plugin loading first.");
   if(file.getSize()<1||uint64_t(file.getSize())>orion::rackMaxBytes)throw std::runtime_error("Invalid rack file size.");
   juce::MemoryBlock bytes;if(!file.loadFileAsData(bytes))throw std::runtime_error("Unable to read rack");
-  auto rack=orion::readRack(std::string(static_cast<const char*>(bytes.getData()),bytes.getSize()));
+  restoreRackData(orion::readRack(std::string(static_cast<const char*>(bytes.getData()),bytes.getSize())));
+ }
+ void restoreRackData(orion::Rack rack){
+  if(loadingPlugin||captureActive.load())throw std::runtime_error("Stop recording or plugin loading first.");
+  orion::validateRack(rack);
   std::vector<orion::AudioClip> restoredClips;size_t used=0;for(auto& spec:rack.clips){if(!juce::File::isAbsolutePath(juce::String::fromUTF8(spec.path.c_str())))throw std::runtime_error("Clip path must be absolute");auto data=readWave(juce::File(juce::String::fromUTF8(spec.path.c_str())),orion::clipMemoryLimit-used);used+=data->bytes();orion::AudioClip clip{spec,std::move(data)};clip.validateSource();restoredClips.push_back(std::move(clip));}
   std::array<Channel,16> replacement;std::array<Slot,2> replacementMaster;
   std::vector<std::string> ids,names;for(size_t i=0;i<rack.channels.size();i++){auto& a=rack.channels[i];auto& m=replacement[i].mix;m.gain=a.gain;m.pan=a.pan;m.send=a.send;m.mute=a.mute;m.solo=a.solo;replacement[i].automation=a.automation;ids.push_back(a.id);names.push_back(a.name);}if(ids.front().empty())ids.clear();
@@ -249,6 +263,74 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
    channels.swap(replacement);masterFx.swap(replacementMaster);audioClips.swap(restoredClips);++clipRevision;session=std::move(rack.session);trackIds=std::move(ids);trackNames=std::move(names);masterGain=rack.master;loaded=true;chosenTrack=0;rebuildLocked();}
   updateTracks();play.setEnabled(true);stop.setEnabled(true);setInfo("Native rack restored · "+juce::String(int(rack.plugins.size()))+" plugin slots. Editable browser project remains separate.");
  }
+#if ORION_EMBEDDED
+ static std::pair<orion::Session,std::vector<std::string>> packageSnapshot(const juce::var& payload){
+  auto* o=payload.getDynamicObject();if(!o)throw std::runtime_error("Invalid composition snapshot");
+  auto text=o->getProperty("text").toString();if(text.isEmpty()||text.getNumBytesAsUTF8()>32000000)throw std::runtime_error("Invalid composition snapshot size");
+  std::istringstream input(text.toStdString());auto snapshot=orion::readSession(input);std::vector<std::string> ids;
+  auto list=o->getProperty("ids");auto* array=list.getArray();if(!array||array->size()!=int(snapshot.tracks.size()))throw std::runtime_error("Invalid track identities");
+  for(auto& id:*array){auto value=id.toString().toStdString();if(value.empty()||value.size()>100||std::find(ids.begin(),ids.end(),value)!=ids.end())throw std::runtime_error("Invalid track identity");ids.push_back(value);}
+  return {std::move(snapshot),std::move(ids)};
+ }
+ static std::string packageComposition(const juce::var& payload){
+  auto* o=payload.getDynamicObject();if(!o)throw std::runtime_error("Invalid project message");auto json=o->getProperty("composition").toString();
+  if(json.isEmpty()||json.getNumBytesAsUTF8()>orion::compositionLimit)throw std::runtime_error("Invalid composition JSON size");
+  auto p=juce::JSON::parse(json);auto* root=p.getDynamicObject();if(!root||root->getProperty("schema").toString()!="orion-studio"||!root->getProperty("tracks").isArray())throw std::runtime_error("Invalid composition JSON");
+  return json.toStdString();
+ }
+ void requestPackageSave(const juce::var& payload){
+  if(!loaded||loadingPlugin||captureActive.load())throw std::runtime_error("Send the composition to native and stop recording or plugin loading first.");
+  auto snapshot=packageSnapshot(payload);auto json=packageComposition(payload);
+  auto rack=captureRack();orion::verifyCompositionSnapshot(rack,snapshot.first,snapshot.second);
+  auto package=std::make_shared<orion::ProjectPackage>();package->composition=std::move(json);package->rack=std::move(rack);
+  size_t used=0;std::vector<std::string> paths;
+  for(auto& clip:package->rack.clips){auto it=std::find(paths.begin(),paths.end(),clip.path);size_t index=size_t(it-paths.begin());if(it==paths.end()){
+    auto path=juce::String::fromUTF8(clip.path.c_str());if(!juce::File::isAbsolutePath(path))throw std::runtime_error("Invalid WAV path");
+    juce::File source(path);auto n=source.getSize();if(!source.existsAsFile()||n<12||uint64_t(n)>orion::assetLimit-used)throw std::runtime_error("Missing or oversized audio source: "+source.getFileName().toStdString());
+    juce::MemoryBlock bytes;if(!source.loadFileAsData(bytes)||bytes.getSize()>orion::assetLimit-used)throw std::runtime_error("Cannot read audio source");
+    used+=bytes.getSize();package->waves.emplace_back(static_cast<const char*>(bytes.getData()),bytes.getSize());paths.push_back(clip.path);
+   }clip.path=orion::assetName(index);}
+  orion::validatePackage(*package);
+  chooser=std::make_unique<juce::FileChooser>("Save complete ORION project",juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("ORION.orion-project"),"*.orion-project");
+  auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles,[safe,package](const juce::FileChooser& f){
+   if(!safe||f.getResult()==juce::File())return;try{auto file=f.getResult().withFileExtension("orion-project");if(file.exists())throw std::runtime_error("Choose a new filename; existing project files are not overwritten.");
+    juce::TemporaryFile temp(file);{std::ofstream out(std::filesystem::u8path(temp.getFile().getFullPathName().toStdString()),std::ios::binary|std::ios::trunc);orion::writePackage(out,*package);out.close();if(!out)throw std::runtime_error("Project write failed");}
+    if(file.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize project file");
+    safe->bridgeStatus("Complete project saved: "+file.getFileName());safe->setInfo("Project saved · "+juce::String(int(package->waves.size()))+" WAV assets.");
+   }catch(const std::exception& e){safe->bridgeStatus("Project save failed: "+juce::String(e.what()));}
+  });
+ }
+ void requestPackageOpen(){
+  if(loadingPlugin||captureActive.load())throw std::runtime_error("Stop recording or plugin loading first.");pendingPackage.reset();pendingToken.clear();
+  chooser=std::make_unique<juce::FileChooser>("Open trusted ORION project (loads local plugins)",juce::File(),"*.orion-project");auto safe=juce::Component::SafePointer<Player>(this);
+  chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(!safe||!f.getResult().existsAsFile())return;try{
+   auto file=f.getResult();if(file.getSize()<8||uint64_t(file.getSize())>orion::packageLimit)throw std::runtime_error("Invalid project file size");
+   std::ifstream in(std::filesystem::u8path(file.getFullPathName().toStdString()),std::ios::binary);auto package=std::make_unique<orion::ProjectPackage>(orion::readPackage(in));
+   auto json=juce::String::fromUTF8(package->composition.data(),int(package->composition.size()));if(!juce::JSON::parse(json).isObject())throw std::runtime_error("Invalid composition JSON");
+   safe->pendingToken=juce::Uuid().toString();safe->pendingPackage=std::move(package);juce::var msg(new juce::DynamicObject());auto* o=msg.getDynamicObject();o->setProperty("token",safe->pendingToken);o->setProperty("composition",json);
+   if(safe->composer)safe->composer->emitEventIfBrowserIsVisible("orion-package-check",msg);
+  }catch(const std::exception& e){safe->pendingPackage.reset();safe->pendingToken.clear();safe->bridgeStatus("Project open failed: "+juce::String(e.what()));}});
+ }
+ void completePackageOpen(const juce::var& payload){
+  auto* o=payload.getDynamicObject();if(!o||!pendingPackage||o->getProperty("token").toString()!=pendingToken)return;
+  auto token=pendingToken;auto package=std::move(pendingPackage);pendingToken.clear();
+  if(!bool(o->getProperty("ok")))throw std::runtime_error("Composition editor rejected the project: "+o->getProperty("error").toString().toStdString());
+  auto snapshot=packageSnapshot(payload);orion::verifyCompositionSnapshot(package->rack,snapshot.first,snapshot.second);
+  if(loadingPlugin||captureActive.load())throw std::runtime_error("Stop recording or plugin loading first.");
+  // Extract only generated filenames to a unique local directory. Never use stored paths as extraction targets.
+  juce::File folder;
+  try{if(!package->waves.empty()){
+   auto root=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ORION Studio").getChildFile("Imported projects");
+   if(!root.createDirectory().wasOk())throw std::runtime_error("Cannot create project asset directory");
+   folder=root.getChildFile(juce::Uuid().toString());if(!folder.createDirectory().wasOk())throw std::runtime_error("Cannot create unique asset directory");
+   for(size_t i=0;i<package->waves.size();i++){auto& w=package->waves[i];auto asset=folder.getChildFile(juce::String(orion::assetName(i)));if(!asset.replaceWithData(w.data(),w.size()))throw std::runtime_error("Cannot extract project WAV");}
+   for(auto& clip:package->rack.clips)clip.path=folder.getChildFile(juce::String(clip.path)).getFullPathName().toStdString();}
+   restoreRackData(std::move(package->rack));
+  }catch(...){if(folder.isDirectory())folder.deleteRecursively();throw;}
+  if(composer)composer->emitEventIfBrowserIsVisible("orion-package-loaded",token);
+  setInfo("Complete project restored. Native Play retains saved mixer settings.");
+ }
+#endif
  void beginRecording(const juce::File& f){
   if(f.exists()){setInfo("Choose a new WAV filename (existing files are not overwritten).");return;}
   double sr;bool masterSource=recordSource.getSelectedId()==2;{const juce::ScopedLock l(lock);sr=sampleRate;if(!masterSource&&inputChannels<1){setInfo("Enable an audio input in Audio device first.");return;}if(writer)return;}
@@ -274,7 +356,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
   setSize(1000,650);setLookAndFeel(nullptr);for(auto* b:{&open,&play,&stop,&settings,&loadPlugin,&pluginUI,&unload,&record,&endRecord,&saveRackButton,&openRackButton,&paramSet,&paramClear,&importAudio,&editAudio})addAndMakeVisible(*b);
   for(auto* l:{&title,&info,&pluginInfo,&recordInfo,&routeLabel,&trackLabel,&recordLabel})addAndMakeVisible(*l);
   for(auto* c:{&trackChoice,&recordSource,&slotChoice,&paramChoice})addAndMakeVisible(*c);for(auto* slider:{&fader,&panFader,&sendFader,&masterFader}){addAndMakeVisible(*slider);slider->setSliderStyle(juce::Slider::LinearHorizontal);slider->setTextBoxStyle(juce::Slider::TextBoxRight,false,60,22);}addAndMakeVisible(muteButton);addAndMakeVisible(soloButton);addAndMakeVisible(mixerInfo);addAndMakeVisible(paramHint);addAndMakeVisible(paramPoints);paramPoints.setMultiLine(true);paramPoints.setReturnKeyStartsNewLine(true);paramPoints.setTextToShowWhenEmpty("0 0.2\n16 0.8\n32 0.4",juce::Colours::grey);paramChoice.onChange=[this]{refreshParameterCurve();};paramSet.onClick=[this]{editParameterCurve(false);};paramClear.onClick=[this]{editParameterCurve(true);};
-  title.setText("ORION / NATIVE MIXER 0.8",juce::dontSendNotification);title.setFont(juce::FontOptions(22.f));info.setText("Open a Native session exported from ORION Studio.",juce::dontSendNotification);info.setJustificationType(juce::Justification::centredLeft);
+  title.setText("ORION / NATIVE STUDIO 0.9",juce::dontSendNotification);title.setFont(juce::FontOptions(22.f));info.setText("Open a Native session exported from ORION Studio.",juce::dontSendNotification);info.setJustificationType(juce::Justification::centredLeft);
   pluginInfo.setText("No plugin loaded",juce::dontSendNotification);routeLabel.setText("Plugin slot",juce::dontSendNotification);trackLabel.setText("Instrument track",juce::dontSendNotification);recordLabel.setText("Recording source",juce::dontSendNotification);
   slotChoice.addItem("Instrument",1);slotChoice.addItem("Channel FX 1",2);slotChoice.addItem("Channel FX 2",3);slotChoice.addItem("Master FX 1",4);slotChoice.addItem("Master FX 2",5);slotChoice.setSelectedId(1);slotChoice.onChange=[this]{refreshMixer();};
   fader.setRange(0,1.5,.01);fader.setTextValueSuffix(" gain");panFader.setRange(-1,1,.01);panFader.setTextValueSuffix(" pan");sendFader.setRange(0,1,.01);sendFader.setTextValueSuffix(" send");masterFader.setRange(0,1,.01);masterFader.setTextValueSuffix(" master");
@@ -362,6 +444,6 @@ title.setBounds(r.removeFromTop(42));info.setBounds(r.removeFromTop(54));auto ro
 class App final:public juce::JUCEApplication {
  struct Window:juce::DocumentWindow {Window():DocumentWindow("ORION Native Preview",juce::Colour(0xff181e1c),allButtons){setUsingNativeTitleBar(true);setContentOwned(new Player(),true);setResizable(true,true);centreWithSize(getWidth(),getHeight());setVisible(true);}void closeButtonPressed()override{juce::JUCEApplication::getInstance()->systemRequestedQuit();}};
  std::unique_ptr<Window> window;
- public:const juce::String getApplicationName()override{return "ORION Native Preview";}const juce::String getApplicationVersion()override{return "0.8.0";}void initialise(const juce::String&)override{window=std::make_unique<Window>();}void shutdown()override{window.reset();}
+ public:const juce::String getApplicationName()override{return "ORION Native Preview";}const juce::String getApplicationVersion()override{return "0.9.0";}void initialise(const juce::String&)override{window=std::make_unique<Window>();}void shutdown()override{window.reset();}
 };
 START_JUCE_APPLICATION(App)
