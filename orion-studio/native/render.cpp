@@ -1,5 +1,6 @@
 #include "engine.hpp"
 #include "midi_timeline.hpp"
+#include "mixer.hpp"
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -22,6 +23,17 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  check(seen.size()==6,"MIDI event count");check(seen[0].first==0&&seen[0].second.status==0x90,"MIDI note-on");
  check(seen[1].first==24000&&seen[1].second.status==0x80&&seen[2].first==24000&&seen[2].second.status==0x90,"MIDI retrigger order");
  check(seen[4].first==96000&&seen[4].second.data1==65,"MIDI pitch rounding");check(timeline.done(),"MIDI completion");timeline.reset();int count=0;timeline.block(256,[&](const MidiEvent&,int){count++;});check(count==1,"MIDI reset");std::cout<<"MIDI timeline tests passed\n";
+ Session stemTest;stemTest.bars=1;stemTest.bpm=120;stemTest.tracks.resize(2);stemTest.tracks[0].mode=Sine;stemTest.tracks[1].mode=Sine;stemTest.notes={{0,0,4,60,90,0},{1,4,4,72,90,0}};
+ e->load(stemTest,48000);e->start();std::array<float,256> l0{},r0{},l1{},r1{},ml{},mr{},sl{},sr{};float* ls[]={l0.data(),l1.data()},*rs[]={r0.data(),r1.data()};
+ e->processStems(ls,rs,256);check(std::any_of(l0.begin(),l0.end(),[](float x){return x!=0;}),"Silent first stem");check(std::all_of(l1.begin(),l1.end(),[](float x){return x==0;}),"Track leakage");
+ ChannelMix mix;mix.gain=1;mix.pan=-1;mix.send=.5f;mix.reset();l0.fill(.5f);r0.fill(.5f);
+ for(int k=0;k<8;k++){ml.fill(0);mr.fill(0);sl.fill(0);sr.fill(0);mix.add(l0.data(),r0.data(),ml.data(),mr.data(),sl.data(),sr.data(),256,false);}
+ check(ml.back()>.6f&&std::abs(mr.back())<.001f&&std::abs(sl.back()-.5f*ml.back())<.001f,"Fader/pan/send");
+ mix.mute=true;for(int k=0;k<12;k++){ml.fill(0);mr.fill(0);mix.add(l0.data(),r0.data(),ml.data(),mr.data(),sl.data(),sr.data(),256,false);}check(std::abs(ml.back())<.001f,"Mute");
+ mix.mute=false;mix.solo=false;mix.reset();ml.fill(0);mr.fill(0);mix.add(l0.data(),r0.data(),ml.data(),mr.data(),sl.data(),sr.data(),256,true);check(ml.back()==0,"Solo exclusion");
+ mix.solo=true;mix.add(l0.data(),r0.data(),ml.data(),mr.data(),sl.data(),sr.data(),256,true);check(ml.back()>0,"Solo inclusion");
+ auto delay=std::make_unique<SendDelay>();delay->reset(48000);std::vector<float> dl(12001),dr(12001),inl(12001),inr(12001);inl[0]=1;delay->mix(dl.data(),dr.data(),inl.data(),inr.data(),12001,.35f);check(dl[11999]==0&&std::abs(dl[12000]-.35f)<.00001f,"Delay timing");
+ std::cout<<"Native stem isolation, fader, mute, solo, send and delay tests passed\n";
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
