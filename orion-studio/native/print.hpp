@@ -2,6 +2,18 @@
 #include "audio_clip.hpp"
 #include <array>
 namespace orion {
+constexpr size_t printBufferFrames=131072;
+struct StreamPrintProgress {
+ uint64_t skip=0,written=0,total=0;bool ready=false,failed=false;
+ template<class Sink> void capture(const float* l,const float* r,int n,uint64_t frame,Sink&& sink)noexcept{
+  if(failed||ready||n<=0)return;if(!total){failed=true;return;}
+  auto begin=std::max(frame,skip),end=std::min(frame+uint64_t(n),skip+total);if(end<=begin)return;
+  if(begin-skip!=written){failed=true;return;}
+  for(auto f=begin;f<end;f++)if(!std::isfinite(l[f-frame])||!std::isfinite(r[f-frame])||std::abs(l[f-frame])>1.f||std::abs(r[f-frame])>1.f){failed=true;return;}
+  if(!sink(l+(begin-frame),r+(begin-frame),size_t(end-begin))){failed=true;return;}
+  written=end-skip;ready=written==total;
+ }
+};
 struct PrintProgress {
  uint64_t skip=0,written=0;bool ready=false,failed=false;
  void capture(AudioData& data,const float* l,const float* r,int n,uint64_t frame)noexcept{
@@ -34,6 +46,14 @@ struct PrintSelection {
  std::array<bool,16> tracks{};bool dry=false;
  size_t count()const noexcept{return size_t(std::count(tracks.begin(),tracks.end(),true));}
 };
+inline uint64_t validateStreamPrint(const PrintSelection& selected,const std::array<bool,16>& committed,const std::array<std::array<bool,16>,16>& routes,int tracks,uint64_t frames,size_t clipCount){
+ if(tracks<1||tracks>16||!selected.count()||!frames||frames>uint64_t(192000)*600||clipCount>clipLimit||selected.count()>clipLimit-clipCount)throw std::runtime_error("Invalid streamed print selection or clip capacity");
+ for(int i=0;i<16;i++)if(selected.tracks[i]){
+  if(i>=tracks||committed[i])throw std::runtime_error("Select uncommitted source tracks only");
+  for(int j=0;j<tracks;j++)if(j!=i&&routes[i][j]&&!selected.tracks[j]&&!committed[j])throw std::runtime_error("Arm all live recording destinations fed by a selected source");
+ }
+ auto streams=selected.count()*(selected.dry?2:1);return streams*(frames*6+4096);
+}
 inline uint64_t validatePrintSelection(const PrintSelection& selected,const std::array<bool,16>& committed,const std::array<std::array<bool,16>,16>& routes,int tracks,uint64_t frames,size_t retainedBytes,size_t clipCount,size_t replaced){
  if(tracks<1||tracks>16||!selected.count()||!frames||retainedBytes>clipMemoryLimit||replaced>clipCount||clipCount-replaced+selected.count()>clipLimit)throw std::runtime_error("Invalid print selection or clip capacity");
  for(int i=0;i<16;i++)if(selected.tracks[i]){

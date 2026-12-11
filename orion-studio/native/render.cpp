@@ -237,6 +237,12 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  StereoReadAhead shortCache(8,0);shortCache.write(v,v,2);sp.offset=0;check(!mixReadAhead(sp,shortCache,16,8000,l,r,8,0,8000,120),"Stream underrun signaled");
  StereoReadAhead resample(32,0);resample.write(v,v,16);std::fill_n(l,16,0.f);std::fill_n(r,16,0.f);check(mixReadAhead(sp,resample,16,8000,l,r,16,0,16000,120)&&std::abs(l[1]-.03125f)<1e-6f,"Stream interpolation");
  std::cout<<"Bounded disk read-ahead, wrap, offset, resampling and underrun tests passed\n";
+ {
+ StreamPrintProgress p;p.skip=2;p.total=6;StereoReadAhead q(8,0);float a[4]{.1f,.2f,.3f,.4f};auto sink=[&](const float* l,const float* r,size_t n){return q.free()>=n&&q.write(l,r,n)==n;};p.capture(a,a,4,0,sink);p.capture(a,a,4,4,sink);float x,y;check(p.ready&&!p.failed&&p.written==6&&q.read(0,x,y)&&x==.3f,"Streamed print latency and exact frame count");
+ StreamPrintProgress gap;gap.total=4;gap.capture(a,a,2,1,sink);check(gap.failed,"Streamed print discontinuity rejection");StreamPrintProgress full;full.total=4;full.capture(a,a,4,0,sink);check(full.failed&&full.written==0,"Streamed print full queue rejection");StreamPrintProgress bad;bad.total=2;float loud[2]{.1f,1.1f};bad.capture(loud,loud,2,0,sink);check(bad.failed,"Streamed print overload rejection");
+ PrintSelection big;big.tracks.fill(true);big.dry=true;std::array<bool,16> committed{};std::array<std::array<bool,16>,16> routes{};check(validateStreamPrint(big,committed,routes,16,48000*240,0)==32ull*(48000ull*240*6+4096),"Large dry/wet recording disk estimate");bool rejected=false;try{validateStreamPrint(big,committed,routes,16,48000*240,clipLimit-1);}catch(...){rejected=true;}check(rejected,"Streamed print archive capacity");
+ std::cout<<"Streamed print alignment, queue backpressure, overload and disk capacity passed\n";
+ }
  }
  }
  }
