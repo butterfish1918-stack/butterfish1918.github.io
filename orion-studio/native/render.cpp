@@ -6,6 +6,7 @@
 #include "rack.hpp"
 #include "latency.hpp"
 #include "package.hpp"
+#include "project_folder.hpp"
 #include "print.hpp"
 #include <fstream>
 #include <iostream>
@@ -103,6 +104,13 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  bool mismatch=false;try{auto changed=restoredPackage.rack.session;changed.bpm+=1;verifyCompositionSnapshot(restoredPackage.rack,changed,{"track-A","track-B"});}catch(...){mismatch=true;}check(mismatch,"Mismatched arrangement accepted");
  bool badIds=false;try{verifyCompositionSnapshot(restoredPackage.rack,restoredPackage.rack.session,{"track-B","track-A"});}catch(...){badIds=true;}check(badIds,"Mismatched track identity accepted");
  std::cout<<"Unified package, binary WAV preservation, snapshot consistency and malformed archive tests passed\n";
+ {
+ std::istringstream wav(pkg.waves[0]);std::ostringstream copy;auto fp=fingerprintWave(wav,&copy);check(fp.bytes==pkg.waves[0].size()&&copy.str()==pkg.waves[0]&&validAssetName(fp.name()),"Streamed asset fingerprint and exact copy");
+ std::istringstream modified(pkg.waves[0]+"x");check(fingerprintWave(modified).name()!=fp.name(),"Changed asset detection");check(!validAssetName("../"+fp.name())&&!validAssetName("audio-0000000000000000-999999999999999999.wav"),"Managed path validation");
+ FolderManifest manifest{pkg.composition,pkg.rack};manifest.rack.clips[0].path=fp.name();std::ostringstream out;writeFolderManifest(out,manifest);std::istringstream in(out.str());auto restored=readFolderManifest(in);check(restored.composition==manifest.composition&&restored.rack.clips[0].path==fp.name(),"Directory manifest roundtrip");
+ bool rejected=false;manifest.rack.clips[0].path="../evil.wav";try{std::ostringstream bad;writeFolderManifest(bad,manifest);}catch(...){rejected=true;}check(rejected,"Directory traversal rejection");
+ std::cout<<"Directory session snapshots, streamed fingerprints and asset path validation passed\n";
+ }
  AudioData printData;printData.left.resize(6);printData.right.resize(6);PrintProgress printing;printing.skip=3;float pL[]={0,.1f,.2f,.3f},pR[]={0,-.1f,-.2f,-.3f};
  printing.capture(printData,pL,pR,4,0);check(printing.written==1&&!printing.ready,"Print latency skip");
  float qL[]={.4f,.5f,.6f,.7f},qR[]={-.4f,-.5f,-.6f,-.7f};printing.capture(printData,qL,qR,4,4);printing.capture(printData,pL,pR,4,8);

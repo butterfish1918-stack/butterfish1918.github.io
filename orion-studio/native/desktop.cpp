@@ -4,6 +4,7 @@
 #include "rack.hpp"
 #include "latency.hpp"
 #include "package.hpp"
+#include "project_folder.hpp"
 #include "print.hpp"
 #include "output_routes.hpp"
 #include "sidechain.hpp"
@@ -15,6 +16,7 @@
 #include "audio_health.hpp"
 #include "read_ahead.hpp"
 #include <filesystem>
+#include <map>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -140,6 +142,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
       }catch(const std::exception& e){bridgeStatus("Native session rejected: "+juce::String(e.what()));}
     })
     .withEventListener("orion-save-package",[this](juce::var payload){try{requestPackageSave(payload);}catch(const std::exception& e){bridgeStatus("Project save failed: "+juce::String(e.what()));}})
+    .withEventListener("orion-save-folder",[this](juce::var payload){try{requestFolderSave(payload);}catch(const std::exception& e){bridgeStatus("Project save failed: "+juce::String(e.what()));}})
     .withEventListener("orion-open-package",[this](juce::var){try{requestPackageOpen();}catch(const std::exception& e){bridgeStatus("Project open failed: "+juce::String(e.what()));}})
     .withEventListener("orion-package-validated",[this](juce::var payload){try{completePackageOpen(payload);}catch(const std::exception& e){pendingPackage.reset();pendingToken.clear();bridgeStatus("Project open failed: "+juce::String(e.what()));}})
     .withEventListener("orion-play-current",[this](juce::var payload){try{auto snapshot=packageSnapshot(payload);const juce::ScopedLock l(lock);if(!loaded)throw std::runtime_error("No native session");if(orion::sessionText(snapshot.first)!=orion::sessionText(session)||snapshot.second!=trackIds)throw std::runtime_error("Native arrangement changed; use Send to native");bridgeStatus(startLocked()?"Native saved mix playing.":"Native playback could not start.");}catch(const std::exception& e){bridgeStatus(juce::String(e.what()));}})
@@ -401,6 +404,37 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   auto p=juce::JSON::parse(json);auto* root=p.getDynamicObject();if(!root||root->getProperty("schema").toString()!="orion-studio"||!root->getProperty("tracks").isArray())throw std::runtime_error("Invalid composition JSON");
   return json.toStdString();
  }
+ static std::filesystem::path fsPath(const juce::File& file){return std::filesystem::u8path(file.getFullPathName().toStdString());}
+ void requestFolderSave(const juce::var& payload){
+  if(!loaded||loadingPlugin||captureActive.load()||printing)throw std::runtime_error("Stop recording or plugin loading and send the arrangement first.");
+  auto snapshot=packageSnapshot(payload);auto json=packageComposition(payload);auto rack=captureRack();orion::verifyCompositionSnapshot(rack,snapshot.first,snapshot.second);
+  auto project=std::make_shared<orion::FolderManifest>(orion::FolderManifest{std::move(json),std::move(rack)});
+  chooser=std::make_unique<juce::FileChooser>("Choose an ORION session folder (create a dedicated folder if needed)",juce::File::getSpecialLocation(juce::File::userMusicDirectory),"");
+  auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectDirectories,[safe,project](const juce::FileChooser& f){
+   if(!safe||!f.getResult().isDirectory())return;try{
+    if(safe->printing||safe->captureActive.load()||safe->loadingPlugin)throw std::runtime_error("Finish recording or plugin loading first.");
+    {const juce::ScopedLock l(safe->lock);safe->resetLocked();}
+    auto root=f.getResult();auto assets=root.getChildFile("ORION Assets");auto assetDir=fsPath(assets);
+    if(std::filesystem::is_symlink(assetDir)||!assets.createDirectory().wasOk()||std::filesystem::canonical(assetDir).parent_path()!=std::filesystem::canonical(fsPath(root)))throw std::runtime_error("Cannot create safe asset directory");
+    auto saved=*project;std::map<std::string,std::string> paths;size_t copied=0,reused=0;
+    for(auto& clip:saved.rack.clips){auto found=paths.find(clip.path);if(found!=paths.end()){clip.path=found->second;continue;}
+     auto original=clip.path;auto path=juce::String::fromUTF8(original.c_str());if(!juce::File::isAbsolutePath(path))throw std::runtime_error("Invalid source WAV path");
+     juce::File source(path);safe->openWave(source);auto sourcePath=fsPath(source);auto key=orion::inspectWave(sourcePath).name();auto target=assets.getChildFile(juce::String(key));
+     if(target.exists()){auto existing=orion::resolveManagedAsset(assetDir,key);if(!orion::equalAssets(sourcePath,existing))throw std::runtime_error("Asset fingerprint collision or changed source");++reused;}
+     else{auto free=assets.getBytesFreeOnVolume();if(free>=0&&uint64_t(free)<uint64_t(source.getSize())+4096)throw std::runtime_error("Not enough disk space for asset");
+      juce::TemporaryFile temp(target);std::ifstream in(sourcePath,std::ios::binary);std::ofstream out(fsPath(temp.getFile()),std::ios::binary|std::ios::trunc);if(!in||!out)throw std::runtime_error("Cannot copy WAV asset");
+      auto check=orion::fingerprintWave(in,&out);out.close();if(!out||check.name()!=key||orion::inspectWave(fsPath(temp.getFile())).name()!=key)throw std::runtime_error("Asset changed during copy or copy verification failed");
+      if(target.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize managed WAV");++copied;
+     }
+     paths.emplace(original,key);clip.path=key;
+    }
+    auto file=root.getChildFile("Session "+juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S")+"-"+juce::Uuid().toString().substring(0,8)+".orion-session");
+    juce::TemporaryFile temp(file);{std::ofstream out(fsPath(temp.getFile()),std::ios::binary|std::ios::trunc);orion::writeFolderManifest(out,saved);out.close();if(!out)throw std::runtime_error("Cannot save session manifest");}
+    if(file.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize session manifest");
+    safe->bridgeStatus("Session snapshot saved: "+file.getFileName()+" | "+juce::String(int(copied))+" new / "+juce::String(int(reused))+" reused WAVs");safe->setInfo("Directory project saved; previous snapshots retained.");
+   }catch(const std::exception& e){safe->bridgeStatus("Project save failed: "+juce::String(e.what()));}
+  });
+ }
  void requestPackageSave(const juce::var& payload){
   if(!loaded||loadingPlugin||captureActive.load())throw std::runtime_error("Send the composition to native and stop recording or plugin loading first.");
   auto snapshot=packageSnapshot(payload);auto json=packageComposition(payload);
@@ -424,11 +458,15 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   });
  }
  void requestPackageOpen(){
-  if(loadingPlugin||captureActive.load())throw std::runtime_error("Stop recording or plugin loading first.");pendingPackage.reset();pendingToken.clear();
-  chooser=std::make_unique<juce::FileChooser>("Open trusted ORION project (loads local plugins)",juce::File(),"*.orion-project");auto safe=juce::Component::SafePointer<Player>(this);
+  if(loadingPlugin||captureActive.load()||printing)throw std::runtime_error("Stop recording or plugin loading first.");pendingPackage.reset();pendingToken.clear();
+  chooser=std::make_unique<juce::FileChooser>("Open trusted ORION project (loads local plugins)",juce::File(),"*.orion-project;*.orion-session");auto safe=juce::Component::SafePointer<Player>(this);
   chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(!safe||!f.getResult().existsAsFile())return;try{
-   auto file=f.getResult();if(file.getSize()<8||uint64_t(file.getSize())>orion::packageLimit)throw std::runtime_error("Invalid project file size");
-   std::ifstream in(std::filesystem::u8path(file.getFullPathName().toStdString()),std::ios::binary);auto package=std::make_unique<orion::ProjectPackage>(orion::readPackage(in));
+   auto file=f.getResult();bool folder=file.hasFileExtension("orion-session");if(file.getSize()<8||uint64_t(file.getSize())>(folder?orion::folderManifestLimit:orion::packageLimit))throw std::runtime_error("Invalid project file size");
+   std::ifstream in(fsPath(file),std::ios::binary);auto package=std::make_unique<orion::ProjectPackage>();
+   if(folder){auto manifest=orion::readFolderManifest(in);auto assets=fsPath(file.getParentDirectory().getChildFile("ORION Assets"));std::map<std::string,std::string> verified;
+    for(auto& c:manifest.rack.clips){auto it=verified.find(c.path);if(it==verified.end()){auto absolute=orion::resolveManagedAsset(assets,c.path);it=verified.emplace(c.path,absolute.u8string()).first;}c.path=it->second;}
+    package->composition=std::move(manifest.composition);package->rack=std::move(manifest.rack);
+   }else *package=orion::readPackage(in);
    auto json=juce::String::fromUTF8(package->composition.data(),int(package->composition.size()));if(!juce::JSON::parse(json).isObject())throw std::runtime_error("Invalid composition JSON");
    safe->pendingToken=juce::Uuid().toString();safe->pendingPackage=std::move(package);juce::var msg(new juce::DynamicObject());auto* o=msg.getDynamicObject();o->setProperty("token",safe->pendingToken);o->setProperty("composition",json);
    if(safe->composer)safe->composer->emitEventIfBrowserIsVisible("orion-package-check",msg);
