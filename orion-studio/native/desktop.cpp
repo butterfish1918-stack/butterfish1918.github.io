@@ -167,7 +167,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
   auto reserveDelay=[&](orion::StereoDelay& d,int n){budget+=size_t(n)*2*sizeof(float);if(budget>128*1024*1024)throw std::runtime_error("Compensation buffers exceed 128 MiB; simplify routing.");d.prepare(n);};
   for(size_t i=0;i<channels.size();i++){auto& c=channels[i];bool active=i<session.tracks.size()&&!c.committed;reserveDelay(c.align,plan.channelDelay[i]);reserveDelay(c.clipAlign,plan.clipDelay[i]);reserveDelay(c.inputAlign,active?global:0);
    for(int k=0;k<4;k++){auto& sl=instrumentSlot(c,k);bool ready=active&&sl.ready&&bool(sl.instance);c.plannedLayerLatency[k]=ready?slotLatency(sl):0;
-    sl.busChannels.fill(0);for(int b=0;b<8;b++){int delay=0;if(ready&&b<sl.instance->getBusCount(false)){int ch=sl.instance->getChannelCountOfBus(false,b);sl.busChannels[b]=ch;int dest=orion::outputTarget(c.outputs[k][b],int(i));if(ch&&dest>=0&&dest<int(session.tracks.size())&&!channels[dest].committed)delay=global-c.plannedLayerLatency[k];}reserveDelay(sl.outputAlign[b],delay);}
+    sl.busChannels.fill(0);for(int b=0;b<8;b++){int delay=0;if(ready&&b<sl.instance->getBusCount(false)){int ch=sl.instance->getChannelCountOfBus(false,b);sl.busChannels[b]=ch;int dest=orion::outputTarget(c.outputs[k][b],int(i));if(dest>=0&&(ch!=1&&ch!=2))throw std::runtime_error("A configured microphone output is unavailable; inspect Mic outputs.");if(ch&&dest>=0&&dest<int(session.tracks.size())&&!channels[dest].committed)delay=global-c.plannedLayerLatency[k];}else if(ready&&orion::outputTarget(c.outputs[k][b],int(i))>=0)throw std::runtime_error("A configured microphone output no longer exists; inspect Mic outputs.");reserveDelay(sl.outputAlign[b],delay);}
    }
   }latencyPlan=plan;
  }
@@ -391,7 +391,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
   const int track=chosenTrack,layer=selectedLayer();
   if(!loaded||layer<0||printing||captureActive.load()||loadingPlugin){setInfo("Choose a loaded instrument layer and stop recording first.");return;}
   auto& slot=instrumentSlot(channels[track],layer);if(!slot.ready||!slot.instance){setInfo("Load an instrument first.");return;}
-  std::vector<std::string> buses;for(int b=0;b<std::min(8,slot.instance->getBusCount(false));b++){auto* bus=slot.instance->getBus(false,b);int ch=slot.instance->getChannelCountOfBus(false,b);buses.push_back(bus->getName().toStdString()+" ("+std::to_string(ch)+" ch)");}
+  std::vector<std::string> buses;for(int b=0;b<8;b++){if(b<slot.instance->getBusCount(false)){auto* bus=slot.instance->getBus(false,b);int ch=slot.instance->getChannelCountOfBus(false,b);buses.push_back(bus->getName().toStdString()+" ("+std::to_string(ch)+" ch)");}else buses.push_back("Output "+std::to_string(b+1)+" (unavailable)");}
   auto safe=juce::Component::SafePointer<Player>(this);auto revision=clipRevision;auto source=channels[track].outputs[layer];
   struct OutputPanel final:juce::Component{
    std::array<juce::Label,8> labels;std::array<juce::ComboBox,8> targets;std::array<juce::Slider,8> gains,pans;std::array<juce::ToggleButton,8> polarity;juce::TextButton apply{"Apply routes"};juce::Label status;int count;std::function<void(orion::OutputRoutes)> commit;
