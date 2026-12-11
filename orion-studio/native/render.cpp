@@ -1,6 +1,7 @@
 #include "engine.hpp"
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
+#include "rack.hpp"
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -34,6 +35,13 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  mix.solo=true;mix.add(l0.data(),r0.data(),ml.data(),mr.data(),sl.data(),sr.data(),256,true);check(ml.back()>0,"Solo inclusion");
  auto delay=std::make_unique<SendDelay>();delay->reset(48000);std::vector<float> dl(12001),dr(12001),inl(12001),inr(12001);inl[0]=1;delay->mix(dl.data(),dr.data(),inl.data(),inr.data(),12001,.35f);check(dl[11999]==0&&std::abs(dl[12000]-.35f)<.00001f,"Delay timing");
  std::cout<<"Native stem isolation, fader, mute, solo, send and delay tests passed\n";
+ Rack rack;rack.session=stemTest;rack.master=.63f;rack.channels={{"track-A","Lead \"one\"",.8f,-.2f,.3f,false,true},{"track-B","Bass\nline",1.25f,.6f,0,true,false}};rack.plugins={{0,0,"<PLUGIN name=\"Synth\"/>","opaque-state"},{0,1,"<PLUGIN name=\"EQ\"/>",""},{-1,2,"<PLUGIN name=\"Master\"/>","state"}};
+ auto recovered=readRack(writeRack(rack));check(recovered.master==rack.master&&recovered.channels[0].name==rack.channels[0].name&&recovered.channels[1].name==rack.channels[1].name&&recovered.channels[1].gain==1.25f&&recovered.channels[0].solo&&recovered.channels[1].mute&&recovered.plugins[0].description==rack.plugins[0].description&&recovered.plugins[0].state=="opaque-state"&&recovered.session.notes.size()==2,"Rack roundtrip");
+ check(sessionText(recovered.session)==sessionText(rack.session),"Session serialization");
+ auto rejectRack=[&](Rack invalid){bool failed=false;try{writeRack(invalid);}catch(...){failed=true;}check(failed,"Invalid rack accepted");};
+ auto badRack=rack;badRack.plugins.push_back(badRack.plugins[0]);rejectRack(badRack);badRack=rack;badRack.channels[1].id="track-A";rejectRack(badRack);badRack=rack;badRack.channels[0].gain=2;rejectRack(badRack);badRack=rack;badRack.plugins[0].track=-1;rejectRack(badRack);
+ bool malformed=false;try{readRack(writeRack(rack)+"unexpected");}catch(...){malformed=true;}check(malformed,"Trailing data accepted");
+ std::cout<<"Native rack persistence and validation tests passed\n";
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
