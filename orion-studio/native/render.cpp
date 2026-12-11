@@ -3,6 +3,7 @@
 #include "read_ahead.hpp"
 #include "effect_audition.hpp"
 #include "plugin_library.hpp"
+#include "chain_preset.hpp"
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
 #include "rack.hpp"
@@ -140,6 +141,16 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  bool blocked=false;try{restored.begin(path,"later");}catch(...){blocked=true;}check(blocked,"Quarantine prevents retry");restored.retry(path);restored.begin(path,"later");restored.finish(path,PluginResult::Ready,"prepared");check(!restored.blocked(path)&&restored.find(path)->type==1,"Explicit retry and success");
  restored.finish(path,PluginResult::Failed,"bus layout");check(restored.blocked(path),"Failed plugin blocked");
  std::cout<<"Plugin library persistence, crash-marker recovery and explicit retry passed\n";
+ {
+ auto source=rack;source.channels[0].outputs[0][1].target=1;source.channels[0].layers[0].gain=.8f;source.channels[0].calibration.trimDb=-4;source.plugins.push_back({0,3,"recording effect","rec-state"});
+ auto instrument=captureChainPreset(source,PresetScope::Instrument,0);check(instrument.rack.plugins.size()==1&&instrument.rack.channels[0].outputs[0][1].target==-1,"Instrument preset strips external routes");
+ auto recording=readChainPreset(writeChainPreset(captureChainPreset(source,PresetScope::Recording,0)));auto next=applyChainPreset(recording,rack,1);
+ check(next.channels[1].calibration.trimDb==-4&&next.channels[1].id==rack.channels[1].id&&sessionText(next.session)==sessionText(rack.session)&&next.plugins.size()==rack.plugins.size()+1&&next.plugins.back().track==1&&next.plugins.back().slot==3,"Recording preset scope and destination identity");
+ auto mixing=captureChainPreset(source,PresetScope::Mixing,0);auto mixed=applyChainPreset(mixing,source,1);check(mixed.channels[1].gain==source.channels[0].gain&&mixed.channels[1].mute==source.channels[1].mute&&mixed.channels[1].calibration.trimDb==source.channels[1].calibration.trimDb,"Mix preset preserves source chain and mute");
+ auto master=captureChainPreset(source,PresetScope::Mastering,0);check(master.rack.plugins.size()==1&&master.rack.plugins[0].track==-1,"Master preset scope");
+ bool rejected=false;recording.rack.plugins.push_back({0,1,"wrong",""});try{writeChainPreset(recording);}catch(...){rejected=true;}check(rejected,"Out-of-scope preset rejected");
+ std::cout<<"Scoped chain preset capture, migration, routing and merge tests passed\n";
+ }
  }
  {
  EffectAudition a;a.enabled=true;float il[8],ir[8],ol[8],orr[8];std::fill_n(il,8,.1f);std::fill_n(ir,8,.1f);std::fill_n(ol,8,.2f);std::fill_n(orr,8,.2f);a.measure(il,ir,ol,orr,8);
