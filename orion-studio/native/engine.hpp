@@ -1,4 +1,5 @@
 #pragma once
+#include "performance.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -78,10 +79,11 @@ struct Voice {
  }
 };
 class Engine {
+ struct Scheduled{Event note;uint64_t start,end;};std::vector<Scheduled> schedule;
  Session song;std::array<Voice,maxVoices> voices;double rate=48000;uint64_t frame=0,serial=0;size_t next=0;uint32_t rng=12345;bool running=false;float random(){rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return float(double(rng)/4294967296.);}
  uint64_t stepFrame(int step)const{return uint64_t(std::llround(step*rate*15/song.bpm));}
  public:
- void load(Session s,double sr){validate(s);if(!std::isfinite(sr)||sr<8000||sr>192000)throw std::runtime_error("Invalid sample rate");std::stable_sort(s.notes.begin(),s.notes.end(),[](auto& a,auto& b){return a.step<b.step;});song=std::move(s);rate=sr;stop();}
+ void load(Session s,double sr,const std::array<Performer,16>& performers={},uint32_t ensemble=1977){validate(s);if(!std::isfinite(sr)||sr<8000||sr>192000)throw std::runtime_error("Invalid sample rate");for(auto& p:performers)validatePerformer(p);schedule.clear();schedule.reserve(s.notes.size());for(auto n:s.notes){auto played=performNote(performers[n.track],ensemble,n.track,n.step,n.duration,n.pitch,n.velocity,sr,s.bpm,s.bars*16);n.velocity=played.velocity;schedule.push_back({n,played.start,played.end});}std::stable_sort(schedule.begin(),schedule.end(),[](auto& a,auto& b){return a.start<b.start;});song=std::move(s);rate=sr;stop();}
  void start(){stop();running=true;}
  void stop(){running=false;frame=0;next=0;serial=0;rng=12345;for(auto& v:voices)v.active=false;}
  uint64_t frames()const{return stepFrame(song.bars*16)+uint64_t(rate*4);}
@@ -102,7 +104,7 @@ class Engine {
  }
  private:
  void triggerDue() noexcept {
-  while(next<song.notes.size()&&stepFrame(song.notes[next].step)<=frame){const auto& n=song.notes[next++];const auto& t=song.tracks[n.track];if(random()>t.probability||random()<t.dropout||t.volume==0)continue;auto v=std::find_if(voices.begin(),voices.end(),[](auto& x){return !x.active;});if(v==voices.end())v=std::min_element(voices.begin(),voices.end(),[](auto& x,auto& y){return x.serial<y.serial;});v->start(t,n,rate,std::max<uint64_t>(1,stepFrame(std::min(song.bars*16,n.step+n.duration))-stepFrame(n.step)),++serial);}
+  while(next<schedule.size()&&schedule[next].start<=frame){const auto& event=schedule[next++];const auto& n=event.note;const auto& t=song.tracks[n.track];if(random()>t.probability||random()<t.dropout||t.volume==0)continue;auto v=std::find_if(voices.begin(),voices.end(),[](auto& x){return !x.active;});if(v==voices.end())v=std::min_element(voices.begin(),voices.end(),[](auto& x,auto& y){return x.serial<y.serial;});v->start(t,n,rate,std::max<uint64_t>(1,event.end-event.start),++serial);}
  }
  void advance() noexcept {if(++frame>=frames())running=false;}
 };
