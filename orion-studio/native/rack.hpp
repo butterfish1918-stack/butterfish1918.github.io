@@ -9,7 +9,7 @@
 namespace orion {
 constexpr size_t rackMaxBytes=64*1024*1024;
 struct RackChannel {std::string id,name;float gain=.55f,pan=0,send=0;bool mute=false,solo=false;Automation automation;};
-struct RackPlugin {int track=-1,slot=1;std::string description,state;};
+struct RackPlugin {int track=-1,slot=1;std::string description,state;std::vector<ParameterLane> automation;};
 struct Rack {Session session;float master=.7f;std::vector<RackChannel> channels;std::vector<RackPlugin> plugins;};
 inline std::string sessionText(const Session& s){
  validate(s);std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(17);
@@ -25,24 +25,25 @@ inline void validateRack(const Rack& r){
  if(identified&&identified!=r.channels.size())throw std::runtime_error("Incomplete channel identity metadata");
  std::set<std::pair<int,int>> slots;
  for(auto& p:r.plugins)if(p.track< -1||p.track>=int(r.channels.size())||p.slot<0||p.slot>2||(p.track==-1&&p.slot==0)||p.description.empty()||p.description.size()>65536||p.state.size()>8*1024*1024||!slots.insert({p.track,p.slot}).second)throw std::runtime_error("Invalid plugin slot");
+ for(auto& p:r.plugins)validateParameterLanes(p.automation,r.session.bars*16);
 }
 inline std::string writeRack(const Rack& r){
  validateRack(r);std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(17);
- o<<"ORION_RACK 2\n"<<std::quoted(sessionText(r.session))<<'\n'<<r.master<<' '<<r.channels.size()<<' '<<r.plugins.size()<<'\n';
+ o<<"ORION_RACK 3\n"<<std::quoted(sessionText(r.session))<<'\n'<<r.master<<' '<<r.channels.size()<<' '<<r.plugins.size()<<'\n';
  for(auto& c:r.channels)o<<std::quoted(c.id)<<' '<<std::quoted(c.name)<<' '<<c.gain<<' '<<c.pan<<' '<<c.send<<' '<<int(c.mute)<<' '<<int(c.solo)<<'\n';
  for(auto& c:r.channels)for(auto& lane:c.automation){o<<lane.size();for(auto& p:lane)o<<' '<<p.step<<' '<<p.value;o<<'\n';}
- for(auto& p:r.plugins)o<<p.track<<' '<<p.slot<<' '<<std::quoted(p.description)<<' '<<std::quoted(p.state)<<'\n';
+ for(auto& p:r.plugins){o<<p.track<<' '<<p.slot<<' '<<std::quoted(p.description)<<' '<<std::quoted(p.state)<<' '<<p.automation.size()<<'\n';for(auto& lane:p.automation){o<<lane.index<<' '<<std::quoted(lane.name)<<' '<<std::quoted(lane.id)<<' '<<lane.points.size();for(auto& a:lane.points)o<<' '<<a.step<<' '<<a.value;o<<'\n';}}
  auto data=o.str();if(data.size()>rackMaxBytes)throw std::runtime_error("Rack exceeds 64 MiB");return data;
 }
 inline Rack readRack(const std::string& data){
  if(data.size()>rackMaxBytes)throw std::runtime_error("Rack exceeds 64 MiB");
  std::istringstream in(data);in.imbue(std::locale::classic());std::string magic,snapshot;int version=0,nt=0,np=0;Rack r;
- if(!(in>>magic>>version)||magic!="ORION_RACK"||(version!=1&&version!=2))throw std::runtime_error("Unknown rack format");
+ if(!(in>>magic>>version)||magic!="ORION_RACK"||(version!=1&&version!=2&&version!=3))throw std::runtime_error("Unknown rack format");
  if(!(in>>std::quoted(snapshot)>>r.master>>nt>>np)||nt<1||nt>16||np<0||np>50)throw std::runtime_error("Invalid rack header");
  std::istringstream session(snapshot);session.imbue(std::locale::classic());r.session=readSession(session);r.channels.resize(nt);r.plugins.resize(np);
  for(auto& c:r.channels){int m=0,s=0;if(!(in>>std::quoted(c.id)>>std::quoted(c.name)>>c.gain>>c.pan>>c.send>>m>>s)||(m!=0&&m!=1)||(s!=0&&s!=1))throw std::runtime_error("Invalid rack channel");c.mute=m!=0;c.solo=s!=0;}
  if(version>=2)for(auto& c:r.channels)for(auto& lane:c.automation){int count=0;if(!(in>>count)||count<0||count>256)throw std::runtime_error("Invalid automation length");lane.resize(size_t(count));for(auto& p:lane)if(!(in>>p.step>>p.value))throw std::runtime_error("Invalid automation point");}
- for(auto& p:r.plugins)if(!(in>>p.track>>p.slot>>std::quoted(p.description)>>std::quoted(p.state)))throw std::runtime_error("Invalid rack plugin");
+ for(auto& p:r.plugins){if(!(in>>p.track>>p.slot>>std::quoted(p.description)>>std::quoted(p.state)))throw std::runtime_error("Invalid rack plugin");if(version>=3){int count=0;if(!(in>>count)||count<0||count>32)throw std::runtime_error("Invalid parameter lane count");p.automation.resize(size_t(count));for(auto& lane:p.automation){int n=0;if(!(in>>lane.index>>std::quoted(lane.name)>>std::quoted(lane.id)>>n)||n<1||n>256)throw std::runtime_error("Invalid parameter lane");lane.points.resize(size_t(n));for(auto& a:lane.points)if(!(in>>a.step>>a.value))throw std::runtime_error("Invalid parameter point");}}}
  std::string extra;if(in>>extra)throw std::runtime_error("Unexpected rack data");validateRack(r);return r;
 }
 }
