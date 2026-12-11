@@ -1,5 +1,6 @@
 #pragma once
 #include "engine.hpp"
+#include "layers.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -12,14 +13,14 @@ struct MidiEvent {
 class MidiTimeline {
  std::vector<MidiEvent> events;size_t next=0;uint64_t cursor=0;
  public:
- void load(const Session& s,int track,double sr) {
-  validate(s);
+ void load(const Session& s,int track,double sr,const LayerSettings& layer=LayerSettings{}) {
+  validate(s);validateLayer(layer);
   if(track<0||track>=int(s.tracks.size())||!std::isfinite(sr)||sr<8000||sr>192000)throw std::runtime_error("Invalid MIDI track or rate");
   events.clear();
   auto frame=[&](int step){return uint64_t(std::llround(step*sr*15/s.bpm));};
   // This prototype uses one MIDI channel and rounds microtones to semitones.
   struct Note {uint64_t start,end;int pitch,vel;};std::vector<Note> notes;
-  for(auto& n:s.notes)if(n.track==track){int p=std::clamp(int(std::lround(n.pitch+n.cents/100.)),0,127);notes.push_back({frame(n.step),frame(std::min(s.bars*16,n.step+n.duration)),p,n.velocity});}
+  for(auto& n:s.notes)if(n.track==track){int p=std::clamp(int(std::lround(n.pitch+n.cents/100.)),0,127);p=layerPitch(layer,p,n.velocity);if(p<0)continue;notes.push_back({frame(n.step),frame(std::min(s.bars*16,n.step+n.duration)),p,n.velocity});}
   std::sort(notes.begin(),notes.end(),[](auto& a,auto& b){return a.start<b.start;});
   // Retrigger overlapping same-pitch notes without an old note-off cutting the new one.
   std::array<int,128> last;last.fill(-1);
