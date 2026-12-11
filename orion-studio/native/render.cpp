@@ -2,6 +2,7 @@
 #include "audio_health.hpp"
 #include "read_ahead.hpp"
 #include "effect_audition.hpp"
+#include "plugin_library.hpp"
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
 #include "rack.hpp"
@@ -133,6 +134,13 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  check(deferPlugin(true,true)&&deferPlugin(true,false)&&deferPlugin(false,false)&&!deferPlugin(false,true),"Safe opening / missing plugin decision");
  {auto p=pkg.rack.plugins[0];auto saved=pkg.rack;auto deferred=p;deferred.comparison.store(0,"opaque state");saved.plugins[0]=deferred;auto restored=readRack(writeRack(saved));check(restored.plugins[0].description==p.description&&restored.plugins[0].state==p.state&&restored.plugins[0].comparison.recall(0)=="opaque state","Deferred plugin opaque state survives save");}
  std::cout<<"Safe plugin opening decision and preserved rack state passed\n";
+ {
+ PluginLibrary lib;auto path=(std::filesystem::current_path()/"test.vst3").u8string();lib.begin(path,"2026-12-11 20:00");lib.ensure(path).name="Test instrument";lib.ensure(path).type=1;lib.ensure(path).favourite=true;
+ std::ostringstream o;writeLibrary(o,lib);std::istringstream in(o.str());auto restored=readLibrary(in);check(restored.recover()&&restored.blocked(path)&&restored.find(path)->favourite,"Interrupted plugin quarantined and favourite retained");
+ bool blocked=false;try{restored.begin(path,"later");}catch(...){blocked=true;}check(blocked,"Quarantine prevents retry");restored.retry(path);restored.begin(path,"later");restored.finish(path,PluginResult::Ready,"prepared");check(!restored.blocked(path)&&restored.find(path)->type==1,"Explicit retry and success");
+ restored.finish(path,PluginResult::Failed,"bus layout");check(restored.blocked(path),"Failed plugin blocked");
+ std::cout<<"Plugin library persistence, crash-marker recovery and explicit retry passed\n";
+ }
  {
  EffectAudition a;a.enabled=true;float il[8],ir[8],ol[8],orr[8];std::fill_n(il,8,.1f);std::fill_n(ir,8,.1f);std::fill_n(ol,8,.2f);std::fill_n(orr,8,.2f);a.measure(il,ir,ol,orr,8);
  check(a.measurable()&&std::abs(a.matchDb()+6.0206f)<.001f,"Effect RMS matching");a.setTrim(a.safeMatchDb());a.apply(ol,orr,8);check(std::abs(ol[0]-.1f)<.0001f&&a.altersSignal(),"Effect audition trim");
