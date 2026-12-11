@@ -5,11 +5,14 @@ New integrated browser workstation, independent of the legacy Music Sketch, ORIO
 ## Launch
 [ORION Studio](https://butterfish1918-stack.github.io/butterfish1918.github.io/orion-studio/)
 
-## 0.2 scope
+## 0.3 scope
 - One versioned JSON project model; all workspaces edit the same MIDI-style notes and track parameters.
-- Responsive desktop/mobile interface; 16 tracks, 1–8 arrangement bars, individual 1–128-step cycles, polyphonic notes, velocity and duration, undo/redo.
+- Responsive desktop/mobile interface; 16 tracks, 1–128 arrangement bars, individual 1–128-step cycles, polyphonic notes, velocity and duration, undo/redo.
+- Each track has up to 16 named, independent patterns with explicit arrangement placements and phase offsets. The arrangement can span 128 bars; all composition workspaces edit the selected pattern. Existing v1 projects migrate to v2 without changing their original bar masks or cycle phase.
+- Pattern creation, duplication, renaming and deletion; range placement/clearing, arrangement duplication, start-bar selection and optional whole-song looping.
+- Phrase copying, transposition, seeded variation and deletion. Copying can extend the pattern to 128 steps; coincident destination notes are replaced.
 - Music Sketch: piano roll and tracker editing, editable pitch staff (natural-note entry and existing-note deletion; not full engraving).
-- MIDI import: standard MIDI formats 0/1, quantized to sixteenth notes, up to 16 track/channel groups and 8 bars. Import warnings describe unsupported tempo changes, MIDI controllers and other conversions.
+- MIDI import: standard MIDI formats 0/1, quantized to sixteenth notes, up to 16 track/channel groups and 128 bars. Import warnings describe unsupported tempo changes, MIDI controllers and other conversions.
 - GEN-SYS project import: Western-tuned saved JSON, including written notes, chords, percussion, velocity and basic sound settings; live stochastic state is not imported.
 - Factory presets and reusable local sound library, with JSON sound-bank import/export; choir, vowel formants and simple percussion synthesis.
 - GEN-SYS: seeded stochastic generation, Euclidean and pulse patterns, chords and mutation.
@@ -31,7 +34,10 @@ The WASM binary is embedded as base64 in index.html for the self-contained runti
 
 ## Next milestones
 1. Browser and mobile usability regression tests; preserve scroll position and expand musical editing.
-2. Expand project length, direct legacy format migration, full notation and generation feature parity.
+2. Improve notation and orchestration, MusicXML interchange, microtonality, direct legacy format migration and generation feature parity.
 3. Move synthesis/sequencing into a tested shared native core; introduce native JUCE host and VST3 support.
 4. Implement multitrack audio recording, mixing, automation, mastering and a documented cross-platform project format.
 5. FM-1 target benchmarking and transfer protocol after the shared engine stabilises.
+
+## 0.3 validation
+JavaScript syntax and mocked DOM workspace rendering passed. Model tests cover independent copies, explicit arrangement phase, v1 migration, phrase copying/transposition, JSON restoration, undo/redo and 128-bar MIDI export/import (16 patterns per track). Live audio, physical MIDI, and real mobile/browser interaction still require device testing. MIDI import splits longer pieces into eight-bar blocks, quantizes timing and caps each note at 128 steps. Start-bar MIDI clock uses Song Position Pointer/Continue, which may not be supported by all devices. Transport loops the entire arrangement; this is not yet a full DAW audio timeline.
