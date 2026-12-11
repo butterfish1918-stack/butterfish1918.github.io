@@ -421,12 +421,21 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   if(!mixEditable()){setInfo("Open an arrangement and stop recording or loading first.");return;}
   auto safe=juce::Component::SafePointer<Player>(this);auto revision=std::make_shared<uint64_t>(clipRevision);
   std::vector<bool> committed;for(size_t i=0;i<session.tracks.size();i++)committed.push_back(channels[i].committed);
-  auto panel=std::make_unique<AudioTimelinePanel>(clipSpecs(),trackNames,committed,session.bars,session.bpm,[safe,revision](size_t index,orion::TimelineEdit mode,int step){
-   if(!safe||!safe->mixEditable()||safe->clipRevision!=*revision||index>=safe->audioClips.size())throw std::runtime_error("Session changed or recording active; reopen timeline");
+  auto history=std::make_shared<orion::TimelineHistory<std::vector<orion::AudioClip>>>();
+  auto panel=std::make_unique<AudioTimelinePanel>(clipSpecs(),trackNames,committed,session.bars,session.bpm,[safe,revision,history](size_t index,orion::TimelineEdit mode,int step){
+   if(!safe||!safe->mixEditable()||safe->clipRevision!=*revision )throw std::runtime_error("Session changed or recording active; reopen timeline");
    const juce::ScopedLock l(safe->lock);if(safe->transport)throw std::runtime_error("Stop playback before editing");
-   auto original=safe->audioClips[index];auto specs=orion::editTimelineClip(original.spec,mode,step,int(safe->session.tracks.size()),safe->session.bars*16,safe->session.bpm);
-   if(safe->audioClips.size()+specs.size()-1>orion::clipLimit)throw std::runtime_error("Maximum 128 clips");
-   auto next=safe->audioClips;next[index].spec=specs[0];next[index].validateSource();if(specs.size()==2){auto right=original;right.spec=specs[1];right.validateSource();next.push_back(std::move(right));}
+   std::vector<orion::AudioClip> next;
+   if(mode==orion::TimelineEdit::Undo||mode==orion::TimelineEdit::Redo){next=history->restore(safe->audioClips,mode==orion::TimelineEdit::Undo);}
+   else{
+    if(index>=safe->audioClips.size())throw std::runtime_error("Select an audio clip");
+    auto original=safe->audioClips[index];auto specs=orion::editTimelineClip(original.spec,mode,step,int(safe->session.tracks.size()),safe->session.bars*16,safe->session.bpm);
+    if(safe->audioClips.size()-1+specs.size()>orion::clipLimit)throw std::runtime_error("Maximum 128 clips");
+    next=safe->audioClips;
+    if(specs.empty())next.erase(next.begin()+index);
+    else{next[index].spec=specs[0];next[index].validateSource();if(specs.size()==2){auto right=original;right.spec=specs[1];right.validateSource();next.push_back(std::move(right));}}
+    history->record(safe->audioClips);
+   }
    safe->resetLocked();safe->audioClips.swap(next);*revision=++safe->clipRevision;return safe->clipSpecs();
   },[safe,revision]()->std::pair<bool,double>{if(!safe||safe->clipRevision!=*revision)return {false,-1};const juce::ScopedTryLock l(safe->lock);if(!l.isLocked())return {true,-1};return {true,safe->transport?safe->automationFrame*safe->session.bpm/(safe->sampleRate*15.): -1};});
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION multitrack audio timeline";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();

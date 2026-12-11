@@ -161,7 +161,9 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  auto trimmed=editTimelineClip(c,TimelineEdit::TrimStart,12,2,64,120);check(trimmed[0].length==2&&trimmed[0].offset==2,"Non-destructive trim");
  auto lanes=timelineLanes({c,pieces[1]},2,120,true);check(lanes.size()==3&&lanes[0].track==0&&lanes[1].track==0,"Overlapping clips get separate lanes");
  c.take=true;bool rejected=false;try{editTimelineClip(c,TimelineEdit::Move,8,2,64,120);}catch(...){rejected=true;}check(rejected,"Performance take protected");
- std::cout<<"Timeline lane packing, grid edits and take protection passed\n";}
+ std::cout<<"Timeline lane packing, grid edits and take protection passed\n";
+ c.take=false;auto duplicate=editTimelineClip(c,TimelineEdit::Duplicate,24,2,64,120);check(duplicate.size()==2&&duplicate[1].step==24&&duplicate[1].path==c.path,"Duplicate shares source");auto faded=editTimelineClip(c,TimelineEdit::FadeIn,8,2,64,120);check(faded[0].fadeIn==.5,"Fade from cursor");check(editTimelineClip(c,TimelineEdit::Remove,4,2,64,120).empty(),"Remove reference only");check(snapTimelineStep(7,4,64)==8&&snapTimelineStep(-3,4,64)==0,"Adjustable grid");TimelineHistory<std::vector<ClipSpec>> history;history.record({c});auto restored=history.restore(duplicate,true);check(restored.size()==1&&history.restore(restored,false).size()==2,"Timeline history roundtrip");history.record(restored);check(history.future.empty(),"New edit clears redo");
+ std::cout<<"Timeline duplication, fades, snapping and undo/redo passed\n";}
  }
  }
  {

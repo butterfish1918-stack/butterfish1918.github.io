@@ -1,7 +1,9 @@
 #pragma once
 #include "audio_clip.hpp"
 namespace orion {
-enum class TimelineEdit {Move,TrimStart,TrimEnd,Split};
+enum class TimelineEdit {Move,TrimStart,TrimEnd,Split,Duplicate,FadeIn,FadeOut,Remove,Undo,Redo};
+inline int snapTimelineStep(double step,int grid,int maxStep){if(grid<1||maxStep<0||!std::isfinite(step))throw std::runtime_error("Invalid timeline snap");return std::clamp(int(std::llround(std::clamp(step,0.,double(maxStep))/grid))*grid,0,maxStep);}
+template<class T> struct TimelineHistory {static constexpr size_t limit=32;std::vector<T> past,future;static void push(std::vector<T>& stack,T state){stack.push_back(std::move(state));if(stack.size()>limit)stack.erase(stack.begin());}void record(const T& current){push(past,current);future.clear();}T restore(const T& current,bool undo){auto& from=undo?past:future;auto& to=undo?future:past;if(from.empty())throw std::runtime_error(undo?"No earlier timeline edit":"No later timeline edit");T next=from.back();push(to,current);from.pop_back();return next;}};
 inline double clipEndStep(const ClipSpec& c,double bpm){return c.step+c.length*bpm/15.;}
 inline std::vector<ClipSpec> editTimelineClip(const ClipSpec& source,TimelineEdit edit,int step,int tracks,int steps,double bpm){
  validateClip(source,tracks,steps,bpm);
@@ -9,6 +11,9 @@ inline std::vector<ClipSpec> editTimelineClip(const ClipSpec& source,TimelineEdi
  if(step<0||step>steps)throw std::runtime_error("Timeline cursor outside arrangement");
  auto c=source;double cut=(step-source.step)*15./bpm;
  if(edit==TimelineEdit::Move){c.step=step;validateClip(c,tracks,steps,bpm);return {c};}
+ if(edit==TimelineEdit::Duplicate){c.step=step;validateClip(c,tracks,steps,bpm);return {source,c};}
+ if(edit==TimelineEdit::Remove)return {};
+ if(edit==TimelineEdit::FadeIn||edit==TimelineEdit::FadeOut){if(cut<0||cut>source.length+1e-8)throw std::runtime_error("Place fade handle inside clip");if(edit==TimelineEdit::FadeIn)c.fadeIn=std::clamp(cut,0.,c.length-c.fadeOut);else c.fadeOut=std::clamp(c.length-cut,0.,c.length-c.fadeIn);validateClip(c,tracks,steps,bpm);return {c};}
  if(cut<=0||cut>=source.length)throw std::runtime_error("Place cursor inside clip");
  if(edit==TimelineEdit::TrimStart){c.step=step;c.offset+=cut;c.length-=cut;}
  else if(edit==TimelineEdit::TrimEnd)c.length=cut;
