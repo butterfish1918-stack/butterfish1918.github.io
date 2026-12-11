@@ -1,5 +1,6 @@
 #include "engine.hpp"
 #include "audio_health.hpp"
+#include "read_ahead.hpp"
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
 #include "rack.hpp"
@@ -230,6 +231,13 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  cached.hydrate(data);cached.spec.active=true;cached.validateSource();cached.mix(l,r,4,0,8000,120);check(l[0]==.2f&&cached.residentBytes()==6400,"Archived take reload");
  auto many=studioTemplate(grouped);for(int i=0;i<100;i++){ClipSpec x;x.track=0;x.path="archive-"+std::to_string(i)+".wav";x.take=true;x.active=false;many.clips.push_back(x);}check(readRack(writeRack(many)).clips.size()==100,"Expanded archive metadata capacity");
  std::cout<<"Disk-only take metadata, bounded reload, changed source rejection and expanded archives passed\n";
+ {
+ StereoReadAhead ring(8,10);float a[]={0,1,2,3,4,5,6,7},b[8]{};check(ring.write(a,a,8)==8&&ring.free()==0,"Read-ahead bounded capacity");float x,y;check(ring.read(17,x,y)&&x==7&&!ring.read(18,x,y),"Read-ahead absolute range");ring.consumeBefore(15);check(ring.free()==5&&ring.write(a,a,5)==5&&ring.read(19,x,y)&&x==1&&!ring.read(14,x,y),"Read-ahead ring wrap");
+ StereoReadAhead src(32,0);float v[16];for(int i=0;i<16;i++)v[i]=float(i)/16;src.write(v,v,16);ClipSpec sp;sp.length=.001;sp.offset=.00025;float l[16]{},r[16]{};check(mixReadAhead(sp,src,16,8000,l,r,8,0,8000,120)&&l[0]==.125f&&l[7]==.5625f,"Streamed offset and sample alignment");
+ StereoReadAhead shortCache(8,0);shortCache.write(v,v,2);sp.offset=0;check(!mixReadAhead(sp,shortCache,16,8000,l,r,8,0,8000,120),"Stream underrun signaled");
+ StereoReadAhead resample(32,0);resample.write(v,v,16);std::fill_n(l,16,0.f);std::fill_n(r,16,0.f);check(mixReadAhead(sp,resample,16,8000,l,r,16,0,16000,120)&&std::abs(l[1]-.03125f)<1e-6f,"Stream interpolation");
+ std::cout<<"Bounded disk read-ahead, wrap, offset, resampling and underrun tests passed\n";
+ }
  }
  }
  }

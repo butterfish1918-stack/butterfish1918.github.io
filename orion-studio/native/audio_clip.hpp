@@ -40,10 +40,11 @@ struct AudioClip {
  double diskRate=0;uint64_t diskFrames=0;
  size_t residentBytes()const noexcept{return audio?audio->bytes():0;}
  bool resident()const noexcept{return bool(audio);}
- void archive(){if(!spec.take||spec.active)throw std::runtime_error("Only inactive takes may be unloaded");if(audio){diskRate=audio->rate;diskFrames=audio->left.size();audio.reset();}validateSource();}
+ void unloadToDisk(){if(audio){diskRate=audio->rate;diskFrames=audio->left.size();audio.reset();}validateSource();}
+ void archive(){if(!spec.take||spec.active)throw std::runtime_error("Only inactive takes may be archived");unloadToDisk();}
  void validateSource()const{
   double rate=audio?audio->rate:diskRate;uint64_t frames=audio?audio->left.size():diskFrames;
-  if((!audio&&(!spec.take||spec.active))||(audio&&audio->left.size()!=audio->right.size())||!frames||!std::isfinite(rate)||rate<8000||rate>192000||spec.offset+spec.length>frames/rate+1e-8)throw std::runtime_error("Missing or invalid clip audio");
+  if((audio&&audio->left.size()!=audio->right.size())||!frames||!std::isfinite(rate)||rate<8000||rate>192000||spec.offset+spec.length>frames/rate+1e-8)throw std::runtime_error("Missing or invalid clip audio");
  }
  void hydrate(std::shared_ptr<const AudioData> data){
   if(!data||data->left.empty()||data->left.size()!=data->right.size()||(diskFrames&&(data->left.size()!=diskFrames||data->rate!=diskRate)))throw std::runtime_error("Archived WAV format or length changed");
