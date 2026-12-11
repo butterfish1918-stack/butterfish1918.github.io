@@ -52,6 +52,7 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  std::array<float,256> al{},aright{},asl{},asr{};l0.fill(.5f);r0.fill(.5f);for(int k=0;k<64;k++){al.fill(0);aright.fill(0);asl.fill(0);asr.fill(0);mix.add(l0.data(),r0.data(),al.data(),aright.data(),asl.data(),asr.data(),256,false,&fade,k*.25,1./1024);}
  check(aright.back()>.6f&&al.back()<.08f&&asr.back()>.6f,"Continuous mixer automation");
  std::cout<<"Automation interpolation, continuous mixer, v1 compatibility and v2 rack tests passed\n";
+ rack.session.bars=2; // The following plugin curve spans two bars.
  rack.plugins[0].automation={{17,"Filter cutoff","cutoff-id",{{0,.2f},{16,.8f},{32,.4f}}},{21,"Resonance","",{{4,.3f}}}};
  auto pr=readRack(writeRack(rack));check(pr.plugins[0].automation.size()==2&&pr.plugins[0].automation[0].index==17&&pr.plugins[0].automation[0].name=="Filter cutoff"&&pr.plugins[0].automation[0].id=="cutoff-id","Parameter identity roundtrip");
  check(std::abs(automationAt(pr.plugins[0].automation[0].points,8,.1f)-.5f)<.00001f,"Plugin curve interpolation");
