@@ -60,6 +60,18 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  std::ostringstream v2;v2<<"ORION_RACK 2\n"<<std::quoted(sessionText(rack.session))<<"\n.7 2 1\n\"a\" \"A\" .5 0 0 0 0\n\"b\" \"B\" .5 0 0 0 0\n0\n0\n0\n0\n0\n0\n0 0 \"description\" \"state\"\n";
  auto migratedV2=readRack(v2.str());check(migratedV2.plugins.size()==1&&migratedV2.plugins[0].automation.empty(),"Rack v2 migration");
  std::cout<<"Plugin parameter automation identity, curves, validation and rack v3 roundtrip passed\n";
+ auto audio=std::make_shared<AudioData>();audio->rate=8000;audio->left.resize(8000);audio->right.resize(8000);for(size_t i=0;i<8000;i++){audio->left[i]=float(i)/8000;audio->right[i]=-.5f;}
+ AudioClip clip{{0,4,"C:/takes/voice.wav",.25,.5,.1,.1,.8f},audio};validateClip(clip.spec,2,32,120);clip.validateSource();
+ std::vector<float> cl(12001),cr(12001);clip.mix(cl.data(),cr.data(),int(cl.size()),7000,16000,120);
+ // starts at sample 8000, source position 2000, fades over 1600 output samples.
+ check(cl[999]==0&&cl[1000]==0&&std::abs(cl[1800]-.12f)<.0001f,"Clip start/fade/resampling");
+ check(std::abs(cl[5000]-.4f)<.0001f&&std::abs(cr[5000]+.4f)<.0001f,"Clip source offset and stereo");
+ check(std::abs(cr[8200]+.2f)<.0001f&&cl[9000]==0&&cr[9000]==0,"Clip fade out and end");
+ std::array<float,256> blockL{},blockR{};clip.mix(blockL.data(),blockR.data(),256,12000,16000,120);check(std::abs(blockL[0]-cl[5000])<.0001f,"Clip block continuity");
+ rack.clips={clip.spec};auto clipRack=readRack(writeRack(rack));check(clipRack.clips.size()==1&&clipRack.clips[0].path==clip.spec.path&&clipRack.clips[0].offset==.25&&clipRack.clips[0].fadeIn==.1,"Clip rack persistence");
+ auto badClip=rack;badClip.clips[0].fadeOut=.5;rejectRack(badClip);badClip=rack;badClip.clips[0].step=32;rejectRack(badClip);badClip=rack;badClip.clips[0].track=2;rejectRack(badClip);
+ bool invalidSource=false;try{auto c=clip;c.spec.offset=.75;c.validateSource();}catch(...){invalidSource=true;}check(invalidSource,"Source bounds");
+ std::cout<<"Audio clip positioning, source trim, resampling, fades, stereo and rack tests passed\n";
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
