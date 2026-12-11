@@ -9,7 +9,7 @@
 namespace orion {
 constexpr size_t clipLimit=32, clipMemoryLimit=256*1024*1024;
 struct ClipSpec {
- int track=0,step=0;std::string path;double offset=0,length=1,fadeIn=0,fadeOut=0;float gain=1;
+ int track=0,step=0;std::string path;double offset=0,length=1,fadeIn=0,fadeOut=0;float gain=1;bool take=false;
 };
 inline void validateClip(const ClipSpec& c,int tracks,int steps,double bpm){
  double available=(steps-c.step)*15.0/bpm;
