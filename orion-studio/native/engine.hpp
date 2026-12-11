@@ -42,10 +42,10 @@ struct Resonator {
  float run(float x){float y=b0*x+b2*x2-a1*y1-a2*y2;x2=x1;x1=x;y2=y1;y1=y;return y;}
 };
 struct Voice {
- bool active=false;Sound s;int pitch=60;uint64_t age=0,held=0,release=0,serial=0;double sr=48000,f=440,p=0,m=0,sub=0,other=0;std::array<double,5> partial{};float velocity=0,lp=0,lp2=0,pink=0,brown=0;uint32_t random=1;std::array<Resonator,3> form{};std::array<float,delaySize> ring{};int delay=1,write=0;
+ bool active=false;Sound s;int pitch=60,track=0;uint64_t age=0,held=0,release=0,serial=0;double sr=48000,f=440,p=0,m=0,sub=0,other=0;std::array<double,5> partial{};float velocity=0,lp=0,lp2=0,pink=0,brown=0;uint32_t random=1;std::array<Resonator,3> form{};std::array<float,delaySize> ring{};int delay=1,write=0;
  float noise(){random^=random<<13;random^=random>>17;random^=random<<5;return float(double(random)/2147483648.-1);}
  void start(const Sound& sound,const Event& n,double sampleRate,uint64_t hold,uint64_t seq){
-  s=sound;pitch=n.pitch;sr=sampleRate;f=std::clamp(440*std::pow(2.,(n.pitch-69+n.cents/100.)/12.),1.,sr*.45);velocity=n.velocity/127.f;age=0;held=std::max<uint64_t>(1,hold);release=std::max<uint64_t>(1,uint64_t(sr*s.release));serial=seq;active=true;p=m=sub=other=0;partial.fill(0);lp=lp2=pink=brown=0;random=uint32_t(seq*747796405u+2891336453u)|1u;write=0;delay=std::clamp(int(std::round(sr/f)),1,delaySize-1);ring.fill(0);
+  s=sound;track=n.track;pitch=n.pitch;sr=sampleRate;f=std::clamp(440*std::pow(2.,(n.pitch-69+n.cents/100.)/12.),1.,sr*.45);velocity=n.velocity/127.f;age=0;held=std::max<uint64_t>(1,hold);release=std::max<uint64_t>(1,uint64_t(sr*s.release));serial=seq;active=true;p=m=sub=other=0;partial.fill(0);lp=lp2=pink=brown=0;random=uint32_t(seq*747796405u+2891336453u)|1u;write=0;delay=std::clamp(int(std::round(sr/f)),1,delaySize-1);ring.fill(0);
   const double vowels[3][2]={{730,1090},{380,940},{300,2700}};for(int i=0;i<3;i++)form[i].setup(s.mode==Breath?double(500+i*1000):vowels[s.vowel][i%2],s.mode==Breath?8:10,sr);
  }
  void sample(float& left,float& right){
@@ -86,11 +86,24 @@ class Engine {
  void stop(){running=false;frame=0;next=0;serial=0;rng=12345;for(auto& v:voices)v.active=false;}
  uint64_t frames()const{return stepFrame(song.bars*16)+uint64_t(rate*4);}
  bool playing()const{return running;}
- void process(float* l,float* r,int count) noexcept {
-  for(int i=0;i<count;i++){float a=0,b=0;if(running){while(next<song.notes.size()&&stepFrame(song.notes[next].step)<=frame){const auto& n=song.notes[next++];const auto& t=song.tracks[n.track];if(random()>t.probability||random()<t.dropout||t.volume==0)continue;auto v=std::find_if(voices.begin(),voices.end(),[](auto& x){return !x.active;});if(v==voices.end())v=std::min_element(voices.begin(),voices.end(),[](auto& x,auto& y){return x.serial<y.serial;});v->start(t,n,rate,std::max<uint64_t>(1,stepFrame(std::min(song.bars*16,n.step+n.duration))-stepFrame(n.step)),++serial);}
-   for(auto& v:voices)v.sample(a,b);
-   if(++frame>=frames())running=false;
-  }l[i]=std::tanh(a*song.master);r[i]=std::tanh(b*song.master);}
+ // Stems are independent pre-master buses. The caller owns all buffers.
+ void processStems(float* const* left,float* const* right,int count) noexcept {
+  const size_t nt=song.tracks.size();
+  for(int i=0;i<count;i++){for(size_t t=0;t<nt;t++){left[t][i]=0;right[t][i]=0;}
+   if(!running)continue;
+   triggerDue();
+   for(auto& v:voices)if(v.active&&v.track>=0&&size_t(v.track)<nt)v.sample(left[v.track][i],right[v.track][i]);
+   advance();
+  }
  }
+ void process(float* l,float* r,int count) noexcept {
+  for(int i=0;i<count;i++){float a=0,b=0;if(running){triggerDue();for(auto& v:voices)v.sample(a,b);advance();}
+   l[i]=std::tanh(a*song.master);r[i]=std::tanh(b*song.master);}
+ }
+ private:
+ void triggerDue() noexcept {
+  while(next<song.notes.size()&&stepFrame(song.notes[next].step)<=frame){const auto& n=song.notes[next++];const auto& t=song.tracks[n.track];if(random()>t.probability||random()<t.dropout||t.volume==0)continue;auto v=std::find_if(voices.begin(),voices.end(),[](auto& x){return !x.active;});if(v==voices.end())v=std::min_element(voices.begin(),voices.end(),[](auto& x,auto& y){return x.serial<y.serial;});v->start(t,n,rate,std::max<uint64_t>(1,stepFrame(std::min(song.bars*16,n.step+n.duration))-stepFrame(n.step)),++serial);}
+ }
+ void advance() noexcept {if(++frame>=frames())running=false;}
 };
 } // namespace orion
