@@ -20,6 +20,7 @@
 #include "effect_audition.hpp"
 #include "plugin_library.hpp"
 #include "chain_preset.hpp"
+#include "workspace.hpp"
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -159,6 +160,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   composer=std::make_unique<ComposerView>(opts);addAndMakeVisible(*composer);composer->goToURL(W::getResourceProviderRoot());
  }
 #endif
+ std::array<juce::TextButton,7> workspaceTabs;orion::Workspace workspace=orion::Workspace::Recording;juce::ToggleButton expandComposer{"Expand composition"};juce::Label workspaceHint;bool compositionExpanded=false;
  juce::ComboBox trackChoice,recordSource;juce::Label title,info,pluginInfo,recordInfo,routeLabel,trackLabel,recordLabel;
  std::unique_ptr<juce::FileChooser> chooser;
  std::unique_ptr<orion::Engine> engine=std::make_unique<orion::Engine>();
@@ -1468,7 +1470,11 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   setSize(1000,650);for(int g=0;g<4;g++)groups[g].settings=orion::Rack{}.groups[g];setLookAndFeel(nullptr);for(auto* b:{&open,&play,&stop,&settings,&loadPlugin,&pluginUI,&unload,&record,&endRecord,&saveRackButton,&openRackButton,&paramSet,&paramClear,&importAudio,&editAudio,&printTake,&toggleTake,&layerEdit,&outputEdit,&performerEdit,&sidechainEdit,&masterEdit,&groupEdit,&multiPrint,&bleedEdit,&roomEdit,&tapeEdit,&micEdit,&soundEdit,&takeEdit,&sessionEdit,&hardwareEdit,&healthEdit,&salvageEdit,&assetEdit,&mixEdit,&pluginCompare,&effectCompare,&safeRackButton,&pluginInventory,&chainPreset})addAndMakeVisible(*b);
   for(auto* l:{&title,&info,&pluginInfo,&recordInfo,&routeLabel,&trackLabel,&recordLabel})addAndMakeVisible(*l);
   for(auto* c:{&trackChoice,&recordSource,&slotChoice,&paramChoice})addAndMakeVisible(*c);for(auto* slider:{&fader,&panFader,&sendFader,&masterFader}){addAndMakeVisible(*slider);slider->setSliderStyle(juce::Slider::LinearHorizontal);slider->setTextBoxStyle(juce::Slider::TextBoxRight,false,60,22);}addAndMakeVisible(muteButton);addAndMakeVisible(soloButton);addAndMakeVisible(mixerInfo);addAndMakeVisible(paramHint);addAndMakeVisible(paramPoints);paramPoints.setMultiLine(true);paramPoints.setReturnKeyStartsNewLine(true);paramPoints.setTextToShowWhenEmpty("0 0.2\n16 0.8\n32 0.4",juce::Colours::grey);paramChoice.onChange=[this]{refreshParameterCurve();};paramSet.onClick=[this]{editParameterCurve(false);};paramClear.onClick=[this]{editParameterCurve(true);};
-  title.setText("ORION / NATIVE STUDIO 0.9",juce::dontSendNotification);title.setFont(juce::FontOptions(22.f));info.setText("Open a Native session exported from ORION Studio.",juce::dontSendNotification);info.setJustificationType(juce::Justification::centredLeft);
+  for(size_t i=0;i<workspaceTabs.size();i++){auto& tab=workspaceTabs[i];addAndMakeVisible(tab);tab.setButtonText(orion::workspaceNames[i]);tab.setClickingTogglesState(true);tab.setRadioGroupId(719);tab.onClick=[this,i]{workspace=orion::Workspace(i);compositionExpanded=false;expandComposer.setToggleState(false,juce::dontSendNotification);layoutWorkspace();};}workspaceTabs[size_t(workspace)].setToggleState(true,juce::dontSendNotification);addAndMakeVisible(workspaceHint);workspaceHint.setFont(juce::FontOptions(14.f));
+#if ORION_EMBEDDED
+  addAndMakeVisible(expandComposer);expandComposer.onClick=[this]{compositionExpanded=expandComposer.getToggleState();layoutWorkspace();};
+#endif
+  title.setText("ORION / NATIVE STUDIO — development",juce::dontSendNotification);title.setFont(juce::FontOptions(22.f));info.setText("Open a Native session exported from ORION Studio.",juce::dontSendNotification);info.setJustificationType(juce::Justification::centredLeft);
   pluginInfo.setText("No plugin loaded",juce::dontSendNotification);routeLabel.setText("Plugin slot",juce::dontSendNotification);trackLabel.setText("Instrument track",juce::dontSendNotification);recordLabel.setText("Recording source",juce::dontSendNotification);
   slotChoice.addItem("Instrument layer 1",1);for(int k=0;k<3;k++)slotChoice.addItem("Instrument layer "+juce::String(k+2),10+k);for(int i=0;i<4;i++)slotChoice.addItem("Recording insert "+juce::String(i+1),6+i);slotChoice.addItem("Mix FX 1",2);slotChoice.addItem("Mix FX 2",3);for(int g=0;g<4;g++)for(int k=0;k<2;k++)slotChoice.addItem("Group "+juce::String(g+1)+" FX "+juce::String(k+1),20+g*2+k);slotChoice.addItem("Master FX 1",4);slotChoice.addItem("Master FX 2",5);slotChoice.setSelectedId(1);slotChoice.onChange=[this]{refreshMixer();};
   fader.setRange(0,1.5,.01);fader.setTextValueSuffix(" gain");panFader.setRange(-1,1,.01);panFader.setTextValueSuffix(" pan");sendFader.setRange(0,1,.01);sendFader.setTextValueSuffix(" send");masterFader.setRange(0,1,.01);masterFader.setTextValueSuffix(" master");
@@ -1493,7 +1499,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   printTake.onClick=[this]{if(!loaded||printing){setInfo("Open an arrangement and finish any active print first.");return;}chooser=std::make_unique<juce::FileChooser>("Print selected performance to 24-bit WAV",juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("ORION take.wav"),"*.wav");auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(!safe||f.getResult()==juce::File())return;try{safe->beginPrint(f.getResult().withFileExtension("wav"));}catch(const std::exception& e){safe->setInfo(juce::String(e.what()));}});};toggleTake.onClick=[this]{switchTake();};layerEdit.onClick=[this]{showLayerSettings();};outputEdit.onClick=[this]{showOutputSettings();};performerEdit.onClick=[this]{showPerformer();};sidechainEdit.onClick=[this]{showSidechain();};masterEdit.onClick=[this]{showControlRoom();};groupEdit.onClick=[this]{showGroups();};multiPrint.onClick=[this]{showMultitrackPrint();};bleedEdit.onClick=[this]{showBleed();};roomEdit.onClick=[this]{showRoom();};tapeEdit.onClick=[this]{showTape();};micEdit.onClick=[this]{showMicrophones();};soundEdit.onClick=[this]{showSoundcheck();};takeEdit.onClick=[this]{showTakes();};sessionEdit.onClick=[this]{showSessionLog();};hardwareEdit.onClick=[this]{showHardware();};healthEdit.onClick=[this]{showDiagnostics();};salvageEdit.onClick=[this]{showRecordingRecovery();};assetEdit.onClick=[this]{showAudioAssets();};mixEdit.onClick=[this]{showMixHistory();};pluginCompare.onClick=[this]{showPluginComparison();};effectCompare.onClick=[this]{showEffectAudition();};safeRackButton.onClick=[this]{openSafeRack();};pluginInventory.onClick=[this]{showPluginInventory();};chainPreset.onClick=[this]{showChainPresets();};
   endRecord.onClick=[this]{finishRecording();};setAudioChannels(0,2);refreshMixer();startTimerHz(20);
 #if ORION_EMBEDDED
- setupComposer();setSize(1280,1120);
+ setupComposer();setSize(1200,920);
 #endif
  }
  ~Player() override {
@@ -1588,14 +1594,48 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   mixerInfo.setText("Channel peak "+juce::String(20*std::log10(std::max(.000001f,peak)),1)+" dBFS | Pre "+juce::String(20*std::log10(std::max(.000001f,pre)),1)+" | Post "+juce::String(20*std::log10(std::max(.000001f,mp)),1)+(clipped?" OVER":"")+" | RMS "+juce::String(20*std::log10(std::max(.000001f,prms)),1)+"/"+juce::String(20*std::log10(std::max(.000001f,postrms)),1)+" | PDC "+juce::String(compensated*1000.0/sr,1)+" ms",juce::dontSendNotification);play.setButtonText(running?"Playing":"Play");if(rec&&recordingFault.load()){finishRecording();return;}recordInfo.setText(printPercent>=0?"Printing "+juce::String(printCount)+" tracks · "+juce::String(printPercent,1)+"%":rec?"Recording · "+juce::String(double(recordedFrames.load())/sr,1)+" s":"Recorder idle · 24-bit stereo WAV",juce::dontSendNotification);
  }
  void paint(juce::Graphics& g) override {g.fillAll(juce::Colour(0xff181e1c));}
- void resized() override {auto r=getLocalBounds().reduced(18);
+ void layoutWorkspace(){
+  auto r=getLocalBounds().reduced(12);
 #if ORION_EMBEDDED
- if(composer){composer->setBounds(r.removeFromTop(std::max(250,r.getHeight()-635)));r.removeFromTop(8);}
+  if(composer){auto layout=orion::workspaceLayout(r.getHeight(),true,compositionExpanded);composer->setBounds(r.removeFromTop(layout.composerHeight));}
 #endif
-title.setBounds(r.removeFromTop(42));info.setBounds(r.removeFromTop(54));auto row=r.removeFromTop(42);open.setBounds(row.removeFromLeft(180).reduced(3));play.setBounds(row.removeFromLeft(100).reduced(3));stop.setBounds(row.removeFromLeft(100).reduced(3));settings.setBounds(row.removeFromLeft(130).reduced(3));saveRackButton.setBounds(row.removeFromLeft(130).reduced(3));openRackButton.setBounds(row.removeFromLeft(175).reduced(3));roomEdit.setBounds(row.removeFromLeft(130).reduced(3));r.removeFromTop(12);row=r.removeFromTop(42);loadPlugin.setBounds(row.removeFromLeft(150).reduced(3));pluginUI.setBounds(row.removeFromLeft(150).reduced(3));unload.setBounds(row.removeFromLeft(150).reduced(3));importAudio.setBounds(row.removeFromLeft(145).reduced(3));editAudio.setBounds(row.removeFromLeft(145).reduced(3));multiPrint.setBounds(row.removeFromLeft(155).reduced(3));bleedEdit.setBounds(row.removeFromLeft(65).reduced(3));{auto pluginRow=r.removeFromTop(30);pluginCompare.setBounds(pluginRow.removeFromRight(135).reduced(2));effectCompare.setBounds(pluginRow.removeFromRight(145).reduced(2));safeRackButton.setBounds(pluginRow.removeFromRight(105).reduced(2));pluginInventory.setBounds(pluginRow.removeFromRight(145).reduced(2));chainPreset.setBounds(pluginRow.removeFromRight(125).reduced(2));pluginInfo.setBounds(pluginRow);}row=r.removeFromTop(40);routeLabel.setBounds(row.removeFromLeft(70));slotChoice.setBounds(row.removeFromLeft(145).reduced(3));trackLabel.setBounds(row.removeFromLeft(70));trackChoice.setBounds(row.removeFromLeft(155).reduced(3));layerEdit.setBounds(row.removeFromLeft(130).reduced(3));outputEdit.setBounds(row.removeFromLeft(120).reduced(3));performerEdit.setBounds(row.removeFromLeft(100).reduced(3));sidechainEdit.setBounds(row.removeFromLeft(110).reduced(3));r.removeFromTop(12);row=r.removeFromTop(42);recordLabel.setBounds(row.removeFromLeft(120));recordSource.setBounds(row.removeFromLeft(160).reduced(3));record.setBounds(row.removeFromLeft(140).reduced(3));endRecord.setBounds(row.removeFromLeft(130).reduced(3));printTake.setBounds(row.removeFromLeft(150).reduced(3));toggleTake.setBounds(row.removeFromLeft(135).reduced(3));micEdit.setBounds(row.removeFromLeft(130).reduced(3));row=r.removeFromTop(30);soundEdit.setBounds(row.removeFromRight(135).reduced(2));takeEdit.setBounds(row.removeFromRight(135).reduced(2));sessionEdit.setBounds(row.removeFromRight(135).reduced(2));hardwareEdit.setBounds(row.removeFromRight(135).reduced(2));recordInfo.setBounds(row);row=r.removeFromTop(36);fader.setBounds(row.removeFromLeft(210).reduced(3));panFader.setBounds(row.removeFromLeft(190).reduced(3));sendFader.setBounds(row.removeFromLeft(190).reduced(3));masterFader.setBounds(row.removeFromLeft(190).reduced(3));healthEdit.setBounds(row.removeFromLeft(140).reduced(3));row=r.removeFromTop(34);muteButton.setBounds(row.removeFromLeft(80));soloButton.setBounds(row.removeFromLeft(80));salvageEdit.setBounds(row.removeFromRight(135).reduced(3));assetEdit.setBounds(row.removeFromRight(115).reduced(3));mixEdit.setBounds(row.removeFromRight(115).reduced(3));mixerInfo.setBounds(row);row=r.removeFromTop(34);paramChoice.setBounds(row.removeFromLeft(340).reduced(3));paramSet.setBounds(row.removeFromLeft(130).reduced(3));paramClear.setBounds(row.removeFromLeft(130).reduced(3));groupEdit.setBounds(row.removeFromLeft(120).reduced(3));masterEdit.setBounds(row.removeFromLeft(145).reduced(3));tapeEdit.setBounds(row.removeFromLeft(99).reduced(3));paramHint.setBounds(r.removeFromTop(24));paramPoints.setBounds(r.removeFromTop(75).reduced(3)); }
+  // Every workspace owns a small group of existing controls. Never hide transport,
+  // recording stop, selected track/slot, or status feedback.
+  for(auto* b:{&open,&settings,&loadPlugin,&pluginUI,&unload,&record,&saveRackButton,&openRackButton,&paramSet,&paramClear,&importAudio,&editAudio,&printTake,&toggleTake,&layerEdit,&outputEdit,&performerEdit,&sidechainEdit,&masterEdit,&groupEdit,&multiPrint,&bleedEdit,&roomEdit,&tapeEdit,&micEdit,&soundEdit,&takeEdit,&sessionEdit,&hardwareEdit,&healthEdit,&salvageEdit,&assetEdit,&mixEdit,&pluginCompare,&effectCompare,&safeRackButton,&pluginInventory,&chainPreset})b->setVisible(false);
+  for(auto* c:std::array<juce::Component*,11>{&recordLabel,&recordSource,&fader,&panFader,&sendFader,&masterFader,&muteButton,&soloButton,&paramChoice,&paramHint,&paramPoints})c->setVisible(false);
+  auto row=r.removeFromTop(32);title.setBounds(row.removeFromLeft(std::min(380,row.getWidth()/2)));
+#if ORION_EMBEDDED
+  expandComposer.setBounds(row.removeFromRight(178));
+#endif
+  auto place=[&](juce::Rectangle<int> area,std::initializer_list<juce::Component*> components){int remaining=int(components.size());for(auto* c:components){auto cell=area.removeFromLeft(remaining>0?area.getWidth()/remaining:0);c->setBounds(cell.reduced(3,2));c->setVisible(true);--remaining;}};
+  place(row,{&play,&stop,&endRecord});
+  auto tabs=r.removeFromTop(34);for(size_t i=0;i<workspaceTabs.size();i++){workspaceTabs[i].setBounds(tabs.removeFromLeft(tabs.getWidth()/int(workspaceTabs.size()-i)).reduced(2));workspaceTabs[i].setToggleState(i==size_t(workspace),juce::dontSendNotification);}
+  info.setBounds(r.removeFromTop(38));recordInfo.setBounds(r.removeFromTop(24));mixerInfo.setBounds(r.removeFromTop(25));
+  row=r.removeFromTop(34);trackLabel.setBounds(row.removeFromLeft(56));trackChoice.setBounds(row.removeFromLeft(row.getWidth()/3).reduced(2));routeLabel.setBounds(row.removeFromLeft(68));slotChoice.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(2));pluginInfo.setBounds(row.reduced(2));
+  workspaceHint.setVisible(!compositionExpanded);
+  if(compositionExpanded)return;
+  auto buttons=[&](std::initializer_list<juce::Component*> components){place(r.removeFromTop(36),components);};
+  const char* hints[]={"Project and session tools · device, recovery and diagnostics","Instrument layers · routing and performance preparation","Recording chain · soundcheck, room and commit","Audio inventory · takes, comping and recovery","Balance and routing · automation and processing","Master gain staging · monitoring and processing","Plugin library · presets, inventory and comparison"};
+  workspaceHint.setText(hints[size_t(workspace)],juce::dontSendNotification);workspaceHint.setBounds(r.removeFromTop(25));
+  switch(workspace){
+   case orion::Workspace::Session:buttons({&open,&saveRackButton,&openRackButton,&safeRackButton});buttons({&sessionEdit,&settings,&hardwareEdit,&healthEdit});break;
+   case orion::Workspace::Sources:buttons({&loadPlugin,&pluginUI,&unload,&chainPreset});buttons({&layerEdit,&outputEdit,&performerEdit,&pluginInventory});break;
+   case orion::Workspace::Recording:buttons({&roomEdit,&micEdit,&bleedEdit,&soundEdit,&tapeEdit});buttons({&loadPlugin,&pluginUI,&effectCompare,&chainPreset});buttons({&printTake,&multiPrint,&toggleTake});buttons({&recordLabel,&recordSource,&record});break;
+   case orion::Workspace::Takes:buttons({&takeEdit,&assetEdit,&importAudio,&editAudio});buttons({&toggleTake,&salvageEdit,&multiPrint});break;
+   case orion::Workspace::Mixing:buttons({&fader,&panFader,&sendFader,&muteButton,&soloButton});buttons({&groupEdit,&sidechainEdit,&mixEdit,&loadPlugin,&pluginUI});buttons({&paramChoice,&paramSet,&paramClear});paramHint.setBounds(r.removeFromTop(22));paramHint.setVisible(true);paramPoints.setBounds(r.removeFromTop(48).reduced(3));paramPoints.setVisible(true);break;
+   case orion::Workspace::Mastering:buttons({&masterFader,&masterEdit,&mixEdit});buttons({&loadPlugin,&pluginUI,&pluginCompare,&effectCompare,&chainPreset});buttons({&recordLabel,&recordSource,&record});break;
+   case orion::Workspace::Equipment:buttons({&loadPlugin,&pluginUI,&unload,&pluginInventory});buttons({&pluginCompare,&effectCompare,&chainPreset});break;
+  }
+ }
+ void resized() override {layoutWorkspace();}
+
 };
 class App final:public juce::JUCEApplication {
- struct Window:juce::DocumentWindow {Window():DocumentWindow("ORION Native Preview",juce::Colour(0xff181e1c),allButtons){setUsingNativeTitleBar(true);setContentOwned(new Player(),true);setResizable(true,true);centreWithSize(getWidth(),getHeight());setVisible(true);}void closeButtonPressed()override{juce::JUCEApplication::getInstance()->systemRequestedQuit();}};
+ struct Window:juce::DocumentWindow {Window():DocumentWindow("ORION Native Preview",juce::Colour(0xff181e1c),allButtons){setUsingNativeTitleBar(true);setContentOwned(new Player(),true);setResizable(true,true);setResizeLimits(820,500,2560,1800);
+#if ORION_EMBEDDED
+ setResizeLimits(820,680,2560,1800);
+#endif
+ centreWithSize(getWidth(),getHeight());setVisible(true);}void closeButtonPressed()override{juce::JUCEApplication::getInstance()->systemRequestedQuit();}};
  std::unique_ptr<Window> window;
  public:const juce::String getApplicationName()override{return "ORION Native Preview";}const juce::String getApplicationVersion()override{return "0.9.0";}void initialise(const juce::String&)override{window=std::make_unique<Window>();}void shutdown()override{window.reset();}
 };

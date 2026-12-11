@@ -4,6 +4,7 @@
 #include "effect_audition.hpp"
 #include "plugin_library.hpp"
 #include "chain_preset.hpp"
+#include "workspace.hpp"
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
 #include "rack.hpp"
@@ -150,6 +151,9 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  auto master=captureChainPreset(source,PresetScope::Mastering,0);check(master.rack.plugins.size()==1&&master.rack.plugins[0].track==-1,"Master preset scope");
  bool rejected=false;recording.rack.plugins.push_back({0,1,"wrong",""});try{writeChainPreset(recording);}catch(...){rejected=true;}check(rejected,"Out-of-scope preset rejected");
  std::cout<<"Scoped chain preset capture, migration, routing and merge tests passed\n";
+ auto regular=workspaceLayout(900,true,false),expanded=workspaceLayout(900,true,true),native=workspaceLayout(650,false,false);
+ check(regular.composerHeight==470&&regular.nativeHeight==430&&expanded.composerHeight==680&&native.nativeHeight==650&&workspaceNames.size()==7,"Workspace allocation and expansion");
+ std::cout<<"Workspace layout allocation passed\n";
  }
  }
  {
