@@ -167,6 +167,18 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  // Reciprocal detectors are safe: both read immutable pre-mix signals, never each other's effect output.
  keyRack.channels[1].sidechains[0]={0,1};check(readRack(writeRack(keyRack)).channels[1].sidechains[0].source==0,"Reciprocal immutable detector routes");
  std::cout<<"External sidechain timing, isolated stereo/mono keys, reciprocal routing and rack recall passed\n";
+ MasterSettings transparent;StereoMeter pre,post;
+ std::array<float,4> ml{.5f,-.5f,1.25f,0},mr{-.25f,.25f,-1.25f,0};
+ trimMaster(ml.data(),mr.data(),4,1,pre);finishMaster(ml.data(),mr.data(),4,transparent,post);
+ check(ml[0]==.5f&&ml[2]==1.25f&&post.clip&&post.peak==1.25f,"Transparent master preserves floating headroom and flags overload");
+ auto recordedL=ml,recordedR=mr;monitorMaster(ml.data(),mr.data(),4,.5f,true,false,false);check(std::abs(ml[0]-.0625f)<1e-6&&ml[0]==mr[0]&&recordedL[0]==.5f,"Independent mono monitor");
+ monitorMaster(ml.data(),mr.data(),4,1,false,false,true);check(ml[0]==0&&recordedL[0]==.5f,"Monitor mute independent of recorded signal");
+ auto legacy=transparent;legacy.legacySaturation=true;finishMaster(recordedL.data(),recordedR.data(),4,legacy,post);check(std::abs(recordedL[0]-std::tanh(.5f))<1e-6&&!post.clip,"Optional legacy saturation");
+ auto gt=planGroups({0,5,12,2});check(gt.maximum==12&&gt.delay[0]==12&&gt.delay[1]==7&&gt.delay[2]==0&&gt.delay[3]==10,"Group latency plan");
+ StereoDelay directD,busD;directD.prepare(gt.maximum);busD.prepare(gt.delay[1]);std::array<float,24> dl{},dr{},bl{},br{};dl[0]=dr[0]=.4f;bl[5]=br[5]=.5f;directD.process(dl.data(),dr.data(),24);busD.process(bl.data(),br.data(),24);sumGroup({"Drums",.5f,false},bl.data(),br.data(),dl.data(),dr.data(),24);check(std::abs(dl[12]-.65f)<1e-6&&dl[5]==0,"Group and direct path alignment");sumGroup({"Muted",1,true},bl.data(),br.data(),dl.data(),dr.data(),24);check(std::abs(dl[12]-.65f)<1e-6,"Group mute");
+ auto grouped=keyRack;grouped.channels[0].group=1;grouped.groups[1]={"Guitars",.8f,false};grouped.mastering={.5f,1.2f,false};grouped.plugins.push_back({-3,1,"group fx","state"});auto groupedRecall=readRack(writeRack(grouped));check(groupedRecall.channels[0].group==1&&groupedRecall.groups[1].name=="Guitars"&&groupedRecall.mastering.input==.5f&&groupedRecall.mastering.output==1.2f&&!groupedRecall.mastering.legacySaturation&&groupedRecall.plugins.back().track==-3,"Group and mastering state recall");
+ auto invalidGroup=grouped;invalidGroup.channels[0].group=4;rejectRack(invalidGroup);check(oldRack.mastering.legacySaturation&&oldRack.channels[0].group==-1,"Legacy master behaviour and direct routing");
+ std::cout<<"Transparent mastering, independent monitoring, group timing and rack recall passed\n";
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
