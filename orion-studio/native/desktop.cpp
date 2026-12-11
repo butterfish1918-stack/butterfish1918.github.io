@@ -375,26 +375,26 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
  void showLayerSettings(){
   const int track=chosenTrack,layer=selectedLayer();
   if(!loaded||layer<0||printing||captureActive.load()||loadingPlugin){setInfo("Choose an instrument layer and stop recording or printing first.");return;}
-  auto revision=clipRevision;auto source=channels[track].layers[layer];
-  auto safe=juce::Component::SafePointer<Player>(this);
-  auto* panel=new juce::Component();panel->setSize(590,210);
-  auto* label=new juce::Label();panel->addAndMakeVisible(label);label->setText("Note low / high | Velocity low / high | Transpose | Gain | Pan | Invert | Mute",juce::dontSendNotification);label->setBounds(12,12,566,30);
-  auto* field=new juce::TextEditor();panel->addAndMakeVisible(field);field->setBounds(12,52,566,32);
-  field->setText(juce::String(source.low)+" "+juce::String(source.high)+" "+juce::String(source.velocityLow)+" "+juce::String(source.velocityHigh)+" "+juce::String(source.transpose)+" "+juce::String(source.gain,4)+" "+juce::String(source.pan,4)+" "+juce::String(int(source.invert))+" "+juce::String(int(source.mute)));
-  auto* detail=new juce::Label();panel->addAndMakeVisible(detail);detail->setText("MIDI 0–127, velocity 1–127, semitones ±48, gain 0–2, pan ±1, flags 0/1.",juce::dontSendNotification);detail->setBounds(12,90,566,30);
-  auto* apply=new juce::TextButton("Apply layer");panel->addAndMakeVisible(apply);apply->setBounds(12,132,140,34);
-  // Component children need explicit ownership; use the dialog content's lifetime.
-  struct OwnedPanel final:juce::Component{std::unique_ptr<juce::Component> body;std::unique_ptr<juce::Label> label,detail;std::unique_ptr<juce::TextEditor> field;std::unique_ptr<juce::TextButton> apply;};
-  auto owned=std::make_unique<OwnedPanel>();owned->body.reset(panel);owned->label.reset(label);owned->detail.reset(detail);owned->field.reset(field);owned->apply.reset(apply);owned->setSize(590,210);owned->addAndMakeVisible(panel);panel->setBounds(owned->getLocalBounds());
-  apply->onClick=[safe,field,detail,track,layer,revision]{try{
+  auto revision=clipRevision;auto source=channels[track].layers[layer];auto safe=juce::Component::SafePointer<Player>(this);
+  struct LayerPanel final:juce::Component {
+   std::array<juce::Label,7> labels;std::array<juce::Slider,7> values;juce::ToggleButton invert{"Invert polarity"},mute{"Mute layer"};juce::TextButton apply{"Apply layer"};juce::Label status;
+   std::function<void(orion::LayerSettings)> commit;
+   LayerPanel(orion::LayerSettings cfg,std::function<void(orion::LayerSettings)> fn):commit(std::move(fn)){
+    const char* names[]={"Lowest MIDI note","Highest MIDI note","Minimum velocity","Maximum velocity","Transpose (semitones)","Layer gain","Stereo pan"};
+    const double lo[]={0,0,1,1,-48,0,-1},hi[]={127,127,127,127,48,2,1},delta[]={1,1,1,1,1,.01,.01},initial[]={double(cfg.low),double(cfg.high),double(cfg.velocityLow),double(cfg.velocityHigh),double(cfg.transpose),cfg.gain,cfg.pan};
+    for(size_t k=0;k<values.size();k++){addAndMakeVisible(labels[k]);labels[k].setText(names[k],juce::dontSendNotification);addAndMakeVisible(values[k]);values[k].setSliderStyle(juce::Slider::LinearHorizontal);values[k].setTextBoxStyle(juce::Slider::TextBoxRight,false,72,24);values[k].setRange(lo[k],hi[k],delta[k]);values[k].setValue(initial[k],juce::dontSendNotification);}
+    addAndMakeVisible(invert);addAndMakeVisible(mute);invert.setToggleState(cfg.invert,juce::dontSendNotification);mute.setToggleState(cfg.mute,juce::dontSendNotification);addAndMakeVisible(apply);addAndMakeVisible(status);
+    status.setText("Ranges filter the original note and velocity before transposition.",juce::dontSendNotification);
+    apply.onClick=[this]{try{orion::LayerSettings c;c.low=int(values[0].getValue());c.high=int(values[1].getValue());c.velocityLow=int(values[2].getValue());c.velocityHigh=int(values[3].getValue());c.transpose=int(values[4].getValue());c.gain=float(values[5].getValue());c.pan=float(values[6].getValue());c.invert=invert.getToggleState();c.mute=mute.getToggleState();orion::validateLayer(c);commit(c);status.setText("Layer settings saved. Play to audition.",juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};
+    setSize(600,380);
+   }
+   void resized()override{auto r=getLocalBounds().reduced(12);for(size_t k=0;k<values.size();k++){auto row=r.removeFromTop(36);labels[k].setBounds(row.removeFromLeft(190));values[k].setBounds(row.reduced(3));}auto row=r.removeFromTop(36);invert.setBounds(row.removeFromLeft(180));mute.setBounds(row.removeFromLeft(150));apply.setBounds(row.removeFromLeft(140).reduced(3));status.setBounds(r.removeFromTop(48));}
+  };
+  auto panel=std::make_unique<LayerPanel>(source,[safe,track,layer,revision](orion::LayerSettings cfg){
    if(!safe||!safe->loaded||safe->clipRevision!=revision||safe->printing||safe->captureActive.load()||safe->loadingPlugin)throw std::runtime_error("Session changed; reopen layer settings.");
-   std::istringstream input(field->getText().toStdString());orion::LayerSettings cfg;int invert=0,mute=0;std::string extra;
-   if(!(input>>cfg.low>>cfg.high>>cfg.velocityLow>>cfg.velocityHigh>>cfg.transpose>>cfg.gain>>cfg.pan>>invert>>mute)||(input>>extra)||(invert!=0&&invert!=1)||(mute!=0&&mute!=1))throw std::runtime_error("Enter nine valid values.");
-   cfg.invert=invert!=0;cfg.mute=mute!=0;orion::validateLayer(cfg);
-   {const juce::ScopedLock l(safe->lock);safe->channels[track].layers[layer]=cfg;safe->rebuildLocked();}
-   detail->setText("Layer settings saved. Play to audition.",juce::dontSendNotification);
-  }catch(const std::exception& e){detail->setText(juce::String(e.what()),juce::dontSendNotification);}};
-  juce::DialogWindow::LaunchOptions o;o.content.setOwned(owned.release());o.dialogTitle="Instrument layer settings";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
+   const juce::ScopedLock l(safe->lock);safe->channels[track].layers[layer]=cfg;safe->rebuildLocked();
+  });
+  juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="Track "+juce::String(track+1)+" / Instrument layer "+juce::String(layer+1);o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
  }
  void beginRecording(const juce::File& f){
   if(printing){setInfo("Finish performance printing first.");return;}if(f.exists()){setInfo("Choose a new WAV filename (existing files are not overwritten).");return;}
