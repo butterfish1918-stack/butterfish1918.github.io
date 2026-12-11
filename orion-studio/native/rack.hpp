@@ -10,6 +10,7 @@
 #include "bleed.hpp"
 #include "room.hpp"
 #include "tape.hpp"
+#include "microphones.hpp"
 #include <iomanip>
 #include <locale>
 #include <sstream>
@@ -17,7 +18,7 @@
 #include <utility>
 namespace orion {
 constexpr size_t rackMaxBytes=64*1024*1024;
-struct RackChannel {std::string id,name;float gain=.55f,pan=0,send=0;bool mute=false,solo=false;Automation automation;bool committed=false;std::array<LayerSettings,instrumentLayers> layers{};std::array<OutputRoutes,instrumentLayers> outputs{defaultOutputs(),defaultOutputs(),defaultOutputs(),defaultOutputs()};Performer performer;std::array<Sidechain,2> sidechains{};int group=-1;BleedRow bleed{};RoomPlacement placement;};
+struct RackChannel {std::string id,name;float gain=.55f,pan=0,send=0;bool mute=false,solo=false;Automation automation;bool committed=false;std::array<LayerSettings,instrumentLayers> layers{};std::array<OutputRoutes,instrumentLayers> outputs{defaultOutputs(),defaultOutputs(),defaultOutputs(),defaultOutputs()};Performer performer;std::array<Sidechain,2> sidechains{};int group=-1;BleedRow bleed{};RoomPlacement placement;MicSettings microphones;};
 struct RackPlugin {int track=-1,slot=1;std::string description,state;std::vector<ParameterLane> automation;};
 struct Rack {Session session;float master=.7f;std::vector<RackChannel> channels;std::vector<RackPlugin> plugins;std::vector<ClipSpec> clips;uint32_t ensemble=1977;MasterSettings mastering;std::array<GroupSettings,groupCount> groups{{{"Drums",1,false},{"Instruments",1,false},{"Vocals",1,false},{"Room",1,false}}};RoomSettings room;TapeSettings tape;};
 inline std::string sessionText(const Session& s){
@@ -30,7 +31,7 @@ inline void validateRack(const Rack& r){
  validate(r.session);validateMaster(r.mastering);validateRoom(r.room);validateTape(r.tape);for(auto& group:r.groups)validateGroup(group);
  if(!finite(r.master,0,1)||r.channels.size()!=r.session.tracks.size()||r.plugins.size()>170)throw std::runtime_error("Invalid rack header");
  std::set<std::string> ids;size_t identified=0;
- for(auto& c:r.channels){if(c.id.size()>100||c.name.size()>400||!finite(c.gain,0,1.5f)||!finite(c.pan,-1,1)||!finite(c.send,0,1))throw std::runtime_error("Invalid mixer channel");validateAutomation(c.automation,r.session.bars*16);for(auto& layer:c.layers)validateLayer(layer);validatePerformer(c.performer);validateGroupRoute(c.group);validatePlacement(c.placement);for(auto& outputs:c.outputs)for(auto& route:outputs)validateOutput(route,int(r.channels.size()));if(!c.id.empty()){++identified;if(!ids.insert(c.id).second)throw std::runtime_error("Duplicate channel ID");}}
+ for(auto& c:r.channels){if(c.id.size()>100||c.name.size()>400||!finite(c.gain,0,1.5f)||!finite(c.pan,-1,1)||!finite(c.send,0,1))throw std::runtime_error("Invalid mixer channel");validateAutomation(c.automation,r.session.bars*16);for(auto& layer:c.layers)validateLayer(layer);validatePerformer(c.performer);validateGroupRoute(c.group);validatePlacement(c.placement);validateMic(c.microphones);for(auto& outputs:c.outputs)for(auto& route:outputs)validateOutput(route,int(r.channels.size()));if(!c.id.empty()){++identified;if(!ids.insert(c.id).second)throw std::runtime_error("Duplicate channel ID");}}
  for(size_t i=0;i<r.channels.size();i++)for(auto& route:r.channels[i].sidechains)validateSidechain(route,int(r.channels.size()),int(i));
  for(size_t i=0;i<r.channels.size();i++)for(int source=0;source<16;source++)validateBleed(r.channels[i].bleed[source],source,int(i),int(r.channels.size()));
  if(identified&&identified!=r.channels.size())throw std::runtime_error("Incomplete channel identity metadata");
@@ -41,7 +42,7 @@ inline void validateRack(const Rack& r){
 }
 inline std::string writeRack(const Rack& r){
  validateRack(r);std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(17);
- o<<"ORION_RACK 13\n"<<std::quoted(sessionText(r.session))<<'\n'<<r.master<<' '<<r.channels.size()<<' '<<r.plugins.size()<<' '<<r.ensemble<<'\n';
+ o<<"ORION_RACK 14\n"<<std::quoted(sessionText(r.session))<<'\n'<<r.master<<' '<<r.channels.size()<<' '<<r.plugins.size()<<' '<<r.ensemble<<'\n';
  o<<r.mastering.input<<' '<<r.mastering.output<<' '<<int(r.mastering.legacySaturation)<<'\n';for(auto& group:r.groups)o<<std::quoted(group.name)<<' '<<group.gain<<' '<<int(group.mute)<<'\n';
  for(auto& c:r.channels)o<<std::quoted(c.id)<<' '<<std::quoted(c.name)<<' '<<c.gain<<' '<<c.pan<<' '<<c.send<<' '<<int(c.mute)<<' '<<int(c.solo)<<' '<<int(c.committed)<<' '<<c.group<<'\n';
  for(auto& c:r.channels)for(auto& layer:c.layers)o<<layer.low<<' '<<layer.high<<' '<<layer.velocityLow<<' '<<layer.velocityHigh<<' '<<layer.transpose<<' '<<layer.gain<<' '<<layer.pan<<' '<<int(layer.invert)<<' '<<int(layer.mute)<<'\n';
@@ -52,6 +53,7 @@ inline std::string writeRack(const Rack& r){
  o<<int(r.room.enabled)<<' '<<r.room.width<<' '<<r.room.depth<<' '<<r.room.spill<<' '<<r.room.reflection<<' '<<r.room.absorption<<'\n';
  for(auto& c:r.channels){auto& p=c.placement;o<<int(p.source)<<' '<<int(p.mic)<<' '<<p.sx<<' '<<p.sy<<' '<<p.mx<<' '<<p.my<<' '<<p.angle<<' '<<p.directional<<' '<<p.isolation<<'\n';}
  o<<int(r.tape.enabled)<<' '<<int(r.tape.noise)<<' '<<int(r.tape.crosstalk)<<' '<<r.tape.wow<<' '<<r.tape.flutter<<' '<<r.tape.noiseDb<<' '<<r.tape.crosstalkDb<<' '<<r.tape.seed<<'\n';
+ for(auto& c:r.channels){auto& m=c.microphones;o<<int(m.enabled)<<' '<<m.technique<<' '<<m.width<<'\n';for(auto& v:m.mic)o<<v.profile<<' '<<v.pattern<<' '<<v.gainDb<<' '<<v.distance<<' '<<v.angle<<' '<<v.delayMs<<' '<<int(v.invert)<<'\n';}
  for(auto& c:r.channels)for(auto& lane:c.automation){o<<lane.size();for(auto& p:lane)o<<' '<<p.step<<' '<<p.value;o<<'\n';}
  for(auto& p:r.plugins){o<<p.track<<' '<<p.slot<<' '<<std::quoted(p.description)<<' '<<std::quoted(p.state)<<' '<<p.automation.size()<<'\n';for(auto& lane:p.automation){o<<lane.index<<' '<<std::quoted(lane.name)<<' '<<std::quoted(lane.id)<<' '<<lane.points.size();for(auto& a:lane.points)o<<' '<<a.step<<' '<<a.value;o<<'\n';}}
  o<<r.clips.size()<<'\n';for(auto& c:r.clips)o<<c.track<<' '<<c.step<<' '<<std::quoted(c.path)<<' '<<c.offset<<' '<<c.length<<' '<<c.fadeIn<<' '<<c.fadeOut<<' '<<c.gain<<' '<<int(c.take)<<'\n';
@@ -60,7 +62,7 @@ inline std::string writeRack(const Rack& r){
 inline Rack readRack(const std::string& data){
  if(data.size()>rackMaxBytes)throw std::runtime_error("Rack exceeds 64 MiB");
  std::istringstream in(data);in.imbue(std::locale::classic());std::string magic,snapshot;int version=0,nt=0,np=0;Rack r;
- if(!(in>>magic>>version)||magic!="ORION_RACK"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7&&version!=8&&version!=9&&version!=10&&version!=11&&version!=12&&version!=13))throw std::runtime_error("Unknown rack format");
+ if(!(in>>magic>>version)||magic!="ORION_RACK"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7&&version!=8&&version!=9&&version!=10&&version!=11&&version!=12&&version!=13&&version!=14))throw std::runtime_error("Unknown rack format");
  if(!(in>>std::quoted(snapshot)>>r.master>>nt>>np)||nt<1||nt>16||np<0||np>(version>=10?170:version>=6?162:114))throw std::runtime_error("Invalid rack header");
  if(version>=8&&!(in>>r.ensemble))throw std::runtime_error("Invalid ensemble seed");
  if(version>=10){int legacy=0;if(!(in>>r.mastering.input>>r.mastering.output>>legacy)||(legacy!=0&&legacy!=1))throw std::runtime_error("Invalid master settings");r.mastering.legacySaturation=legacy!=0;for(auto& group:r.groups){int mute=0;if(!(in>>std::quoted(group.name)>>group.gain>>mute)||(mute!=0&&mute!=1))throw std::runtime_error("Invalid group settings");group.mute=mute!=0;}}else r.mastering.legacySaturation=true;
@@ -73,6 +75,7 @@ inline Rack readRack(const std::string& data){
  if(version>=11)for(auto& c:r.channels)for(auto& route:c.bleed){int invert=0;if(!(in>>route.gain>>route.delayMs>>route.lowpass>>route.highpass>>route.pan>>invert)||(invert!=0&&invert!=1))throw std::runtime_error("Invalid bleed route");route.invert=invert!=0;}
  if(version>=12){int enabled=0;if(!(in>>enabled>>r.room.width>>r.room.depth>>r.room.spill>>r.room.reflection>>r.room.absorption)||(enabled!=0&&enabled!=1))throw std::runtime_error("Invalid room settings");r.room.enabled=enabled!=0;for(auto& c:r.channels){auto& p=c.placement;int source=0,mic=0;if(!(in>>source>>mic>>p.sx>>p.sy>>p.mx>>p.my>>p.angle>>p.directional>>p.isolation)||(source!=0&&source!=1)||(mic!=0&&mic!=1))throw std::runtime_error("Invalid room placement");p.source=source!=0;p.mic=mic!=0;}}else for(size_t i=0;i<r.channels.size();i++)r.channels[i].placement=defaultPlacement(int(i));
  if(version>=13){int e=0,n=0,c=0;auto& t=r.tape;if(!(in>>e>>n>>c>>t.wow>>t.flutter>>t.noiseDb>>t.crosstalkDb>>t.seed)||(e!=0&&e!=1)||(n!=0&&n!=1)||(c!=0&&c!=1))throw std::runtime_error("Invalid tape state");t.enabled=e!=0;t.noise=n!=0;t.crosstalk=c!=0;}
+ if(version>=14)for(auto& c:r.channels){auto& m=c.microphones;int e=0;if(!(in>>e>>m.technique>>m.width)||(e!=0&&e!=1))throw std::runtime_error("Invalid microphone settings");m.enabled=e!=0;for(auto& v:m.mic){int inv=0;if(!(in>>v.profile>>v.pattern>>v.gainDb>>v.distance>>v.angle>>v.delayMs>>inv)||(inv!=0&&inv!=1))throw std::runtime_error("Invalid microphone voice");v.invert=inv!=0;}}
  if(version>=2)for(auto& c:r.channels)for(auto& lane:c.automation){int count=0;if(!(in>>count)||count<0||count>256)throw std::runtime_error("Invalid automation length");lane.resize(size_t(count));for(auto& p:lane)if(!(in>>p.step>>p.value))throw std::runtime_error("Invalid automation point");}
  for(auto& p:r.plugins){if(!(in>>p.track>>p.slot>>std::quoted(p.description)>>std::quoted(p.state)))throw std::runtime_error("Invalid rack plugin");if(version<10&&p.track< -1)throw std::runtime_error("Invalid legacy group slot");if(version<6&&p.slot>6)throw std::runtime_error("Invalid legacy plugin slot");if(version>=3){int count=0;if(!(in>>count)||count<0||count>32)throw std::runtime_error("Invalid parameter lane count");p.automation.resize(size_t(count));for(auto& lane:p.automation){int n=0;if(!(in>>lane.index>>std::quoted(lane.name)>>std::quoted(lane.id)>>n)||n<1||n>256)throw std::runtime_error("Invalid parameter lane");lane.points.resize(size_t(n));for(auto& a:lane.points)if(!(in>>a.step>>a.value))throw std::runtime_error("Invalid parameter point");}}}
  if(version>=4){int count=0;if(!(in>>count)||count<0||count>int(clipLimit))throw std::runtime_error("Invalid clip count");r.clips.resize(size_t(count));for(auto& c:r.clips){if(!(in>>c.track>>c.step>>std::quoted(c.path)>>c.offset>>c.length>>c.fadeIn>>c.fadeOut>>c.gain))throw std::runtime_error("Invalid audio clip data");if(version>=5){int take=0;if(!(in>>take)||(take!=0&&take!=1))throw std::runtime_error("Invalid take state");c.take=take!=0;}}}

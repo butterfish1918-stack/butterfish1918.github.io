@@ -243,6 +243,16 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  al.fill(0);ar.fill(0);bl.fill(0);br.fill(0);bl[3]=br[3]=.8f;addTapeCrosstalk(al.data(),ar.data(),bl.data(),br.data(),n,.01f);check(std::abs(al[3]-.008f)<1e-6&&bl[3]==.8f,"Tape crosstalk does not change source");
  auto tr=grouped;t.crosstalk=true;t.seed=98765;tr.tape=t;auto recalled=readRack(writeRack(tr));check(recalled.tape.enabled&&recalled.tape.noise&&recalled.tape.crosstalk&&recalled.tape.seed==98765&&recalled.tape.wow==.35f&&!oldRack.tape.enabled,"Tape state persistence and legacy bypass");auto invalid=tr;invalid.tape.wow=5;rejectRack(invalid);
  std::cout<<"Shared tape transport, nominal delay, coherent modulation, independent noise, crosstalk and recall passed\n";
+ {
+ MicStrip mic;MicSettings off;mic.prepare(off,48000);float l[8]={.4f,.2f},r[8]={-.4f,.1f};mic.process(l,r,8);check(l[0]==.4f&&r[0]==-.4f&&l[1]==.2f,"Microphone bypass exact");
+ check(std::abs(polarGain(1,180))<1e-6&&polarGain(2,180)<-.999f&&polarGain(0,180)==1,"Polar response and rear polarity");
+ auto ms=micPreset(MicMS);mic.prepare(ms,48000);float a[8]={.5f},b[8]={.5f};mic.process(a,b,8);check(std::abs(a[0]-b[0])<1e-6&&a[0]>0,"Mid side center cancellation");
+ auto mono=micPreset(MicMono);mic.prepare(mono,48000);float ml[8]={.4f},mr[8]={.1f};mic.process(ml,mr,8);check(ml[0]==mr[0]&&mic.correlation()>.99f,"Mono pickup and correlation");
+ auto ab=micPreset(MicAB);ab.mic[1].delayMs=1;mic.prepare(ab,48000);std::array<float,64> al{},ar{};al[0]=ar[0]=.5f;mic.process(al.data(),ar.data(),64);check(al[0]>.4f&&ar[0]==0&&ar[48]>.4f,"Independent microphone delay");
+ check(micCorrelation(1,1,-1)==-1&&micCorrelation(0,0,0)==0,"Phase meter bounds");
+ auto mrack=grouped;mrack.channels[0].microphones=ab;mrack.channels[0].microphones.mic[1].invert=true;auto restored=readRack(writeRack(mrack));check(restored.channels[0].microphones.enabled&&restored.channels[0].microphones.technique==MicAB&&restored.channels[0].microphones.mic[1].invert&&!oldRack.channels[0].microphones.enabled,"Mic rack recall and migration");mrack.channels[0].microphones.mic[1].distance=0;rejectRack(mrack);
+ std::cout<<"Microphone response, stereo decoding, delay, phase correlation and recall passed\n";
+ }
  }
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
