@@ -1,0 +1,32 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <stdexcept>
+#include <vector>
+namespace orion {
+constexpr int maxCompensation=192000; // bounded, per signal path, in samples
+struct LatencyPlan {
+ std::array<int,16> instrument{},channel{},clipDelay{},channelDelay{};
+ int tracks=0,maximum=0,master=0;
+ int total()const noexcept{return maximum+master;}
+};
+inline LatencyPlan planLatency(int tracks,const std::array<int,16>& instrument,const std::array<int,16>& effects,int master){
+ if(tracks<1||tracks>16||master<0||master>maxCompensation)throw std::runtime_error("Invalid latency graph");
+ LatencyPlan p;p.tracks=tracks;p.master=master;
+ for(int i=0;i<tracks;i++){if(instrument[i]<0||effects[i]<0||instrument[i]>maxCompensation||effects[i]>maxCompensation-instrument[i])throw std::runtime_error("Channel plugin latency exceeds compensation limit");
+ p.instrument[i]=instrument[i];p.channel[i]=instrument[i]+effects[i];p.maximum=std::max(p.maximum,p.channel[i]);p.clipDelay[i]=instrument[i];}
+ for(int i=0;i<tracks;i++)p.channelDelay[i]=p.maximum-p.channel[i];
+ return p;
+}
+class StereoDelay {
+ std::vector<float> l,r;size_t cursor=0;int delay=0;
+ public:
+ void prepare(int samples){if(samples<0||samples>maxCompensation)throw std::runtime_error("Invalid delay length");delay=samples;l.assign(size_t(samples),0.f);r.assign(size_t(samples),0.f);cursor=0;}
+ void clear()noexcept{std::fill(l.begin(),l.end(),0.f);std::fill(r.begin(),r.end(),0.f);cursor=0;}
+ void process(float* left,float* right,int n)noexcept{
+  if(delay==0)return;
+  for(int i=0;i<n;i++){float a=l[cursor],b=r[cursor];l[cursor]=left[i];r[cursor]=right[i];left[i]=a;right[i]=b;if(++cursor==size_t(delay))cursor=0;}
+ }
+};
+}
