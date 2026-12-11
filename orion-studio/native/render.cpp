@@ -52,6 +52,13 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  std::array<float,256> al{},aright{},asl{},asr{};l0.fill(.5f);r0.fill(.5f);for(int k=0;k<64;k++){al.fill(0);aright.fill(0);asl.fill(0);asr.fill(0);mix.add(l0.data(),r0.data(),al.data(),aright.data(),asl.data(),asr.data(),256,false,&fade,k*.25,1./1024);}
  check(aright.back()>.6f&&al.back()<.08f&&asr.back()>.6f,"Continuous mixer automation");
  std::cout<<"Automation interpolation, continuous mixer, v1 compatibility and v2 rack tests passed\n";
+ rack.plugins[0].automation={{17,"Filter cutoff","cutoff-id",{{0,.2f},{16,.8f},{32,.4f}}},{21,"Resonance","",{{4,.3f}}}};
+ auto pr=readRack(writeRack(rack));check(pr.plugins[0].automation.size()==2&&pr.plugins[0].automation[0].index==17&&pr.plugins[0].automation[0].name=="Filter cutoff"&&pr.plugins[0].automation[0].id=="cutoff-id","Parameter identity roundtrip");
+ check(std::abs(automationAt(pr.plugins[0].automation[0].points,8,.1f)-.5f)<.00001f,"Plugin curve interpolation");
+ auto invalidParam=rack;invalidParam.plugins[0].automation.push_back(invalidParam.plugins[0].automation[0]);rejectRack(invalidParam);invalidParam=rack;invalidParam.plugins[0].automation[0].points[0].value=1.1f;rejectRack(invalidParam);invalidParam=rack;invalidParam.plugins[0].automation[0].points[2].step=33;rejectRack(invalidParam);
+ std::ostringstream v2;v2<<"ORION_RACK 2\n"<<std::quoted(sessionText(rack.session))<<"\n.7 2 1\n\"a\" \"A\" .5 0 0 0 0\n\"b\" \"B\" .5 0 0 0 0\n0\n0\n0\n0\n0\n0\n0 0 \"description\" \"state\"\n";
+ auto migratedV2=readRack(v2.str());check(migratedV2.plugins.size()==1&&migratedV2.plugins[0].automation.empty(),"Rack v2 migration");
+ std::cout<<"Plugin parameter automation identity, curves, validation and rack v3 roundtrip passed\n";
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
