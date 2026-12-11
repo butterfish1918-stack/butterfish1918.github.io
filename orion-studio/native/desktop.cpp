@@ -1,5 +1,6 @@
 #include "engine.hpp"
 #include "midi_timeline.hpp"
+#include "mixer.hpp"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -52,7 +53,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
         auto text=obj->getProperty("text").toString();if(text.isEmpty()||text.getNumBytesAsUTF8()>32000000)throw std::runtime_error("Invalid or oversized session");
         std::istringstream input(text.toStdString());auto s=orion::readSession(input);install(std::move(s));
         bool start=bool(obj->getProperty("play"));
-        if(start){const juce::ScopedLock l(lock);resetLocked();engine->start();midi.reset();transport=true;}
+        if(start){const juce::ScopedLock l(lock);startLocked();}
         bridgeStatus(start?"Native playback started.":"Native arrangement received.");
       }catch(const std::exception& e){bridgeStatus("Native session rejected: "+juce::String(e.what()));}
     })
@@ -63,21 +64,25 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
  juce::ComboBox route,trackChoice,recordSource;juce::Label title,info,pluginInfo,recordInfo,routeLabel,trackLabel,recordLabel;
  std::unique_ptr<juce::FileChooser> chooser;
  std::unique_ptr<orion::Engine> engine=std::make_unique<orion::Engine>();
+ struct Slot {std::unique_ptr<juce::AudioPluginInstance> instance;bool ready=false;};
+ struct Channel {orion::ChannelMix mix;Slot synth;std::array<Slot,2> fx;orion::MidiTimeline midi;};
+ std::array<Channel,16> channels;std::array<Slot,2> masterFx;std::unique_ptr<orion::SendDelay> sendDelay=std::make_unique<orion::SendDelay>();
+ juce::AudioBuffer<float> stems,sendBus;juce::Slider fader,panFader,sendFader,masterFader;juce::ToggleButton muteButton{"Mute"},soloButton{"Solo"};juce::ComboBox slotChoice;juce::Label mixerInfo;float masterGain=.7f,masterPeak=0;bool loadingPlugin=false;
  orion::Session session;bool loaded=false;double sampleRate=48000;int maxBlock=512;
  juce::CriticalSection lock;
- juce::AudioPluginFormatManager formats;std::unique_ptr<juce::AudioPluginInstance> plugin;std::unique_ptr<PluginWindow> editorWindow;
- orion::MidiTimeline midi;juce::MidiBuffer midiBuffer;juce::AudioBuffer<float> scratch;bool instrument=false,transport=false,pluginReady=false;int chosenTrack=0;
+ juce::AudioPluginFormatManager formats;std::unique_ptr<PluginWindow> editorWindow;
+ juce::MidiBuffer midiBuffer;bool transport=false;int chosenTrack=0;
  juce::TimeSliceThread diskThread{"ORION WAV writer"};
  std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;bool recordMaster=false;int inputChannels=0;std::atomic<bool> recordingFault{false},captureActive{false};std::atomic<uint64_t> recordedFrames{0};juce::File recordingFile;
  void setInfo(juce::String s){info.setText(s,juce::dontSendNotification);}
- void updateTracks(){trackChoice.clear(juce::dontSendNotification);for(int i=0;i<int(session.tracks.size());i++)trackChoice.addItem("Track "+juce::String(i+1),i+1);chosenTrack=std::clamp(chosenTrack,0,std::max(0,int(session.tracks.size())-1));trackChoice.setSelectedId(chosenTrack+1,juce::dontSendNotification);}
- void resetLocked(){transport=false;engine->stop();midi.reset();if(plugin&&pluginReady)plugin->reset();}
- // Called with lock on control thread, not in the audio callback.
- void rebuildLocked(){
-  resetLocked();if(!loaded)return;
-  auto s=session;if(instrument&&plugin&&pluginReady){s.notes.erase(std::remove_if(s.notes.begin(),s.notes.end(),[&](auto& n){return n.track==chosenTrack;}),s.notes.end());midi.load(session,chosenTrack,sampleRate);}
-  engine->load(std::move(s),sampleRate);
- }
+ void eachSlot(const std::function<void(Slot&,bool)>& fn){for(auto& c:channels){fn(c.synth,true);for(auto& x:c.fx)fn(x,false);}for(auto& x:masterFx)fn(x,false);}
+ Slot* selectedSlot(){int id=slotChoice.getSelectedId();if(id>=4&&id<=5)return &masterFx[size_t(id-4)];if(!loaded||chosenTrack<0||chosenTrack>=int(session.tracks.size()))return nullptr;if(id==1)return &channels[chosenTrack].synth;if(id==2||id==3)return &channels[chosenTrack].fx[size_t(id-2)];return nullptr;}
+ void refreshMixer(){auto& c=channels[chosenTrack].mix;fader.setValue(c.gain,juce::dontSendNotification);panFader.setValue(c.pan,juce::dontSendNotification);sendFader.setValue(c.send,juce::dontSendNotification);masterFader.setValue(masterGain,juce::dontSendNotification);muteButton.setToggleState(c.mute,juce::dontSendNotification);soloButton.setToggleState(c.solo,juce::dontSendNotification);auto* sl=selectedSlot();pluginInfo.setText(sl&&sl->instance?sl->instance->getName()+(sl->ready?"":" (unavailable)"):"Empty slot",juce::dontSendNotification);pluginUI.setEnabled(sl&&sl->instance);unload.setEnabled(sl&&sl->instance&&!loadingPlugin);loadPlugin.setEnabled(sl&&!loadingPlugin);}
+ void updateTracks(){trackChoice.clear(juce::dontSendNotification);for(int i=0;i<int(session.tracks.size());i++)trackChoice.addItem("Track "+juce::String(i+1),i+1);chosenTrack=std::clamp(chosenTrack,0,std::max(0,int(session.tracks.size())-1));trackChoice.setSelectedId(chosenTrack+1,juce::dontSendNotification);trackChoice.setEnabled(loaded);refreshMixer();}
+ void resetLocked(){transport=false;engine->stop();for(auto& c:channels){c.midi.reset();c.mix.reset();}eachSlot([](Slot& sl,bool){if(sl.instance&&sl.ready)sl.instance->reset();});sendDelay->reset(sampleRate);}
+ void rebuildLocked(){resetLocked();if(!loaded)return;auto s=session;for(size_t i=0;i<s.tracks.size();i++){auto& c=channels[i];s.tracks[i].volume=1;s.tracks[i].pan=0;if(c.synth.instance&&c.synth.ready){s.notes.erase(std::remove_if(s.notes.begin(),s.notes.end(),[&](auto& n){return n.track==int(i);}),s.notes.end());c.midi.load(session,int(i),sampleRate);}}engine->load(std::move(s),sampleRate);}
+ void startLocked(){if(loaded){resetLocked();engine->start();transport=true;}}
+
  bool configurePlugin(juce::AudioPluginInstance& p,bool isInstrument){
   p.enableAllBuses();
   // Deliberately accept only simple stereo-output plugins. No sidechain or multi-out support.
@@ -90,32 +95,27 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
   p.setRateAndBufferSizeDetails(sampleRate,maxBlock);p.prepareToPlay(sampleRate,maxBlock);return true;
  }
  void installPlugin(const juce::File& file){
+  auto* target=selectedSlot();const bool isSynth=slotChoice.getSelectedId()==1;if(!target||loadingPlugin)return;
   if(!file.getFileName().endsWithIgnoreCase(".vst3")){setInfo("Select a trusted .vst3 file or bundle.");return;}
   {const juce::ScopedLock l(lock);resetLocked();}
-  setInfo("Loading plugin in this process...");
   juce::OwnedArray<juce::PluginDescription> found;
   for(int i=0;i<formats.getNumFormats();i++){auto* fmt=formats.getFormat(i);if(fmt->getName()=="VST3")fmt->findAllTypesForFile(found,file.getFullPathName());}
-  if(found.isEmpty()){setInfo("No VST3 component found.");return;}
-  // Explicit single component: reject ambiguous bundles instead of silently choosing another instrument.
-  if(found.size()!=1){setInfo("This preview supports one component per VST3 bundle.");return;}
-  auto desc=*found[0];double rate;int block;{const juce::ScopedLock l(lock);rate=sampleRate;block=maxBlock;}
-  loadPlugin.setEnabled(false);
-  formats.createPluginInstanceAsync(desc,rate,block,[safe=juce::Component::SafePointer<Player>(this),desc](std::unique_ptr<juce::AudioPluginInstance> instance,const juce::String& error){
-   if(!safe)return;safe->loadPlugin.setEnabled(true);
-   if(!instance){safe->setInfo("VST3 load failed: "+error);return;}
+  if(found.size()!=1){setInfo("Expected one VST3 component per bundle.");return;}auto desc=*found[0];if(desc.isInstrument!=isSynth){setInfo(isSynth?"Select a VST3 instrument for this slot.":"Select a VST3 effect for this slot.");return;}
+  double rate;int block;{const juce::ScopedLock l(lock);rate=sampleRate;block=maxBlock;}loadingPlugin=true;refreshMixer();
+  auto safe=juce::Component::SafePointer<Player>(this);
+  formats.createPluginInstanceAsync(desc,rate,block,[safe,target,isSynth](std::unique_ptr<juce::AudioPluginInstance> instance,const juce::String& error){
+   if(!safe)return;safe->loadingPlugin=false;
+   if(!instance){safe->setInfo("VST3 load failed: "+error);safe->refreshMixer();return;}
    safe->editorWindow.reset();std::unique_ptr<juce::AudioPluginInstance> old;
    {const juce::ScopedLock l(safe->lock);safe->resetLocked();
-    if(!safe->configurePlugin(*instance,desc.isInstrument)){safe->setInfo("Unsupported plugin bus layout: stereo output and zero (instrument) or two (effect) inputs required.");return;}
-    old=std::move(safe->plugin);safe->plugin=std::move(instance);safe->instrument=desc.isInstrument;safe->pluginReady=true;safe->rebuildLocked();}
-   if(old)old->releaseResources();
-   safe->pluginInfo.setText(desc.name+(desc.isInstrument?" · instrument":" · master effect"),juce::dontSendNotification);
-   safe->route.setSelectedId(desc.isInstrument?2:1,juce::dontSendNotification);safe->trackChoice.setEnabled(desc.isInstrument);safe->pluginUI.setEnabled(true);safe->unload.setEnabled(true);safe->setInfo("Plugin loaded. Play the session to test it.");
+    if(!safe->configurePlugin(*instance,isSynth)){safe->setInfo("Unsupported plugin bus layout.");safe->refreshMixer();return;}
+    old=std::move(target->instance);target->instance=std::move(instance);target->ready=true;safe->rebuildLocked();}
+   if(old)old->releaseResources();safe->refreshMixer();safe->setInfo("Plugin installed in selected slot.");
   });
  }
- void removePlugin(){
-  editorWindow.reset();std::unique_ptr<juce::AudioPluginInstance> old;{const juce::ScopedLock l(lock);resetLocked();old=std::move(plugin);pluginReady=false;instrument=false;rebuildLocked();}
-  if(old)old->releaseResources();pluginInfo.setText("No plugin loaded",juce::dontSendNotification);pluginUI.setEnabled(false);unload.setEnabled(false);trackChoice.setEnabled(false);
- }
+ void removePlugin(){auto* sl=selectedSlot();if(!sl||loadingPlugin)return;editorWindow.reset();std::unique_ptr<juce::AudioPluginInstance> old;{const juce::ScopedLock l(lock);resetLocked();old=std::move(sl->instance);sl->ready=false;rebuildLocked();}if(old)old->releaseResources();refreshMixer();}
+ void processSlot(Slot& sl,juce::AudioBuffer<float>& work,orion::MidiTimeline* timeline,int n){if(!sl.ready||!sl.instance)return;midiBuffer.clear();if(timeline&&transport)timeline->block(n,[&](const orion::MidiEvent& e,int sample){const uint8_t bytes[3]={e.status,e.data1,e.data2};midiBuffer.addEvent(bytes,3,sample);});sl.instance->processBlock(work,midiBuffer);for(int ch=0;ch<2;ch++){auto* p=work.getWritePointer(ch);for(int i=0;i<n;i++)if(!std::isfinite(p[i]))p[i]=0;}}
+
  void beginRecording(const juce::File& f){
   if(f.exists()){setInfo("Choose a new WAV filename (existing files are not overwritten).");return;}
   double sr;bool masterSource=recordSource.getSelectedId()==2;{const juce::ScopedLock l(lock);sr=sampleRate;if(!masterSource&&inputChannels<1){setInfo("Enable an audio input in Audio device first.");return;}if(writer)return;}
@@ -138,41 +138,43 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
  }
  public:
  Player(){
-  setSize(820,410);setLookAndFeel(nullptr);for(auto* b:{&open,&play,&stop,&settings,&loadPlugin,&pluginUI,&unload,&record,&endRecord})addAndMakeVisible(*b);
+  setSize(1000,510);setLookAndFeel(nullptr);for(auto* b:{&open,&play,&stop,&settings,&loadPlugin,&pluginUI,&unload,&record,&endRecord})addAndMakeVisible(*b);
   for(auto* l:{&title,&info,&pluginInfo,&recordInfo,&routeLabel,&trackLabel,&recordLabel})addAndMakeVisible(*l);
-  for(auto* c:{&route,&trackChoice,&recordSource})addAndMakeVisible(*c);
-  title.setText("ORION / NATIVE PREVIEW 0.7",juce::dontSendNotification);title.setFont(juce::FontOptions(22.f));info.setText("Open a Native session exported from ORION Studio.",juce::dontSendNotification);info.setJustificationType(juce::Justification::centredLeft);
-  pluginInfo.setText("No plugin loaded",juce::dontSendNotification);routeLabel.setText("Plugin route",juce::dontSendNotification);trackLabel.setText("Instrument track",juce::dontSendNotification);recordLabel.setText("Recording source",juce::dontSendNotification);
-  route.addItem("Master effect",1);route.addItem("Track instrument",2);route.setSelectedId(1);route.setEnabled(false);
+  for(auto* c:{&trackChoice,&recordSource,&slotChoice})addAndMakeVisible(*c);for(auto* slider:{&fader,&panFader,&sendFader,&masterFader}){addAndMakeVisible(*slider);slider->setSliderStyle(juce::Slider::LinearHorizontal);slider->setTextBoxStyle(juce::Slider::TextBoxRight,false,60,22);}addAndMakeVisible(muteButton);addAndMakeVisible(soloButton);addAndMakeVisible(mixerInfo);
+  title.setText("ORION / NATIVE MIXER 0.8",juce::dontSendNotification);title.setFont(juce::FontOptions(22.f));info.setText("Open a Native session exported from ORION Studio.",juce::dontSendNotification);info.setJustificationType(juce::Justification::centredLeft);
+  pluginInfo.setText("No plugin loaded",juce::dontSendNotification);routeLabel.setText("Plugin slot",juce::dontSendNotification);trackLabel.setText("Instrument track",juce::dontSendNotification);recordLabel.setText("Recording source",juce::dontSendNotification);
+  slotChoice.addItem("Instrument",1);slotChoice.addItem("Channel FX 1",2);slotChoice.addItem("Channel FX 2",3);slotChoice.addItem("Master FX 1",4);slotChoice.addItem("Master FX 2",5);slotChoice.setSelectedId(1);slotChoice.onChange=[this]{refreshMixer();};
+  fader.setRange(0,1.5,.01);fader.setTextValueSuffix(" gain");panFader.setRange(-1,1,.01);panFader.setTextValueSuffix(" pan");sendFader.setRange(0,1,.01);sendFader.setTextValueSuffix(" send");masterFader.setRange(0,1,.01);masterFader.setTextValueSuffix(" master");
+  fader.onValueChange=[this]{const juce::ScopedLock l(lock);channels[chosenTrack].mix.gain=float(fader.getValue());};panFader.onValueChange=[this]{const juce::ScopedLock l(lock);channels[chosenTrack].mix.pan=float(panFader.getValue());};sendFader.onValueChange=[this]{const juce::ScopedLock l(lock);channels[chosenTrack].mix.send=float(sendFader.getValue());};masterFader.onValueChange=[this]{const juce::ScopedLock l(lock);masterGain=float(masterFader.getValue());};muteButton.onClick=[this]{const juce::ScopedLock l(lock);channels[chosenTrack].mix.mute=muteButton.getToggleState();};soloButton.onClick=[this]{const juce::ScopedLock l(lock);channels[chosenTrack].mix.solo=soloButton.getToggleState();};
   trackChoice.setEnabled(false);recordSource.addItem("Dry audio input",1);recordSource.addItem("Master output",2);recordSource.setSelectedId(1);
   play.setEnabled(false);stop.setEnabled(false);pluginUI.setEnabled(false);unload.setEnabled(false);endRecord.setEnabled(false);
   juce::addDefaultFormatsToManager(formats);midiBuffer.ensureSize(65536);diskThread.startThread();
   open.onClick=[this]{chooser=std::make_unique<juce::FileChooser>("Open ORION render session",juce::File(),"*.orion-render");auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(!safe)return;auto file=f.getResult();if(!file.existsAsFile())return;try{std::ifstream in(file.getFullPathName().toStdString());auto s=orion::readSession(in);safe->install(std::move(s));safe->setInfo(file.getFileName()+" loaded");}catch(const std::exception& ex){safe->setInfo(juce::String(ex.what()));}});};
-  play.onClick=[this]{const juce::ScopedLock l(lock);if(loaded){resetLocked();engine->start();midi.reset();transport=true;}};
+  play.onClick=[this]{const juce::ScopedLock l(lock);startLocked();};
   stop.onClick=[this]{const juce::ScopedLock l(lock);resetLocked();};
   settings.onClick=[this]{finishRecording();juce::DialogWindow::LaunchOptions o;o.content.setOwned(new juce::AudioDeviceSelectorComponent(deviceManager,0,2,2,2,false,false,true,false));o.content->setSize(550,420);o.dialogTitle="Audio input / output";o.dialogBackgroundColour=juce::Colour(0xff222b28);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();};
   loadPlugin.onClick=[this]{setInfo("Choose a trusted VST3 only; plugins run in-process. Save your project first.");chooser=std::make_unique<juce::FileChooser>("Select VST3 file or bundle",juce::File(),"*.vst3",false);auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles|juce::FileBrowserComponent::canSelectDirectories,[safe](const juce::FileChooser& f){if(safe&&f.getResult()!=juce::File())safe->installPlugin(f.getResult());});};
-  pluginUI.onClick=[this]{if(!plugin)return;if(editorWindow){editorWindow->setVisible(true);editorWindow->toFront(true);return;}auto* ed=plugin->createEditorIfNeeded();if(ed)editorWindow=std::make_unique<PluginWindow>(plugin->getName(),ed);else setInfo("This plugin provides no custom editor.");};
+  pluginUI.onClick=[this]{auto* sl=selectedSlot();if(!sl||!sl->instance)return;editorWindow.reset();auto* ed=sl->instance->createEditorIfNeeded();if(ed)editorWindow=std::make_unique<PluginWindow>(sl->instance->getName(),ed);else setInfo("This plugin provides no custom editor.");};
   unload.onClick=[this]{removePlugin();};
-  trackChoice.onChange=[this]{const juce::ScopedLock l(lock);chosenTrack=std::max(0,trackChoice.getSelectedId()-1);rebuildLocked();};
+  trackChoice.onChange=[this]{chosenTrack=std::max(0,trackChoice.getSelectedId()-1);refreshMixer();};
   record.onClick=[this]{chooser=std::make_unique<juce::FileChooser>("Save stereo 24-bit WAV",juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("ORION take.wav"),"*.wav");auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(safe&&f.getResult()!=juce::File())safe->beginRecording(f.getResult().withFileExtension("wav"));});};
   endRecord.onClick=[this]{finishRecording();};setAudioChannels(0,2);startTimerHz(5);
 #if ORION_EMBEDDED
- setupComposer();setSize(1280,920);
+ setupComposer();setSize(1280,1000);
 #endif
  }
  ~Player() override {
 #if ORION_EMBEDDED
  composer.reset();
 #endif
- stopTimer();shutdownAudio();finishRecording();removePlugin();diskThread.stopThread(5000);}
- void install(orion::Session s){{const juce::ScopedLock l(lock);session=std::move(s);loaded=true;chosenTrack=std::min(chosenTrack,int(session.tracks.size())-1);rebuildLocked();}updateTracks();play.setEnabled(true);stop.setEnabled(true);}
+ stopTimer();shutdownAudio();finishRecording();editorWindow.reset();eachSlot([](Slot& sl,bool){sl.instance.reset();});diskThread.stopThread(5000);}
+ void install(orion::Session s){{const juce::ScopedLock l(lock);session=std::move(s);loaded=true;masterGain=session.master;chosenTrack=std::min(chosenTrack,int(session.tracks.size())-1);for(size_t i=0;i<channels.size();i++){auto& c=channels[i].mix;c=orion::ChannelMix{};if(i<session.tracks.size()){c.gain=session.tracks[i].volume;c.pan=session.tracks[i].pan;}}rebuildLocked();}updateTracks();play.setEnabled(true);stop.setEnabled(true);setInfo("Session loaded; check numbered plugin slots before playing.");}
  void prepareToPlay(int block,double sr) override {
-  const juce::ScopedLock l(lock);if(writer)recordingFault=true;sampleRate=sr;maxBlock=std::max(1,block);scratch.setSize(2,maxBlock);
+  const juce::ScopedLock l(lock);if(writer)recordingFault=true;sampleRate=sr;maxBlock=std::max(1,block);stems.setSize(32,maxBlock);sendBus.setSize(2,maxBlock);
   auto* dev=deviceManager.getCurrentAudioDevice();inputChannels=dev?dev->getActiveInputChannels().countNumberOfSetBits():0;
-  if(plugin){if(pluginReady)plugin->releaseResources();pluginReady=configurePlugin(*plugin,instrument);}rebuildLocked();
+  eachSlot([&](Slot& sl,bool synth){if(sl.instance){if(sl.ready)sl.instance->releaseResources();sl.ready=configurePlugin(*sl.instance,synth);}});rebuildLocked();
  }
- void releaseResources() override {const juce::ScopedLock l(lock);resetLocked();if(writer)recordingFault=true;if(plugin&&pluginReady){plugin->releaseResources();pluginReady=false;}}
+ void releaseResources() override {const juce::ScopedLock l(lock);resetLocked();if(writer)recordingFault=true;eachSlot([](Slot& sl,bool){if(sl.instance&&sl.ready){sl.instance->releaseResources();sl.ready=false;}});}
  void getNextAudioBlock(const juce::AudioSourceChannelInfo& b) override {
   const juce::ScopedTryLock l(lock);
   if(!l.isLocked()){if(captureActive.load())recordingFault=true;b.clearActiveBufferRegion();return;}
@@ -180,30 +182,34 @@ class Player final : public juce::AudioAppComponent, private juce::Timer {
   if(writer&&!recordMaster&&inputChannels>0&&buf.getNumChannels()>0){auto* a=buf.getReadPointer(0,offset);auto* c=inputChannels>1&&buf.getNumChannels()>1?buf.getReadPointer(1,offset):a;capture(a,c,n);}
   b.clearActiveBufferRegion();if(buf.getNumChannels()<2||n>maxBlock)return;
   float* left=buf.getWritePointer(0,offset);float* right=buf.getWritePointer(1,offset);
-  if(loaded&&transport){engine->process(left,right,n);if(!engine->playing()&&(!instrument||midi.done()))transport=false;}
-  if(plugin&&pluginReady){
-   midiBuffer.clear();float* pointers[2]={scratch.getWritePointer(0),scratch.getWritePointer(1)};juce::AudioBuffer<float> work(pointers,2,n);work.clear();
-   if(instrument){if(transport)midi.block(n,[&](const orion::MidiEvent& e,int sample){const uint8_t bytes[3]={e.status,e.data1,e.data2};midiBuffer.addEvent(bytes,3,sample);});}
-   else{work.copyFrom(0,0,left,n);work.copyFrom(1,0,right,n);}
-   plugin->processBlock(work,midiBuffer);
-   for(int i=0;i<n;i++){float a=work.getSample(0,i),c=work.getSample(1,i);if(!std::isfinite(a))a=0;if(!std::isfinite(c))c=0;left[i]=std::clamp(instrument?left[i]+a*session.master:a,-1.f,1.f);right[i]=std::clamp(instrument?right[i]+c*session.master:c,-1.f,1.f);}
+  if(loaded){
+   float* ls[16];float* rs[16];for(int c=0;c<16;c++){ls[c]=stems.getWritePointer(2*c);rs[c]=stems.getWritePointer(2*c+1);}
+   stems.clear(0,n);sendBus.clear(0,n);if(transport)engine->processStems(ls,rs,n);
+   bool anySolo=false;for(size_t i=0;i<session.tracks.size();i++)anySolo|=channels[i].mix.solo;
+   for(size_t i=0;i<session.tracks.size();i++){auto& c=channels[i];float* ptr[2]={ls[i],rs[i]};juce::AudioBuffer<float> work(ptr,2,n);if(c.synth.ready)processSlot(c.synth,work,&c.midi,n);for(auto& sl:c.fx)processSlot(sl,work,nullptr,n);
+    c.mix.add(ls[i],rs[i],left,right,sendBus.getWritePointer(0),sendBus.getWritePointer(1),n,anySolo);}
+   sendDelay->mix(left,right,sendBus.getReadPointer(0),sendBus.getReadPointer(1),n,.35f);
+   float* ptr[2]={left,right};juce::AudioBuffer<float> work(ptr,2,n);for(auto& sl:masterFx)processSlot(sl,work,nullptr,n);
+   masterPeak=0;for(int i=0;i<n;i++){left[i]=std::tanh(left[i]*masterGain);right[i]=std::tanh(right[i]*masterGain);masterPeak=std::max({masterPeak,std::abs(left[i]),std::abs(right[i])});}
+   if(transport&&!engine->playing())transport=false;
   }
+
   if(writer&&recordMaster)capture(left,right,n);
  }
  void timerCallback() override {
-  bool running=false,rec=false;double sr=48000;{const juce::ScopedTryLock l(lock);if(l.isLocked()){running=transport;rec=bool(writer);sr=sampleRate;}}
-  play.setButtonText(running?"Playing":"Play");if(rec&&recordingFault.load()){finishRecording();return;}recordInfo.setText(rec?"Recording · "+juce::String(double(recordedFrames.load())/sr,1)+" s":"Recorder idle · 24-bit stereo WAV",juce::dontSendNotification);
+  bool running=false,rec=false;double sr=48000;float peak=0,mp=0;{const juce::ScopedTryLock l(lock);if(l.isLocked()){running=transport;rec=bool(writer);sr=sampleRate;peak=std::max(channels[chosenTrack].mix.peakL,channels[chosenTrack].mix.peakR);mp=masterPeak;}}
+  mixerInfo.setText("Channel peak "+juce::String(20*std::log10(std::max(.000001f,peak)),1)+" dBFS   |   Master "+juce::String(20*std::log10(std::max(.000001f,mp)),1)+" dBFS",juce::dontSendNotification);play.setButtonText(running?"Playing":"Play");if(rec&&recordingFault.load()){finishRecording();return;}recordInfo.setText(rec?"Recording · "+juce::String(double(recordedFrames.load())/sr,1)+" s":"Recorder idle · 24-bit stereo WAV",juce::dontSendNotification);
  }
  void paint(juce::Graphics& g) override {g.fillAll(juce::Colour(0xff181e1c));}
  void resized() override {auto r=getLocalBounds().reduced(18);
 #if ORION_EMBEDDED
- if(composer){composer->setBounds(r.removeFromTop(std::max(250,r.getHeight()-385)));r.removeFromTop(8);}
+ if(composer){composer->setBounds(r.removeFromTop(std::max(250,r.getHeight()-495)));r.removeFromTop(8);}
 #endif
-title.setBounds(r.removeFromTop(42));info.setBounds(r.removeFromTop(54));auto row=r.removeFromTop(42);open.setBounds(row.removeFromLeft(180).reduced(3));play.setBounds(row.removeFromLeft(100).reduced(3));stop.setBounds(row.removeFromLeft(100).reduced(3));settings.setBounds(row.removeFromLeft(150).reduced(3));r.removeFromTop(12);row=r.removeFromTop(42);loadPlugin.setBounds(row.removeFromLeft(150).reduced(3));pluginUI.setBounds(row.removeFromLeft(150).reduced(3));unload.setBounds(row.removeFromLeft(150).reduced(3));pluginInfo.setBounds(r.removeFromTop(30));row=r.removeFromTop(40);routeLabel.setBounds(row.removeFromLeft(100));route.setBounds(row.removeFromLeft(155).reduced(3));trackLabel.setBounds(row.removeFromLeft(120));trackChoice.setBounds(row.removeFromLeft(145).reduced(3));r.removeFromTop(12);row=r.removeFromTop(42);recordLabel.setBounds(row.removeFromLeft(120));recordSource.setBounds(row.removeFromLeft(160).reduced(3));record.setBounds(row.removeFromLeft(140).reduced(3));endRecord.setBounds(row.removeFromLeft(150).reduced(3));recordInfo.setBounds(r.removeFromTop(30));}
+title.setBounds(r.removeFromTop(42));info.setBounds(r.removeFromTop(54));auto row=r.removeFromTop(42);open.setBounds(row.removeFromLeft(180).reduced(3));play.setBounds(row.removeFromLeft(100).reduced(3));stop.setBounds(row.removeFromLeft(100).reduced(3));settings.setBounds(row.removeFromLeft(150).reduced(3));r.removeFromTop(12);row=r.removeFromTop(42);loadPlugin.setBounds(row.removeFromLeft(150).reduced(3));pluginUI.setBounds(row.removeFromLeft(150).reduced(3));unload.setBounds(row.removeFromLeft(150).reduced(3));pluginInfo.setBounds(r.removeFromTop(30));row=r.removeFromTop(40);routeLabel.setBounds(row.removeFromLeft(100));slotChoice.setBounds(row.removeFromLeft(170).reduced(3));trackLabel.setBounds(row.removeFromLeft(120));trackChoice.setBounds(row.removeFromLeft(145).reduced(3));r.removeFromTop(12);row=r.removeFromTop(42);recordLabel.setBounds(row.removeFromLeft(120));recordSource.setBounds(row.removeFromLeft(160).reduced(3));record.setBounds(row.removeFromLeft(140).reduced(3));endRecord.setBounds(row.removeFromLeft(150).reduced(3));recordInfo.setBounds(r.removeFromTop(30));row=r.removeFromTop(36);fader.setBounds(row.removeFromLeft(210).reduced(3));panFader.setBounds(row.removeFromLeft(190).reduced(3));sendFader.setBounds(row.removeFromLeft(190).reduced(3));masterFader.setBounds(row.removeFromLeft(190).reduced(3));row=r.removeFromTop(34);muteButton.setBounds(row.removeFromLeft(80));soloButton.setBounds(row.removeFromLeft(80));mixerInfo.setBounds(row); }
 };
 class App final:public juce::JUCEApplication {
  struct Window:juce::DocumentWindow {Window():DocumentWindow("ORION Native Preview",juce::Colour(0xff181e1c),allButtons){setUsingNativeTitleBar(true);setContentOwned(new Player(),true);setResizable(true,true);centreWithSize(getWidth(),getHeight());setVisible(true);}void closeButtonPressed()override{juce::JUCEApplication::getInstance()->systemRequestedQuit();}};
  std::unique_ptr<Window> window;
- public:const juce::String getApplicationName()override{return "ORION Native Preview";}const juce::String getApplicationVersion()override{return "0.7.0";}void initialise(const juce::String&)override{window=std::make_unique<Window>();}void shutdown()override{window.reset();}
+ public:const juce::String getApplicationName()override{return "ORION Native Preview";}const juce::String getApplicationVersion()override{return "0.8.0";}void initialise(const juce::String&)override{window=std::make_unique<Window>();}void shutdown()override{window.reset();}
 };
 START_JUCE_APPLICATION(App)
