@@ -5,7 +5,7 @@ New integrated browser workstation, independent of the legacy Music Sketch, ORIO
 ## Launch
 [ORION Studio](https://butterfish1918-stack.github.io/butterfish1918.github.io/orion-studio/)
 
-## 0.5 scope
+## 0.6 scope
 - One versioned JSON project model; all workspaces edit the same MIDI-style notes and track parameters.
 - Responsive desktop/mobile interface; 16 tracks, 1–128 arrangement bars, individual 1–128-step cycles, polyphonic notes, velocity and duration, undo/redo.
 - Each track has up to 16 named, independent patterns with explicit arrangement placements and phase offsets. The arrangement can span 128 bars; all composition workspaces edit the selected pattern. Existing v1/v2/v3 projects migrate to v4 without changing their original bar masks or cycle phase.
@@ -55,3 +55,14 @@ JavaScript syntax, workspace generation with mocked DOM, microtonal generation, 
 Other reusable functions: Rusty Needle-inspired saturation, echo, tape flutter and probabilistic muting; plucked-string voice and a local user-supplied sample player; original-project links for all identified music and auxiliary apps. Samples are session-only (15 MB / 30 seconds), project JSON saves only sample name and parameters. Reopen/reload the sample manually. No sample libraries copied. Saved sound banks retain the expanded parameters. Effects are per-note, not persistent channel inserts. Native C++ engine, plugin hosting, full legacy synth feature parity, clinical measurement and the original specialised graphical interfaces remain outside this release.
 
 Validation: JavaScript syntax, mock DOM workspaces, mocked Web Audio graph construction and cleanup for every engine (FM fallback path), all 27 preset UI renders, sound parameter JSON round-trip, v3 migration and an effects graph passed. These tests do not establish audible fidelity, real audio scheduling, CPU use or mobile performance. Live device tests are outstanding. 48 simultaneous voice cap with oldest-voice stealing; feedback capped for stability.
+
+## 0.6 native audio preview
+The browser and mobile application retains its full v0.5 composition workflow. Use **Native session** to export a one-way, flattened `.orion-render` snapshot of the arranged internal-instrument notes and sound settings. Save the editable project separately as `.orion.json`. Muted/external-only tracks are omitted; sample audio, echo/flutter and Alchemist text sequences are not rendered natively. Probability is evaluated per note in native playback, not per step as in the browser. The C++ modes are approximations, not bit-identical to the browser. Resonance metadata is retained but not yet used by the native filter. The native engine has a 48-voice cap, fixed voice memory, stereo synthesis and scheduling, with no dynamic allocation inside the audio callback. The offline renderer produces 48 kHz stereo 16-bit PCM WAV. The experimental JUCE desktop player opens render snapshots, plays them via the audio device and exposes device settings; this is not yet a full editable desktop DAW. Native sample playback, ASIO, external MIDI, plugin hosting, recording, full desktop UI and native mobile builds are not implemented. Browser mobile remains supported.
+
+Build the independent core:
+```
+cmake -S orion-studio/native -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+Windows: `build/Release/orion-render.exe input.orion-render output.wav`. Linux: `build/orion-render input.orion-render output.wav`. The GUI build uses `-DORION_DESKTOP=ON` and fetches the pinned JUCE security release; review JUCE licensing before distribution. The build workflow publishes downloadable artifacts on successful runs. The first core CI build passed on Windows and Linux: all 22 modes generated finite non-silent output; stop, scheduling and invalid-input tests passed. 48 FM voices rendered two seconds in 0.239 s and 0.254 s respectively on the runners. Actual device audio latency and sonic fidelity have not been established.
