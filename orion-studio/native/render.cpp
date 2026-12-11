@@ -124,6 +124,12 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  auto saved=pkg.rack;saved.mixes.push_back({"A",a});saved.mixes.push_back({"B",b});auto round=readRack(writeRack(saved));check(round.mixes.size()==2&&sameMix(round.mixes[1].state,b)&&oldRack.mixes.empty(),"Named mix persistence and migration");check(studioTemplate(saved).mixes.empty(),"Template strips named mixes");
  auto invalid=saved;invalid.mixes[1].name="A";rejectRack(invalid);invalid=saved;invalid.mixes[0].state.channels[0].gain=2;rejectRack(invalid);
  std::cout<<"Mixer undo/redo, named snapshot recall, migration and validation passed\n";
+ {
+ PluginAB comparison;check(!comparison.has(0)&&!comparison.has(1),"Empty comparison banks");comparison.store(0,"opaque-A");comparison.store(1,"opaque-B");check(comparison.recall(0)=="opaque-A"&&comparison.recall(1)=="opaque-B","Independent plugin banks");comparison.clear(0);bool absent=false;try{comparison.recall(0);}catch(...){absent=true;}check(absent&&comparison.has(1),"Missing bank rejected");
+ auto saved=pkg.rack;saved.plugins[0].comparison=comparison;auto round=readRack(writeRack(saved));check(round.plugins[0].comparison.recall(1)=="opaque-B"&&!round.plugins[0].comparison.has(0),"Plugin bank persistence");check(!studioTemplate(saved).plugins[0].comparison.has(1),"Template strips comparison banks");check(oldRack.plugins.empty(),"Legacy rack remains readable");
+ auto invalid=saved;invalid.plugins[0].comparison.states[1].resize(pluginStateLimit+1);rejectRack(invalid);
+ std::cout<<"Plugin comparison bank persistence, limits and independent state handling passed\n";
+ }
  }
  }
  {
