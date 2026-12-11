@@ -191,6 +191,21 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  check(takeProgressA.ready&&takeProgressB.ready&&!takeProgressA.failed&&!takeProgressB.failed&&takeA.left[0]==.75f&&takeB.left[0]==.5f&&takeA.left.size()==takeB.left.size(),"Multitrack shared time origin with unequal plugin latency");
  auto batchRack=grouped;batchRack.channels[0].committed=true;batchRack.channels[1].committed=true;auto micTake=batchRack.clips[0];micTake.track=1;micTake.take=true;micTake.path="second-take.wav";batchRack.clips.push_back(micTake);auto batchRecall=readRack(writeRack(batchRack));check(batchRecall.channels[0].committed&&batchRecall.channels[1].committed&&batchRecall.clips.size()==2,"Multitrack committed rack recall");
  std::cout<<"Multitrack recording selection, source dependencies, shared timing and take recall passed\n";
+ {
+ BleedRoute spill{.2f,1,6000,0,0,false};validateBleed(spill,0,1,2);
+ BleedPath path;path.prepare(spill,48000,true);
+ std::array<float,128> srcL{},srcR{},dstL{},dstR{},scratchL{},scratchR{};srcL[0]=1;srcR[0]=.5f;
+ path.add(srcL.data(),srcR.data(),dstL.data(),dstR.data(),scratchL.data(),scratchR.data(),128);
+ check(dstL[47]==0&&dstL[48]>0&&std::abs(dstL[48]-2*dstR[48])<1e-6&&srcL[0]==1,"Bleed propagation delay and source isolation");
+ float expected=dstL[48];path.clear();dstL.fill(0);dstR.fill(0);path.add(srcL.data(),srcR.data(),dstL.data(),dstR.data(),scratchL.data(),scratchR.data(),128);check(dstL[48]==expected,"Repeatable acoustic spill");
+ auto inverted=spill;inverted.invert=true;path.prepare(inverted,48000,true);dstL.fill(0);dstR.fill(0);path.add(srcL.data(),srcR.data(),dstL.data(),dstR.data(),scratchL.data(),scratchR.data(),128);check(std::abs(dstL[48]+expected)<1e-6,"Spill polarity");
+ path.prepare(spill,48000,false);dstL.fill(0);dstR.fill(0);path.add(srcL.data(),srcR.data(),dstL.data(),dstR.data(),scratchL.data(),scratchR.data(),128);check(dstL[48]==0,"Committed or disabled microphone path silent");
+ // Reciprocal paths read only the direct signals, never each other's spill.
+ BleedPath reverse;reverse.prepare(spill,48000,true);std::array<float,128> zero{},reverseL{},reverseR{};path.prepare(spill,48000,true);path.add(srcL.data(),srcR.data(),dstL.data(),dstR.data(),scratchL.data(),scratchR.data(),128);reverse.add(zero.data(),zero.data(),reverseL.data(),reverseR.data(),scratchL.data(),scratchR.data(),128);check(reverseL[96]==0&&dstL[48]>0,"No recursive spill");
+ auto bleedRack=grouped;bleedRack.channels[1].bleed[0]=spill;bleedRack.channels[0].bleed[1]=inverted;auto restored=readRack(writeRack(bleedRack));check(restored.channels[1].bleed[0].gain==.2f&&restored.channels[1].bleed[0].delayMs==1&&restored.channels[0].bleed[1].invert&&oldRack.channels[0].bleed[1].gain==0,"Spill matrix persistence and legacy defaults");
+ auto bad=bleedRack;bad.channels[0].bleed[0]=spill;rejectRack(bad);bad=bleedRack;bad.channels[1].bleed[0].highpass=7000;rejectRack(bad);
+ std::cout<<"Acoustic bleed delay, polarity, isolation, reciprocal routing and rack recall passed\n";
+ }
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
