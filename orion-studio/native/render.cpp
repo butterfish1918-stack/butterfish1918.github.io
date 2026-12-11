@@ -42,6 +42,16 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  auto badRack=rack;badRack.plugins.push_back(badRack.plugins[0]);rejectRack(badRack);badRack=rack;badRack.channels[1].id="track-A";rejectRack(badRack);badRack=rack;badRack.channels[0].gain=2;rejectRack(badRack);badRack=rack;badRack.plugins[0].track=-1;rejectRack(badRack);
  bool malformed=false;try{readRack(writeRack(rack)+"unexpected");}catch(...){malformed=true;}check(malformed,"Trailing data accepted");
  std::cout<<"Native rack persistence and validation tests passed\n";
+ Automation lanes;lanes[0]={{4,0},{8,1}};lanes[1]={{0,-1},{16,1}};lanes[2]={{0,.2f},{16,.8f}};validateAutomation(lanes,32);
+ check(automationAt(lanes[0],0,.55f)==.55f&&automationAt(lanes[0],4,.55f)==0&&std::abs(automationAt(lanes[0],6,.55f)-.5f)<.00001f&&automationAt(lanes[0],20,.55f)==1,"Automation interpolation");
+ check(std::abs(automationAt(lanes[1],8,0))<.00001f&&std::abs(automationAt(lanes[2],8,0)-.5f)<.00001f,"Pan/send interpolation");
+ rack.channels[0].automation=lanes;auto ar=readRack(writeRack(rack));check(ar.channels[0].automation[0].size()==2&&ar.channels[0].automation[1][1].value==1,"Automation persistence");
+ std::ostringstream legacy;legacy<<"ORION_RACK 1\n"<<std::quoted(sessionText(rack.session))<<"\n.7 2 0\n\"a\" \"A\" .5 0 0 0 0\n\"b\" \"B\" .5 0 0 0 0\n";auto oldRack=readRack(legacy.str());check(oldRack.channels[0].automation[0].empty(),"Legacy rack migration");
+ auto invalidAuto=rack;invalidAuto.channels[0].automation[0].push_back({8,.4f});rejectRack(invalidAuto);invalidAuto=rack;invalidAuto.channels[0].automation[1][0].value=-1.1f;rejectRack(invalidAuto);
+ mix=ChannelMix{};mix.gain=1;mix.reset();Automation fade;fade[0]={{0,0},{16,1}};fade[1]={{0,-1},{16,1}};fade[2]={{0,0},{16,1}};
+ std::array<float,256> al{},aright{},asl{},asr{};l0.fill(.5f);r0.fill(.5f);for(int k=0;k<64;k++){al.fill(0);aright.fill(0);asl.fill(0);asr.fill(0);mix.add(l0.data(),r0.data(),al.data(),aright.data(),asl.data(),asr.data(),256,false,&fade,k*.25,1./1024);}
+ check(aright.back()>.6f&&al.back()<.08f&&asr.back()>.6f,"Continuous mixer automation");
+ std::cout<<"Automation interpolation, continuous mixer, v1 compatibility and v2 rack tests passed\n";
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
