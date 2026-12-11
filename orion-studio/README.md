@@ -5,13 +5,17 @@ New integrated browser workstation, independent of the legacy Music Sketch, ORIO
 ## Launch
 [ORION Studio](https://butterfish1918-stack.github.io/butterfish1918.github.io/orion-studio/)
 
-## 0.3 scope
+## 0.4 scope
 - One versioned JSON project model; all workspaces edit the same MIDI-style notes and track parameters.
 - Responsive desktop/mobile interface; 16 tracks, 1–128 arrangement bars, individual 1–128-step cycles, polyphonic notes, velocity and duration, undo/redo.
-- Each track has up to 16 named, independent patterns with explicit arrangement placements and phase offsets. The arrangement can span 128 bars; all composition workspaces edit the selected pattern. Existing v1 projects migrate to v2 without changing their original bar masks or cycle phase.
+- Each track has up to 16 named, independent patterns with explicit arrangement placements and phase offsets. The arrangement can span 128 bars; all composition workspaces edit the selected pattern. Existing v1/v2 projects migrate to v3 without changing their original bar masks or cycle phase.
 - Pattern creation, duplication, renaming and deletion; range placement/clearing, arrangement duplication, start-bar selection and optional whole-song looping.
 - Phrase copying, transposition, seeded variation and deletion. Copying can extend the pattern to 128 steps; coincident destination notes are replaced.
-- Music Sketch: piano roll and tracker editing, editable pitch staff (natural-note entry and existing-note deletion; not full engraving).
+- Music Sketch: piano roll and tracker editing, editable, paged treble/bass staff, natural-note entry and existing-note deletion, note-duration symbols and cents annotations (not full engraving).
+- MusicXML score-partwise import/export: uncompressed XML, concert pitch, 4/4, 1–16 parts, 1–128 measures; preserves written pitch including fractional alterations, note durations, multiple voices and barline ties within the grid's limits. Imports are quantized and use default velocity. Score layout, repeat semantics, tempo maps, transposing notation, grace notes, articulations and original synthesizer patches are not preserved. Export percussion is pitched rather than proper unpitched engraving.
+- Orchestration workspace: 18 instrument profiles with approximate practical concert-pitch ranges, General MIDI program metadata and simple synthesized previews (not acoustic sample libraries). Reports notes outside profile ranges across arranged patterns.
+- Harmony assistant: scale-degree triads, sevenths, fifths, inversions, audition and insertion into the selected pattern.
+- Microtonal composition: per-note cents and 19/24/31/53-EDO scales, plus simplified Arabic, Persian, Ottoman and Byzantine scale sketches; internal synthesis, generation, JSON and MusicXML preserve cents. Ordinary MIDI output and export round to semitones. The current model permits one note per integer pitch per step, so very closely spaced simultaneous microtones can collide. These scale sketches are not comprehensive representations of musical traditions.
 - MIDI import: standard MIDI formats 0/1, quantized to sixteenth notes, up to 16 track/channel groups and 128 bars. Import warnings describe unsupported tempo changes, MIDI controllers and other conversions.
 - GEN-SYS project import: Western-tuned saved JSON, including written notes, chords, percussion, velocity and basic sound settings; live stochastic state is not imported.
 - Factory presets and reusable local sound library, with JSON sound-bank import/export; choir, vowel formants and simple percussion synthesis.
@@ -22,7 +26,7 @@ New integrated browser workstation, independent of the legacy Music Sketch, ORIO
 - Offline cache after successful initial online load. Browser/device restrictions apply, especially to Web MIDI and background audio.
 
 ## Architecture and limitations
-This is an initial shared-engine implementation inspired by the three existing apps, not a feature-complete migration. Full MusicXML engraving, direct Music Sketch/Heliocentric project migration, the original scale and synthesis catalogues, audio recording/editing, VST3 hosting, latency compensation, native desktop packaging, mastering and FM-1 integration are not implemented. The pitch staff supports note entry and removal but is not a full rhythmic notation editor. MIDI export is a deterministic rendering of active written notes; probability is not baked into export. Do not rely on browser storage as the only copy of a project.
+This is an initial shared-engine implementation inspired by the three existing apps, not a feature-complete migration. Professional score engraving, direct Music Sketch/Heliocentric project migration, the original scale and synthesis catalogues, audio recording/editing, VST3 hosting, latency compensation, native desktop packaging, mastering and FM-1 integration are not implemented. The pitch staff supports note entry and removal but is not a full rhythmic notation editor. MIDI export is a deterministic rendering of active written notes; probability is not baked into export. Do not rely on browser storage as the only copy of a project.
 
 The source code of the existing applications remains in ../music-sketch, ../orion-gen-sys and ../heliocentric. The new project lives in its own directory to use the established Pages deployment. A future native repository can contain this shared model, portable DSP and JUCE host.
 
@@ -34,10 +38,13 @@ The WASM binary is embedded as base64 in index.html for the self-contained runti
 
 ## Next milestones
 1. Browser and mobile usability regression tests; preserve scroll position and expand musical editing.
-2. Improve notation and orchestration, MusicXML interchange, microtonality, direct legacy format migration and generation feature parity.
+2. Audit and integrate the remaining custom synthesizers; improve legacy format migration, composition feature parity and audio architecture.
 3. Move synthesis/sequencing into a tested shared native core; introduce native JUCE host and VST3 support.
 4. Implement multitrack audio recording, mixing, automation, mastering and a documented cross-platform project format.
 5. FM-1 target benchmarking and transfer protocol after the shared engine stabilises.
 
 ## 0.3 validation
 JavaScript syntax and mocked DOM workspace rendering passed. Model tests cover independent copies, explicit arrangement phase, v1 migration, phrase copying/transposition, JSON restoration, undo/redo and 128-bar MIDI export/import (16 patterns per track). Live audio, physical MIDI, and real mobile/browser interaction still require device testing. MIDI import splits longer pieces into eight-bar blocks, quantizes timing and caps each note at 128 steps. Start-bar MIDI clock uses Song Position Pointer/Continue, which may not be supported by all devices. Transport loops the entire arrangement; this is not yet a full DAW audio timeline.
+
+## 0.4 validation
+JavaScript syntax, workspace generation with mocked DOM, microtonal generation, v2 migration, JSON cents persistence, chord inversion, range detection, and semitone MIDI rounding passed. MusicXML export/import passed a fixture-parser round trip covering a chord, fractional pitch alterations, a tie across a measure boundary, and XML escaping. This was not a standards-schema validation, external notation application test, real DOMParser test, or live audio/browser test. Real desktop/mobile and MIDI hardware testing remain outstanding.
