@@ -5,6 +5,7 @@
 #include "plugin_library.hpp"
 #include "chain_preset.hpp"
 #include "workspace.hpp"
+#include "timeline.hpp"
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
 #include "rack.hpp"
@@ -154,6 +155,13 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  auto regular=workspaceLayout(900,true,false),expanded=workspaceLayout(900,true,true),native=workspaceLayout(650,false,false);
  check(regular.composerHeight==470&&regular.nativeHeight==430&&expanded.composerHeight==680&&native.nativeHeight==650&&workspaceNames.size()==7,"Workspace allocation and expansion");
  std::cout<<"Workspace layout allocation passed\n";
+ {ClipSpec c;c.path="audio.wav";c.step=4;c.offset=1;c.length=3;c.fadeIn=.1;c.fadeOut=.2;
+ auto pieces=editTimelineClip(c,TimelineEdit::Split,12,2,64,120);check(pieces.size()==2&&pieces[0].length==1&&pieces[1].offset==2&&pieces[1].step==12&&pieces[0].fadeOut==0&&pieces[1].fadeIn==0,"Grid split and original source offsets");
+ auto moved=editTimelineClip(c,TimelineEdit::Move,8,2,64,120);check(moved[0].step==8&&moved[0].offset==c.offset,"Timeline move");
+ auto trimmed=editTimelineClip(c,TimelineEdit::TrimStart,12,2,64,120);check(trimmed[0].length==2&&trimmed[0].offset==2,"Non-destructive trim");
+ auto lanes=timelineLanes({c,pieces[1]},2,120,true);check(lanes.size()==3&&lanes[0].track==0&&lanes[1].track==0,"Overlapping clips get separate lanes");
+ c.take=true;bool rejected=false;try{editTimelineClip(c,TimelineEdit::Move,8,2,64,120);}catch(...){rejected=true;}check(rejected,"Performance take protected");
+ std::cout<<"Timeline lane packing, grid edits and take protection passed\n";}
  }
  }
  {
