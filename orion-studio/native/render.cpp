@@ -1,4 +1,5 @@
 #include "engine.hpp"
+#include "midi_timeline.hpp"
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -15,6 +16,12 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  std::istringstream input("ORION_RENDER 1 120 2 .7 1 1\n0 .55 0 3200 .015 .12 .18 1 1 .2 .35 .2 .4 .3 4 0 1 0 1 0\n0 16 4 69 100 25\n");auto s=readSession(input);e->load(s,48000);e->start();for(int k=0;k<700;k++){e->process(l.data(),r.data(),256);if(k<375)check(std::all_of(l.begin(),l.end(),[](float x){return x==0;}),"Early trigger");}bool rejected=false;try{std::istringstream bad("ORION_RENDER 1 0 1 1 1 0");readSession(bad);}catch(...){rejected=true;}check(rejected,"Bad input accepted");
  // Verify fractional tuning by counting positive crossings after the attack.
  Session tone;tone.bars=1;tone.bpm=120;Sound pure;pure.mode=Sine;pure.cutoff=16000;tone.tracks.push_back(pure);tone.notes.push_back({0,0,16,69,100,25});e->load(tone,48000);e->start();int crossings=0;float prev=0;for(int k=0;k<375;k++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){int i=k*256+j;if(i>=24000&&i<72000&&prev<=0&&l[j]>0)crossings++;prev=l[j];}}check(std::abs(crossings-440*std::pow(2.,25./1200))<2,"Microtonal pitch inaccurate");std::cout<<"Microtonal 440 Hz +25 cents: "<<crossings<<" crossings per second\n";
+ Session midi;midi.bars=2;midi.bpm=120;midi.tracks.resize(2);midi.notes={{0,0,8,60,90,0},{0,4,4,60,95,0},{1,0,1,72,100,0},{0,16,2,64,80,75}};
+ MidiTimeline timeline;timeline.load(midi,0,48000);std::vector<std::pair<uint64_t,MidiEvent>> seen;uint64_t cursor=0;
+ for(int k=0;k<750;k++){timeline.block(256,[&](const MidiEvent& x,int offset){seen.push_back({cursor+offset,x});});cursor+=256;}
+ check(seen.size()==6,"MIDI event count");check(seen[0].first==0&&seen[0].second.status==0x90,"MIDI note-on");
+ check(seen[1].first==24000&&seen[1].second.status==0x80&&seen[2].first==24000&&seen[2].second.status==0x90,"MIDI retrigger order");
+ check(seen[4].first==96000&&seen[4].second.data1==65,"MIDI pitch rounding");check(timeline.done(),"MIDI completion");timeline.reset();int count=0;timeline.block(256,[&](const MidiEvent&,int){count++;});check(count==1,"MIDI reset");std::cout<<"MIDI timeline tests passed\n";
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
