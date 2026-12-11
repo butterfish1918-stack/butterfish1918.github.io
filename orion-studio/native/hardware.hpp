@@ -3,6 +3,7 @@
 namespace orion {
 struct HardwareSettings {bool clock=false,transport=false;int inputTrack=-1,cc=-1,ccChannel=0;};
 inline void validateHardware(const HardwareSettings& h,int tracks){
+ if(h.clock&&h.transport)throw std::runtime_error("Choose clock master OR incoming transport to avoid MIDI transport feedback");
  if(h.inputTrack< -1||h.inputTrack>=tracks||h.cc< -1||h.cc>127||h.ccChannel<0||h.ccChannel>16)throw std::runtime_error("Invalid hardware MIDI settings");
 }
 inline void validateMidiChannel(int ch){if(ch<0||ch>16)throw std::runtime_error("Invalid external MIDI channel");}

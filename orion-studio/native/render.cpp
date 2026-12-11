@@ -211,10 +211,10 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  check(recordingSheet(documented).find("First take")!=std::string::npos,"Recording sheet includes log");documented.log.stage=7;rejectRack(documented);
  std::cout<<"Session log, recording sheet and protected studio template recall passed\n";
  {
- auto hw=grouped;hw.hardware={true,true,0,7,1};hw.channels[0].midiChannel=2;auto restored=readRack(writeRack(hw));check(restored.hardware.clock&&restored.hardware.cc==7&&restored.channels[0].midiChannel==2&&!oldRack.hardware.clock,"Hardware routing persistence");
+ auto hw=grouped;hw.hardware={true,false,0,7,1};hw.channels[0].midiChannel=2;auto restored=readRack(writeRack(hw));check(restored.hardware.clock&&restored.hardware.cc==7&&restored.channels[0].midiChannel==2&&!oldRack.hardware.clock,"Hardware routing persistence");
  std::array<int,16> routes{};std::array<Performer,16> perf{};routes[0]=2;auto events=hardwareEvents(hw.session,48000,routes,perf,1977,true);int clocks=0,notes=0;for(auto& e:events){if(e.status==0xf8)++clocks;if(e.status==0x91)++notes;}
  check(events.front().status==0xfa&&events.back().status==0xfc&&clocks==hw.session.bars*96&&notes>0,"MIDI clock and external channel events");
- routes[1]=2;bool duplicate=false;try{hardwareEvents(hw.session,48000,routes,perf,1977,true);}catch(...){duplicate=true;}check(duplicate,"Duplicate output channel rejection");hw.hardware.cc=128;rejectRack(hw);
+ routes[1]=2;bool duplicate=false;try{hardwareEvents(hw.session,48000,routes,perf,1977,true);}catch(...){duplicate=true;}check(duplicate,"Duplicate output channel rejection");auto loop=hw;loop.hardware.transport=true;rejectRack(loop);hw.hardware.cc=128;rejectRack(hw);
  std::cout<<"External MIDI scheduling, clock, routing and persistence passed\n";
  }
  }

@@ -534,7 +534,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   int cmd=incomingTransport.exchange(0);int cc=incomingCC.load();
   const juce::ScopedTryLock l(lock);if(!l.isLocked()){if(cmd)incomingTransport.store(cmd);return;}
   if(!transport)stopHardware();
-  if(hardware.transport&&cmd&&loaded&&!printing&&!loadingPlugin){if(cmd==1)startLocked();else resetLocked();}
+  if(hardware.transport&&cmd&&loaded&&!printing&&!loadingPlugin){if(cmd==1){if(!transport)startLocked();}else resetLocked();}
   if(cc>=0&&loaded&&!printing&&!captureActive.load()&&hardware.inputTrack>=0&&hardware.inputTrack<int(session.tracks.size())&&hardware.cc>=0){
    int ch=(cc>>16)&255,num=(cc>>8)&255;int previous=lastAppliedCC;if(cc!=previous&&num==hardware.cc&&(hardware.ccChannel==0||hardware.ccChannel==ch)){channels[hardware.inputTrack].mix.gain=float(cc&127)*1.5f/127.f;lastAppliedCC=cc;if(chosenTrack==hardware.inputTrack)fader.setValue(channels[chosenTrack].mix.gain,juce::dontSendNotification);}
   }
@@ -557,7 +557,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   if(!loaded||printing||captureActive.load()||loadingPlugin){setInfo("Open a session and stop recording first.");return;}
   auto safe=juce::Component::SafePointer<Player>(this);auto rev=clipRevision;int track=chosenTrack;
   struct Panel final:juce::Component{
-   juce::ComboBox input,output,channel,target,cc,ccChannel;juce::ToggleButton clock{"Send MIDI clock / start / stop"},transport{"Accept incoming MIDI start / stop"};juce::TextButton apply{"Apply ports and routing"},learn{"Learn last CC"},panic{"Stop / MIDI panic"};juce::Label status,heading;
+   juce::ComboBox input,output,channel,target,cc,ccChannel;juce::ToggleButton clock{"Send MIDI clock / start / stop"},transport{"Accept start / stop (clock send off)"};juce::TextButton apply{"Apply ports and routing"},learn{"Learn last CC"},panic{"Stop / MIDI panic"};juce::Label status,heading;
    juce::Array<juce::MidiDeviceInfo> inputs=juce::MidiInput::getAvailableDevices(),outputs=juce::MidiOutput::getAvailableDevices();
    std::function<void(juce::String,juce::String,orion::HardwareSettings,int)> save;std::function<int()> read;std::function<void()> halt;
    Panel(juce::String in,juce::String out,orion::HardwareSettings h,int route,int track,int tracks,std::function<void(juce::String,juce::String,orion::HardwareSettings,int)> fn,std::function<int()> r,std::function<void()> p):save(std::move(fn)),read(std::move(r)),halt(std::move(p)){
