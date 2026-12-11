@@ -113,6 +113,12 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  bool rejected=false;manifest.rack.clips[0].path="../evil.wav";try{std::ostringstream bad;writeFolderManifest(bad,manifest);}catch(...){rejected=true;}check(rejected,"Directory traversal rejection");
  std::cout<<"Directory session snapshots, streamed fingerprints and asset path validation passed\n";
  {
+ auto paired=pkg;paired.rack.clips[0].take=true;paired.rack.clips[0].dryPath=assetName(1);paired.rack.clips[0].provenance="Performance print";paired.waves.push_back(pkg.waves[0]+"dry");std::ostringstream o;writePackage(o,paired);std::istringstream in(o.str());auto restored=readPackage(in);check(restored.rack.clips[0].dryPath==assetName(1)&&restored.rack.clips[0].provenance=="Performance print"&&restored.waves.size()==2,"Dry asset portable package roundtrip");
+ auto bad=paired;bad.waves.pop_back();rejectPackage(bad);bad=paired;bad.rack.clips[0].dryPath=bad.rack.clips[0].path;rejectPackage(bad);
+ size_t count=0;forEachAsset(restored.rack,[&](std::string& ref){++count;ref="new-"+ref;});check(count==2&&restored.rack.clips[0].dryPath=="new-audio-2.wav","Remap wet and dry asset references");
+ std::cout<<"Dry/wet recording provenance, portable assets and reference remapping passed\n";
+ }
+ {
  RecoveryManifest recovery{pkg.composition,pkg.rack,"2026-12-11 20:00:00"};
  recovery.rack.clips[0].path=(std::filesystem::current_path()/"recording.wav").u8string();std::ostringstream o;writeRecovery(o,recovery);std::istringstream in(o.str());auto restored=readRecovery(in);check(restored.date==recovery.date&&restored.composition==recovery.composition&&restored.rack.clips[0].path==recovery.rack.clips[0].path,"Recovery snapshot roundtrip");
  std::array<uint64_t,recoverySlots> stamps{};stamps[0]=100;check(chooseRecoverySlot(stamps)==1,"Recovery uses empty slot");stamps.fill(100);stamps[7]=30;check(chooseRecoverySlot(stamps)==7,"Recovery rotates oldest");

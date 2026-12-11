@@ -7,7 +7,7 @@ constexpr uint64_t recoveryIntervalMs=300000;
 struct RecoveryManifest {std::string composition;Rack rack;std::string date;};
 inline void validateRecovery(const RecoveryManifest& p){
  validateRack(p.rack);if(p.composition.empty()||p.composition.size()>compositionLimit||p.date.empty()||p.date.size()>128)throw std::runtime_error("Invalid recovery snapshot");
- for(auto& c:p.rack.clips)if(!std::filesystem::u8path(c.path).is_absolute())throw std::runtime_error("Recovery needs an absolute audio source path");
+ forEachAsset(p.rack,[](const std::string& path){if(!std::filesystem::u8path(path).is_absolute())throw std::runtime_error("Recovery needs an absolute audio source path");});
 }
 inline void writeRecovery(std::ostream& out,const RecoveryManifest& p){
  validateRecovery(p);out.write("ORIONRC1",8);putBlob(out,p.date);putBlob(out,p.composition);putBlob(out,writeRack(p.rack));if(!out)throw std::runtime_error("Recovery write failed");

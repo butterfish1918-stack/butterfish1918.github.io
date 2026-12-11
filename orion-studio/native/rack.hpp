@@ -46,7 +46,7 @@ inline void validateRack(const Rack& r){
 }
 inline std::string writeRack(const Rack& r){
  validateRack(r);std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(17);
- o<<"ORION_RACK 18\n"<<std::quoted(sessionText(r.session))<<'\n'<<r.master<<' '<<r.channels.size()<<' '<<r.plugins.size()<<' '<<r.ensemble<<'\n';
+ o<<"ORION_RACK 19\n"<<std::quoted(sessionText(r.session))<<'\n'<<r.master<<' '<<r.channels.size()<<' '<<r.plugins.size()<<' '<<r.ensemble<<'\n';
  o<<r.mastering.input<<' '<<r.mastering.output<<' '<<int(r.mastering.legacySaturation)<<'\n';for(auto& group:r.groups)o<<std::quoted(group.name)<<' '<<group.gain<<' '<<int(group.mute)<<'\n';
  for(auto& c:r.channels)o<<std::quoted(c.id)<<' '<<std::quoted(c.name)<<' '<<c.gain<<' '<<c.pan<<' '<<c.send<<' '<<int(c.mute)<<' '<<int(c.solo)<<' '<<int(c.committed)<<' '<<c.group<<'\n';
  for(auto& c:r.channels)for(auto& layer:c.layers)o<<layer.low<<' '<<layer.high<<' '<<layer.velocityLow<<' '<<layer.velocityHigh<<' '<<layer.transpose<<' '<<layer.gain<<' '<<layer.pan<<' '<<int(layer.invert)<<' '<<int(layer.mute)<<'\n';
@@ -63,7 +63,7 @@ inline std::string writeRack(const Rack& r){
  for(auto& p:r.plugins){o<<p.track<<' '<<p.slot<<' '<<std::quoted(p.description)<<' '<<std::quoted(p.state)<<' '<<p.automation.size()<<'\n';for(auto& lane:p.automation){o<<lane.index<<' '<<std::quoted(lane.name)<<' '<<std::quoted(lane.id)<<' '<<lane.points.size();for(auto& a:lane.points)o<<' '<<a.step<<' '<<a.value;o<<'\n';}}
  o<<r.clips.size()<<'\n';for(auto& c:r.clips)o<<c.track<<' '<<c.step<<' '<<std::quoted(c.path)<<' '<<c.offset<<' '<<c.length<<' '<<c.fadeIn<<' '<<c.fadeOut<<' '<<c.gain<<' '<<int(c.take)<<' '<<int(c.active)<<' '<<std::quoted(c.batch)<<' '<<std::quoted(c.date)<<' '<<c.rating<<' '<<std::quoted(c.comment)<<'\n';
  o<<std::quoted(r.log.title)<<' '<<std::quoted(r.log.artist)<<' '<<std::quoted(r.log.engineer)<<' '<<std::quoted(r.log.notes)<<' '<<r.log.stage<<' '<<r.log.checks<<' '<<r.log.entries.size()<<'\n';for(auto& e:r.log.entries)o<<std::quoted(e.date)<<' '<<std::quoted(e.text)<<'\n';
- o<<int(r.hardware.clock)<<' '<<int(r.hardware.transport)<<' '<<r.hardware.inputTrack<<' '<<r.hardware.cc<<' '<<r.hardware.ccChannel<<'\n';for(auto& c:r.channels)o<<c.midiChannel<<'\n';
+ o<<int(r.hardware.clock)<<' '<<int(r.hardware.transport)<<' '<<r.hardware.inputTrack<<' '<<r.hardware.cc<<' '<<r.hardware.ccChannel<<'\n';for(auto& c:r.channels)o<<c.midiChannel<<'\n';for(auto& c:r.clips)o<<std::quoted(c.dryPath)<<' '<<std::quoted(c.provenance)<<'\n';
  auto data=o.str();if(data.size()>rackMaxBytes)throw std::runtime_error("Rack exceeds 64 MiB");return data;
 }
 inline Rack studioTemplate(Rack r){
@@ -88,14 +88,14 @@ inline std::string recordingSheet(const Rack& r){
  o<<"\nRECORDING CONFIGURATION\nRoom: "<<(r.room.enabled?"enabled":"bypassed")<<" | "<<r.room.width<<" x "<<r.room.depth<<" m\nTape: "<<(r.tape.enabled?"enabled":"bypassed")<<" | wow "<<r.tape.wow<<"% | flutter "<<r.tape.flutter<<"%\n";
  for(size_t i=0;i<r.channels.size();i++){auto& c=r.channels[i];o<<"\nCH "<<i+1<<" | "<<c.name<<" | "<<(c.committed?"committed":"source")<<"\nPreamp: "<<c.calibration.trimDb<<" dB | reference "<<c.calibration.referenceDb<<" dBFS | microphone locker "<<(c.microphones.enabled?"enabled":"bypassed")<<" | group "<<c.group<<"\nPerformer seed: "<<c.performer.seed<<" | enabled: "<<c.performer.enabled<<"\n";
   for(auto& v:c.microphones.mic)o<<"Mic profile "<<v.profile<<" | pattern "<<v.pattern<<" | distance "<<v.distance<<" m | angle "<<v.angle<<" deg | gain "<<v.gainDb<<" dB | delay "<<v.delayMs<<" ms\n";
-  for(auto& a:r.clips)if(a.take&&a.track==int(i))o<<(a.active?"Active: ":"Archived: ")<<a.path<<" | "<<a.date<<" | rating "<<a.rating<<"/5 | "<<a.comment<<'\n';
+  for(auto& a:r.clips)if(a.take&&a.track==int(i))o<<(a.active?"Active: ":"Archived: ")<<a.path<<" | "<<a.date<<" | rating "<<a.rating<<"/5 | "<<a.comment<<" | origin: "<<a.provenance<<(a.dryPath.empty()?"":" | dry: "+a.dryPath)<<'\n';
  }
  return o.str();
 }
 inline Rack readRack(const std::string& data){
  if(data.size()>rackMaxBytes)throw std::runtime_error("Rack exceeds 64 MiB");
  std::istringstream in(data);in.imbue(std::locale::classic());std::string magic,snapshot;int version=0,nt=0,np=0;Rack r;
- if(!(in>>magic>>version)||magic!="ORION_RACK"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7&&version!=8&&version!=9&&version!=10&&version!=11&&version!=12&&version!=13&&version!=14&&version!=15&&version!=16&&version!=17&&version!=18))throw std::runtime_error("Unknown rack format");
+ if(!(in>>magic>>version)||magic!="ORION_RACK"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7&&version!=8&&version!=9&&version!=10&&version!=11&&version!=12&&version!=13&&version!=14&&version!=15&&version!=16&&version!=17&&version!=18&&version!=19))throw std::runtime_error("Unknown rack format");
  if(!(in>>std::quoted(snapshot)>>r.master>>nt>>np)||nt<1||nt>16||np<0||np>(version>=10?170:version>=6?162:114))throw std::runtime_error("Invalid rack header");
  if(version>=8&&!(in>>r.ensemble))throw std::runtime_error("Invalid ensemble seed");
  if(version>=10){int legacy=0;if(!(in>>r.mastering.input>>r.mastering.output>>legacy)||(legacy!=0&&legacy!=1))throw std::runtime_error("Invalid master settings");r.mastering.legacySaturation=legacy!=0;for(auto& group:r.groups){int mute=0;if(!(in>>std::quoted(group.name)>>group.gain>>mute)||(mute!=0&&mute!=1))throw std::runtime_error("Invalid group settings");group.mute=mute!=0;}}else r.mastering.legacySaturation=true;
@@ -115,6 +115,7 @@ inline Rack readRack(const std::string& data){
  if(version>=4){int count=0;if(!(in>>count)||count<0||count>int(clipLimit))throw std::runtime_error("Invalid clip count");r.clips.resize(size_t(count));for(auto& c:r.clips){if(!(in>>c.track>>c.step>>std::quoted(c.path)>>c.offset>>c.length>>c.fadeIn>>c.fadeOut>>c.gain))throw std::runtime_error("Invalid audio clip data");if(version>=5){int take=0;if(!(in>>take)||(take!=0&&take!=1))throw std::runtime_error("Invalid take state");c.take=take!=0;}if(version>=16){int active=0;if(!(in>>active>>std::quoted(c.batch)>>std::quoted(c.date)>>c.rating>>std::quoted(c.comment))||(active!=0&&active!=1))throw std::runtime_error("Invalid take metadata");c.active=active!=0;}}}
  if(version>=17){auto& l=r.log;int count=0;if(!(in>>std::quoted(l.title)>>std::quoted(l.artist)>>std::quoted(l.engineer)>>std::quoted(l.notes)>>l.stage>>l.checks>>count)||count<0||count>128)throw std::runtime_error("Invalid session log");l.entries.resize(size_t(count));for(auto& e:l.entries)if(!(in>>std::quoted(e.date)>>std::quoted(e.text)))throw std::runtime_error("Invalid log entry");}
  if(version>=18){int clock=0,transport=0;auto& h=r.hardware;if(!(in>>clock>>transport>>h.inputTrack>>h.cc>>h.ccChannel)||(clock!=0&&clock!=1)||(transport!=0&&transport!=1))throw std::runtime_error("Invalid hardware configuration");h.clock=clock!=0;h.transport=transport!=0;for(auto& c:r.channels)if(!(in>>c.midiChannel))throw std::runtime_error("Invalid MIDI route");}
+ if(version>=19)for(auto& c:r.clips)if(!(in>>std::quoted(c.dryPath)>>std::quoted(c.provenance)))throw std::runtime_error("Invalid recording provenance");
  std::string extra;if(in>>extra)throw std::runtime_error("Unexpected rack data");validateRack(r);return r;
 }
 }

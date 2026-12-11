@@ -34,7 +34,7 @@ inline bool equalAssets(const std::filesystem::path& a,const std::filesystem::pa
 struct FolderManifest {std::string composition;Rack rack;};
 inline void validateFolderManifest(const FolderManifest& p){
  validateRack(p.rack);if(p.composition.empty()||p.composition.size()>compositionLimit)throw std::runtime_error("Invalid folder composition");
- for(auto& c:p.rack.clips)if(!validAssetName(c.path))throw std::runtime_error("Invalid managed audio asset name");
+ forEachAsset(p.rack,[](const std::string& path){if(!validAssetName(path))throw std::runtime_error("Invalid managed audio asset name");});
 }
 inline void writeFolderManifest(std::ostream& out,const FolderManifest& p){
  validateFolderManifest(p);out.write("ORIONFD1",8);putBlob(out,p.composition);putBlob(out,writeRack(p.rack));if(!out)throw std::runtime_error("Session manifest write failed");
