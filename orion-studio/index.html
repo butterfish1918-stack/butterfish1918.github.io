@@ -289,7 +289,7 @@ function nativeSession(p=project,bridge=false){
   const index=tracks.length;let n=flattenTrack(t,p.bars);if(!n.length&&!bridge)continue;
   const fields=[mode,t.volume,t.pan,t.cutoff,t.attack,t.release,t.fm,t.resonance,t.modRatio,t.modDecay,t.feedback,t.shadow,t.motion,t.motionDepth,t.beatHz,t.drive,t.prob,t.dropout,Math.max(0,NOISE_COLORS.indexOf(t.noiseColor)),Math.max(0,['ah','oh','ee'].indexOf(t.phoneme))];
   if(fields.some(x=>!Number.isFinite(x)))throw Error('Invalid sound setting in '+t.name);
-  tracks.push(fields.join(' '));trackInfo.push({id:t.id,name:t.name,muted:t.muted,automation:AUTOMATION_KEYS.map(k=>t.automation[k].filter(p=>p.step<=project.bars*16))});if(!bridge&&AUTOMATION_KEYS.some(k=>t.automation[k].length))warnings.push(t.name+': automation is not included in standalone render snapshots; use the embedded Native play bridge or save a native rack.');
+  tracks.push(fields.join(' '));trackInfo.push({id:t.id,name:t.name,muted:t.muted,automation:AUTOMATION_KEYS.map(k=>t.automation[k].filter(a=>a.step<=p.bars*16))});if(!bridge&&AUTOMATION_KEYS.some(k=>t.automation[k].length))warnings.push(t.name+': automation is not included in standalone render snapshots; use the embedded Native play bridge or save a native rack.');
   for(let a of n)notes.push([index,a.step,a.dur,a.pitch,a.vel,a.cents||0].join(' '));
   if(t.delayMix||t.flutter)warnings.push(t.name+': echo and flutter are not available in native preview.');
   if(t.engine==='Alchemist voice')warnings.push(t.name+': only selected vowel exported, not text sequence.');
