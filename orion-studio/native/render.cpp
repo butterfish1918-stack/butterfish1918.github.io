@@ -114,7 +114,8 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  std::cout<<"Directory session snapshots, streamed fingerprints and asset path validation passed\n";
  {
  auto paired=pkg;paired.rack.clips[0].take=true;paired.rack.clips[0].dryPath=assetName(1);paired.rack.clips[0].provenance="Performance print";paired.waves.push_back(pkg.waves[0]+"dry");std::ostringstream o;writePackage(o,paired);std::istringstream in(o.str());auto restored=readPackage(in);check(restored.rack.clips[0].dryPath==assetName(1)&&restored.rack.clips[0].provenance=="Performance print"&&restored.waves.size()==2,"Dry asset portable package roundtrip");
- auto bad=paired;bad.waves.pop_back();rejectPackage(bad);bad=paired;bad.rack.clips[0].dryPath=bad.rack.clips[0].path;rejectPackage(bad);
+ auto bad=paired;bad.waves.pop_back();rejectPackage(bad);bad=paired;bad.rack.clips[0].take=false;rejectPackage(bad);
+ auto identical=paired;identical.rack.clips[0].dryPath=assetName(0);identical.waves.pop_back();validatePackage(identical);check(identical.waves.size()==1,"Identical dry and wet content can share a managed asset");
  size_t count=0;forEachAsset(restored.rack,[&](std::string& ref){++count;ref="new-"+ref;});check(count==2&&restored.rack.clips[0].dryPath=="new-audio-2.wav","Remap wet and dry asset references");
  std::cout<<"Dry/wet recording provenance, portable assets and reference remapping passed\n";
  }

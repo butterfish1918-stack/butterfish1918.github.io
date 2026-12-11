@@ -14,7 +14,7 @@ struct ClipSpec {
 constexpr size_t audioAssetLimit=clipLimit*2;
 template<class R,class F> void forEachAsset(R& rack,F&& fn){for(auto& c:rack.clips){fn(c.path);if(!c.dryPath.empty())fn(c.dryPath);}}
 inline void validateClip(const ClipSpec& c,int tracks,int steps,double bpm){
- if(c.dryPath.size()>4096||c.provenance.size()>1024||(!c.dryPath.empty()&&(!c.take||c.dryPath==c.path)))throw std::runtime_error("Invalid dry association or provenance");
+ if(c.dryPath.size()>4096||c.provenance.size()>1024||(!c.dryPath.empty()&&!c.take))throw std::runtime_error("Invalid dry association or provenance");
  double available=(steps-c.step)*15.0/bpm;if(c.batch.size()>80||c.date.size()>80||c.comment.size()>1024||c.rating<0||c.rating>5||(!c.take&&(!c.active||!c.batch.empty())))throw std::runtime_error("Invalid take metadata");
  if(c.track<0||c.track>=tracks||c.step<0||c.step>=steps||c.path.empty()||c.path.size()>4096||
  !std::isfinite(c.offset)||c.offset<0||c.offset>600||!std::isfinite(c.length)||c.length<=0||c.length>600||c.length>available+1e-8||
