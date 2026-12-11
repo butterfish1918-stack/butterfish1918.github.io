@@ -5,10 +5,10 @@ New integrated browser workstation, independent of the legacy Music Sketch, ORIO
 ## Launch
 [ORION Studio](https://butterfish1918-stack.github.io/butterfish1918.github.io/orion-studio/)
 
-## 0.4 scope
+## 0.5 scope
 - One versioned JSON project model; all workspaces edit the same MIDI-style notes and track parameters.
 - Responsive desktop/mobile interface; 16 tracks, 1–128 arrangement bars, individual 1–128-step cycles, polyphonic notes, velocity and duration, undo/redo.
-- Each track has up to 16 named, independent patterns with explicit arrangement placements and phase offsets. The arrangement can span 128 bars; all composition workspaces edit the selected pattern. Existing v1/v2 projects migrate to v3 without changing their original bar masks or cycle phase.
+- Each track has up to 16 named, independent patterns with explicit arrangement placements and phase offsets. The arrangement can span 128 bars; all composition workspaces edit the selected pattern. Existing v1/v2/v3 projects migrate to v4 without changing their original bar masks or cycle phase.
 - Pattern creation, duplication, renaming and deletion; range placement/clearing, arrangement duplication, start-bar selection and optional whole-song looping.
 - Phrase copying, transposition, seeded variation and deletion. Copying can extend the pattern to 128 steps; coincident destination notes are replaced.
 - Music Sketch: piano roll and tracker editing, editable, paged treble/bass staff, natural-note entry and existing-note deletion, note-duration symbols and cents annotations (not full engraving).
@@ -48,3 +48,10 @@ JavaScript syntax and mocked DOM workspace rendering passed. Model tests cover i
 
 ## 0.4 validation
 JavaScript syntax, workspace generation with mocked DOM, microtonal generation, v2 migration, JSON cents persistence, chord inversion, range detection, and semitone MIDI rounding passed. MusicXML export/import passed a fixture-parser round trip covering a chord, fractional pitch alterations, a tie across a measure boundary, and XML escaping. This was not a standards-schema validation, external notation application test, real DOMParser test, or live audio/browser test. Real desktop/mobile and MIDI hardware testing remain outstanding.
+
+## 0.5 instrument collection
+23 selectable engines, 27 factory presets, grouped by source project. All seven identified sound-generation applications are represented by playable, adapted Web Audio voices: GEN-SYS subtractive/choir/formants/percussion; Heliocentric FM with independent modulation decay and ratio; Hyper-Liminoid shadow oscillator and damped feedback delay; Manifold coloured-noise drone, breath formants and clicks; Alchemist vowel sequencing and metallic coupled oscillators; ORION-TRANCE stereo beating, pulse and cyclic Shepard approximation; Clinical reference-pitch oscillator with frequency-linked filtering. No medical or therapeutic effects are asserted. The Alchemist source gzip bundles were decoded and inspected; the synthetic vowel voice is an adaptation, not a complete port of its speech DSP interface. System speech is a separate preview, not routed through the sequencer/mixer.
+
+Other reusable functions: Rusty Needle-inspired saturation, echo, tape flutter and probabilistic muting; plucked-string voice and a local user-supplied sample player; original-project links for all identified music and auxiliary apps. Samples are session-only (15 MB / 30 seconds), project JSON saves only sample name and parameters. Reopen/reload the sample manually. No sample libraries copied. Saved sound banks retain the expanded parameters. Effects are per-note, not persistent channel inserts. Native C++ engine, plugin hosting, full legacy synth feature parity, clinical measurement and the original specialised graphical interfaces remain outside this release.
+
+Validation: JavaScript syntax, mock DOM workspaces, mocked Web Audio graph construction and cleanup for every engine (FM fallback path), all 27 preset UI renders, sound parameter JSON round-trip, v3 migration and an effects graph passed. These tests do not establish audible fidelity, real audio scheduling, CPU use or mobile performance. Live device tests are outstanding. 48 simultaneous voice cap with oldest-voice stealing; feedback capped for stability.
