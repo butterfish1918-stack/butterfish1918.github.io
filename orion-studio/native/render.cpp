@@ -1,4 +1,5 @@
 #include "engine.hpp"
+#include "audio_health.hpp"
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
 #include "rack.hpp"
@@ -216,6 +217,12 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  check(events.front().status==0xfa&&events.back().status==0xfc&&clocks==hw.session.bars*96&&notes>0,"MIDI clock and external channel events");
  routes[1]=2;bool duplicate=false;try{hardwareEvents(hw.session,48000,routes,perf,1977,true);}catch(...){duplicate=true;}check(duplicate,"Duplicate output channel rejection");auto loop=hw;loop.hardware.transport=true;rejectRack(loop);hw.hardware.cc=128;rejectRack(hw);
  std::cout<<"External MIDI scheduling, clock, routing and persistence passed\n";
+ {
+ AudioHealth health;health.timing(500,480,48000);health.timing(11000,480,48000);health.miss(480);check(health.callbacks==2&&health.overBudget==1&&health.worstMicros==11000&&health.missedFrames==480,"Audio health counters");health.reset();check(health.callbacks==0&&health.worstMicros==0,"Audio health reset");
+ auto synced=batchRack;synced.clips[0].batch=synced.clips[1].batch="batch-01";validateRack(synced);auto split=synced;split.channels[1].committed=false;rejectRack(split);split=synced;split.channels[1].committed=false;split.clips[1].active=false;rejectRack(split);
+ validateTakeTiming(synced.clips,120,4,120,4);bool blocked=false;try{validateTakeTiming(synced.clips,120,4,125,4);}catch(...){blocked=true;}check(blocked,"Take timing protection");validateTakeTiming({},120,4,125,8);
+ std::cout<<"Audio diagnostics, synchronized take integrity and fixed take timing passed\n";
+ }
  }
  }
  }

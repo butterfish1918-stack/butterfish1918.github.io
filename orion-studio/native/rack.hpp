@@ -42,6 +42,7 @@ inline void validateRack(const Rack& r){
  for(auto& p:r.plugins)if(p.track< -5||p.track>=int(r.channels.size())||p.slot<0||p.slot>(p.track<0?2:9)||(p.track<0&&p.slot==0)||p.description.empty()||p.description.size()>65536||p.state.size()>8*1024*1024||!slots.insert({p.track,p.slot}).second)throw std::runtime_error("Invalid plugin slot");
  for(auto& p:r.plugins)validateParameterLanes(p.automation,r.session.bars*16);
  if(r.clips.size()>clipLimit)throw std::runtime_error("Too many audio clips");std::array<int,16> takes{};std::set<std::pair<std::string,int>> batches;for(auto& c:r.clips){validateClip(c,int(r.channels.size()),r.session.bars*16,r.session.bpm);if(!c.batch.empty()&&!batches.insert({c.batch,c.track}).second)throw std::runtime_error("Duplicate track in take batch");if(c.take&&c.active&&++takes[c.track]>1)throw std::runtime_error("Multiple active performance takes on a channel");}for(size_t i=0;i<r.channels.size();i++)if(r.channels[i].committed&&!takes[i])throw std::runtime_error("Committed channel has no take");
+ for(auto& a:r.clips)if(a.take&&!a.batch.empty())for(auto& b:r.clips)if(b.take&&a.batch==b.batch&&(a.active!=b.active||(a.active&&r.channels[a.track].committed!=r.channels[b.track].committed)))throw std::runtime_error("Synchronized take batch has inconsistent selection or source state");
 }
 inline std::string writeRack(const Rack& r){
  validateRack(r);std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(17);

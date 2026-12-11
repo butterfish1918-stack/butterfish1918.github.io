@@ -18,6 +18,9 @@ inline void validateClip(const ClipSpec& c,int tracks,int steps,double bpm){
  !std::isfinite(c.fadeIn)||!std::isfinite(c.fadeOut)||c.fadeIn<0||c.fadeOut<0||c.fadeIn+c.fadeOut>c.length+1e-8||
  !std::isfinite(c.gain)||c.gain<0||c.gain>2)throw std::runtime_error("Invalid audio clip: track, position, trim, fades or gain");
 }
+inline void validateTakeTiming(const std::vector<ClipSpec>& clips,double oldBpm,int oldBars,double newBpm,int newBars){
+ if((oldBpm!=newBpm||oldBars!=newBars)&&std::any_of(clips.begin(),clips.end(),[](auto& c){return c.take;}))throw std::runtime_error("Save a new project and remove its take references before changing tempo or arrangement length; archived performances have a fixed time origin.");
+}
 struct AudioData {
  double rate=48000;std::vector<float> left,right;
  double seconds()const{return left.size()/rate;}
