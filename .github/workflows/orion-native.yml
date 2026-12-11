@@ -19,12 +19,20 @@ jobs:
       - run: cmake -S orion-studio/native -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel 2
       - run: ctest --test-dir build -C Release --output-on-failure --verbose
+      - name: Render example (Linux)
+        if: runner.os == 'Linux'
+        run: build/orion-render orion-studio/native/demo.orion-render build/orion-demo.wav
+      - name: Render example (Windows)
+        if: runner.os == 'Windows'
+        run: build/Release/orion-render.exe orion-studio/native/demo.orion-render build/orion-demo.wav
       - uses: actions/upload-artifact@v4
         with:
           name: orion-render-${{ matrix.os }}
           path: |
             build/orion-render
             build/Release/orion-render.exe
+            build/orion-demo.wav
+            orion-studio/native/demo.orion-render
           if-no-files-found: error
   desktop-windows:
     runs-on: windows-latest
