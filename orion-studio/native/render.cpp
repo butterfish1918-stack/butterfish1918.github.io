@@ -2,6 +2,7 @@
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
 #include "rack.hpp"
+#include "latency.hpp"
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -72,6 +73,22 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  auto badClip=rack;badClip.clips[0].fadeOut=.5;rejectRack(badClip);badClip=rack;badClip.clips[0].step=32;rejectRack(badClip);badClip=rack;badClip.clips[0].track=2;rejectRack(badClip);
  bool invalidSource=false;try{auto c=clip;c.spec.offset=.75;c.validateSource();}catch(...){invalidSource=true;}check(invalidSource,"Source bounds");
  std::cout<<"Audio clip positioning, source trim, resampling, fades, stereo and rack tests passed\n";
+ std::array<int,16> synthLatency{},fxLatency{};synthLatency[1]=7;fxLatency[1]=11;fxLatency[2]=4;
+ auto plan=planLatency(3,synthLatency,fxLatency,5);check(plan.maximum==18&&plan.total()==23&&plan.channelDelay[0]==18&&plan.channelDelay[1]==0&&plan.channelDelay[2]==14&&plan.clipDelay[1]==7,"Latency plan");
+ std::array<StereoDelay,3> alignment,fxSimulation;StereoDelay synthSimulation,clipAlignment,masterSimulation;
+ for(int i=0;i<3;i++){alignment[i].prepare(plan.channelDelay[i]);fxSimulation[i].prepare(fxLatency[i]);}
+ synthSimulation.prepare(7);clipAlignment.prepare(7);masterSimulation.prepare(5);
+ std::array<float,64> finalL{},finalR{};
+ for(int base=0;base<64;base+=8){std::array<std::array<float,8>,3> tl{},tr{};std::array<float,8> clipL{},clipR{},outL{},outR{};
+  if(base==0){for(int i=0;i<3;i++){tl[i][0]=1;tr[i][0]=.5f;}clipL[0]=.25f;clipR[0]=.125f;}
+  synthSimulation.process(tl[1].data(),tr[1].data(),8);clipAlignment.process(clipL.data(),clipR.data(),8);
+  for(int j=0;j<8;j++){tl[1][j]+=clipL[j];tr[1][j]+=clipR[j];}
+  for(int i=0;i<3;i++){fxSimulation[i].process(tl[i].data(),tr[i].data(),8);alignment[i].process(tl[i].data(),tr[i].data(),8);for(int j=0;j<8;j++){outL[j]+=tl[i][j];outR[j]+=tr[i][j];}}
+  masterSimulation.process(outL.data(),outR.data(),8);for(int j=0;j<8;j++){finalL[base+j]=outL[j];finalR[base+j]=outR[j];}}
+ for(int i=0;i<64;i++){check(std::abs(finalL[i]-(i==23?3.25f:0.f))<.00001f,"Aligned impulse left");check(std::abs(finalR[i]-(i==23?1.625f:0.f))<.00001f,"Aligned impulse right");}
+ StereoDelay testDelay;testDelay.prepare(5);float xl[3]={1,0,0},xr[3]={1,0,0};testDelay.process(xl,xr,3);testDelay.clear();std::fill(xl,xl+3,0);std::fill(xr,xr+3,0);testDelay.process(xl,xr,3);check(xl[2]==0&&xr[2]==0,"Delay reset");
+ bool invalidLatency=false;try{synthLatency[0]=maxCompensation;fxLatency[0]=1;planLatency(3,synthLatency,fxLatency,0);}catch(...){invalidLatency=true;}check(invalidLatency,"Latency bounds");
+ std::cout<<"Plugin latency graph, cross-block stereo alignment, clip alignment and reset tests passed\n";
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
