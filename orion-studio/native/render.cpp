@@ -151,6 +151,22 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  MidiTimeline humanA,humanB;humanA.load(stemTest,0,48000,kitA,human,1977);auto lower=kitB;lower.velocityLow=1;lower.mute=false;humanB.load(stemTest,0,48000,lower,human,1977);std::vector<std::pair<MidiEvent,int>> ha,hb;humanA.block(48000,[&](const MidiEvent& e,int n){ha.emplace_back(e,n);});humanB.block(48000,[&](const MidiEvent& e,int n){hb.emplace_back(e,n);});check(ha.size()==hb.size()&&ha.size()==2&&ha[0].second==hb[0].second&&ha[1].second==hb[1].second&&ha[0].first.data2==hb[0].first.data2,"Layered performance synchronization");
  auto performerRack=outputRack;performerRack.channels[0].performer=human;performerRack.ensemble=54321;auto performerRecall=readRack(writeRack(performerRack));check(performerRecall.ensemble==54321&&performerRecall.channels[0].performer.enabled&&performerRecall.channels[0].performer.seed==1234&&performerRecall.channels[0].performer.swing==12,"Performer recall");auto invalidPerformer=performerRack;invalidPerformer.channels[0].performer.timing=100;rejectRack(invalidPerformer);check(!oldRack.channels[0].performer.enabled,"Legacy performance disabled");
  std::cout<<"Reproducible performer, shared ensemble timing, layer coherence and rack recall passed\n";
+ Sidechain detector{1,.5f};validateSidechain(detector,2,0);
+ std::array<int,16> recordingLatency{},mixLatency{};recordingLatency[0]=3;recordingLatency[1]=11;mixLatency[0]=7;mixLatency[1]=2;
+ auto mt=planMixTiming(2,recordingLatency,mixLatency,4);check(mt.boundary==11&&mt.pre[0]==8&&mt.pre[1]==0&&mt.final.maximum==18&&mt.final.total()==22&&mt.final.channelDelay[1]==5&&mt.final.instrument[0]==3,"Aligned recording and mix timing");
+ StereoDelay targetPre,keyPre,keyUpstream;targetPre.prepare(mt.pre[0]);keyPre.prepare(mt.pre[1]);keyUpstream.prepare(7);
+ std::array<float,32> mainL{},mainR{},keyL{},keyR{},detL{},detR{};
+ mainL[3]=mainR[3]=.25f;keyL[11]=.8f;keyR[11]=.4f;
+ targetPre.process(mainL.data(),mainR.data(),32);keyPre.process(keyL.data(),keyR.data(),32);
+ copySidechain(detector,2,keyL.data(),keyR.data(),detL.data(),detR.data(),32);
+ check(mainL[11]==.25f&&std::abs(detL[11]-.4f)<1e-6&&std::abs(detR[11]-.2f)<1e-6,"Isolated aligned stereo detector");
+ keyUpstream.process(detL.data(),detR.data(),32);check(std::abs(detL[18]-.4f)<1e-6&&detL[11]==0&&mainL[11]==.25f,"Detector upstream insert alignment");
+ copySidechain(detector,1,keyL.data(),keyR.data(),detL.data(),detR.data(),32);check(std::abs(detL[11]-.3f)<1e-6&&detR[11]==0,"Mono detector downmix");
+ copySidechain(detector,2,nullptr,nullptr,detL.data(),detR.data(),32);check(detL[11]==0&&detR[11]==0,"Unassigned detector silent");
+ auto keyRack=performerRack;keyRack.channels[0].sidechains[1]=detector;auto keyRecall=readRack(writeRack(keyRack));check(keyRecall.channels[0].sidechains[1].source==1&&keyRecall.channels[0].sidechains[1].gain==.5f&&oldRack.channels[0].sidechains[0].source==-1,"Sidechain recall and legacy defaults");auto badKey=keyRack;badKey.channels[0].sidechains[1].source=0;rejectRack(badKey);
+ // Reciprocal detectors are safe: both read immutable pre-mix signals, never each other's effect output.
+ keyRack.channels[1].sidechains[0]={0,1};check(readRack(writeRack(keyRack)).channels[1].sidechains[0].source==0,"Reciprocal immutable detector routes");
+ std::cout<<"External sidechain timing, isolated stereo/mono keys, reciprocal routing and rack recall passed\n";
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 int main(int argc,char** argv){try{if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
