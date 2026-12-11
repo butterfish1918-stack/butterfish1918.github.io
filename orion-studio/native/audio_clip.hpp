@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 namespace orion {
-constexpr size_t clipLimit=32, clipMemoryLimit=256*1024*1024;
+constexpr size_t clipLimit=128, clipMemoryLimit=256*1024*1024;
 struct ClipSpec {
  int track=0,step=0;std::string path;double offset=0,length=1,fadeIn=0,fadeOut=0;float gain=1;bool take=false;bool active=true;std::string batch,date,comment;int rating=0;
 };
@@ -37,7 +37,18 @@ inline AudioData compPassage(const AudioData& base,const AudioData& donor,double
 }
 struct AudioClip {
  ClipSpec spec;std::shared_ptr<const AudioData> audio;
- void validateSource()const{if(!audio||audio->left.empty()||audio->left.size()!=audio->right.size()||!std::isfinite(audio->rate)||audio->rate<8000||audio->rate>192000||spec.offset+spec.length>audio->seconds()+1e-8)throw std::runtime_error("Clip trim exceeds source audio");}
+ double diskRate=0;uint64_t diskFrames=0;
+ size_t residentBytes()const noexcept{return audio?audio->bytes():0;}
+ bool resident()const noexcept{return bool(audio);}
+ void archive(){if(!spec.take||spec.active)throw std::runtime_error("Only inactive takes may be unloaded");if(audio){diskRate=audio->rate;diskFrames=audio->left.size();audio.reset();}validateSource();}
+ void validateSource()const{
+  double rate=audio?audio->rate:diskRate;uint64_t frames=audio?audio->left.size():diskFrames;
+  if((!audio&&(!spec.take||spec.active))||(audio&&audio->left.size()!=audio->right.size())||!frames||!std::isfinite(rate)||rate<8000||rate>192000||spec.offset+spec.length>frames/rate+1e-8)throw std::runtime_error("Missing or invalid clip audio");
+ }
+ void hydrate(std::shared_ptr<const AudioData> data){
+  if(!data||data->left.empty()||data->left.size()!=data->right.size()||(diskFrames&&(data->left.size()!=diskFrames||data->rate!=diskRate)))throw std::runtime_error("Archived WAV format or length changed");
+  auto copy=*this;copy.audio=std::move(data);copy.validateSource();audio=std::move(copy.audio);
+ }
  void mix(float* l,float* r,int n,uint64_t frame,double rate,double bpm)const noexcept{
   if(!audio||audio->left.empty()||n<=0)return;
   auto start=uint64_t(std::llround(spec.step*15.0/bpm*rate));

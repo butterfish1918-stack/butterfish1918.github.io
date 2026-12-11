@@ -185,8 +185,8 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  auto rejectSelection=[&](PrintSelection sel,std::array<bool,16> states,uint64_t frames,size_t retained,size_t clips,size_t replaced){bool rejected=false;try{validatePrintSelection(sel,states,micRoutes,2,frames,retained,clips,replaced);}catch(...){rejected=true;}check(rejected,"Invalid multitrack selection accepted");};
  auto sourceOnly=armed;sourceOnly.tracks[1]=false;rejectSelection(sourceOnly,takeStates,48000,0,0,0);
  takeStates[1]=true;check(validatePrintSelection(sourceOnly,takeStates,micRoutes,2,48000,0,0,0)==384000,"Already committed destination allowed");rejectSelection(armed,takeStates,48000,0,0,0);takeStates[1]=false;
- rejectSelection(armed,takeStates,48000,clipMemoryLimit,0,0);rejectSelection(armed,takeStates,48000,0,32,1);
- check(validatePrintSelection(armed,takeStates,micRoutes,2,48000,0,32,2)==768000,"Replacing takes preserves clip count");
+ rejectSelection(armed,takeStates,48000,clipMemoryLimit,0,0);rejectSelection(armed,takeStates,48000,0,clipLimit,1);
+ check(validatePrintSelection(armed,takeStates,micRoutes,2,48000,0,clipLimit,2)==768000,"Replacing takes preserves clip count");
  AudioData takeA,takeB;takeA.left.resize(6);takeA.right.resize(6);takeB.left.resize(6);takeB.right.resize(6);PrintProgress takeProgressA,takeProgressB;takeProgressA.skip=2;takeProgressB.skip=5;
  for(int pos=0;pos<16;pos+=4){float a[4]{},b[4]{};for(int k=0;k<4;k++){if(pos+k==2)a[k]=.75f;if(pos+k==5)b[k]=.5f;}takeProgressA.capture(takeA,a,a,4,pos);takeProgressB.capture(takeB,b,b,4,pos);}
  check(takeProgressA.ready&&takeProgressB.ready&&!takeProgressA.failed&&!takeProgressB.failed&&takeA.left[0]==.75f&&takeB.left[0]==.5f&&takeA.left.size()==takeB.left.size(),"Multitrack shared time origin with unequal plugin latency");
@@ -222,6 +222,15 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  auto synced=batchRack;synced.clips[0].batch=synced.clips[1].batch="batch-01";validateRack(synced);auto split=synced;split.channels[1].committed=false;rejectRack(split);split=synced;split.channels[1].committed=false;split.clips[1].active=false;rejectRack(split);
  validateTakeTiming(synced.clips,120,4,120,4);bool blocked=false;try{validateTakeTiming(synced.clips,120,4,125,4);}catch(...){blocked=true;}check(blocked,"Take timing protection");validateTakeTiming({},120,4,125,8);
  std::cout<<"Audio diagnostics, synchronized take integrity and fixed take timing passed\n";
+ {
+ auto data=std::make_shared<AudioData>();data->rate=8000;data->left.assign(800,.2f);data->right=data->left;
+ AudioClip cached;cached.spec.take=true;cached.spec.active=false;cached.spec.length=.1;cached.audio=data;cached.validateSource();check(cached.residentBytes()==6400,"Resident audio accounting");cached.archive();check(!cached.resident()&&cached.residentBytes()==0&&cached.diskFrames==800,"Archive unload retains metadata");
+ float l[4]{},r[4]{};cached.mix(l,r,4,0,8000,120);check(l[0]==0&&r[0]==0,"Disk-only take not read in audio callback");
+ auto wrong=std::make_shared<AudioData>(*data);wrong->rate=16000;bool bad=false;try{cached.hydrate(wrong);}catch(...){bad=true;}check(bad&&!cached.resident(),"Changed archive rejected before activation");
+ cached.hydrate(data);cached.spec.active=true;cached.validateSource();cached.mix(l,r,4,0,8000,120);check(l[0]==.2f&&cached.residentBytes()==6400,"Archived take reload");
+ auto many=studioTemplate(grouped);for(int i=0;i<100;i++){ClipSpec x;x.track=0;x.path="archive-"+std::to_string(i)+".wav";x.take=true;x.active=false;many.clips.push_back(x);}check(readRack(writeRack(many)).clips.size()==100,"Expanded archive metadata capacity");
+ std::cout<<"Disk-only take metadata, bounded reload, changed source rejection and expanded archives passed\n";
+ }
  }
  }
  }

@@ -250,19 +250,33 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   for(int ch=0;ch<work.getNumChannels();ch++){auto* p=work.getWritePointer(ch);for(int i=0;i<n;i++)if(!std::isfinite(p[i])){p[i]=0;renderFault=true;}}}
 
  std::vector<orion::ClipSpec> clipSpecs()const{std::vector<orion::ClipSpec> out;for(auto& c:audioClips)out.push_back(c.spec);return out;}
- size_t clipBytes(const std::vector<orion::AudioClip>& clips)const{size_t total=0;for(auto& c:clips)total+=c.audio->bytes();return total;}
- std::shared_ptr<const orion::AudioData> readWave(const juce::File& file,size_t budget){
+ size_t clipBytes(const std::vector<orion::AudioClip>& clips)const{size_t total=0;for(auto& c:clips)total+=c.residentBytes();return total;}
+ std::unique_ptr<juce::AudioFormatReader> openWave(const juce::File& file){
   if(!file.existsAsFile()||!file.hasFileExtension("wav"))throw std::runtime_error("Missing or unsupported WAV: "+file.getFileName().toStdString());
   auto stream=file.createInputStream();if(!stream)throw std::runtime_error("Cannot open WAV");
   juce::WavAudioFormat format;std::unique_ptr<juce::AudioFormatReader> reader(format.createReaderFor(stream.release(),true));
-  if(!reader||reader->numChannels<1||reader->numChannels>2||!std::isfinite(reader->sampleRate)||reader->sampleRate<8000||reader->sampleRate>192000||reader->lengthInSamples<1||reader->lengthInSamples>reader->sampleRate*600||uint64_t(reader->lengthInSamples)>budget/(2*sizeof(float)))throw std::runtime_error("WAV exceeds mono/stereo, 10-minute or 256 MiB clip-memory limits.");
+  if(!reader||reader->numChannels<1||reader->numChannels>2||!std::isfinite(reader->sampleRate)||reader->sampleRate<8000||reader->sampleRate>192000||reader->lengthInSamples<1||reader->lengthInSamples>reader->sampleRate*600 )throw std::runtime_error("WAV exceeds mono/stereo or 10-minute limits.");
+  return reader;
+ }
+ std::shared_ptr<const orion::AudioData> readWave(const juce::File& file,size_t budget){
+  auto reader=openWave(file);if(uint64_t(reader->lengthInSamples)>budget/(2*sizeof(float)))throw std::runtime_error("WAV exceeds remaining decoded audio memory.");
   auto data=std::make_shared<orion::AudioData>();data->rate=reader->sampleRate;size_t len=size_t(reader->lengthInSamples);data->left.resize(len);data->right.resize(len);float* pointers[]={data->left.data(),data->right.data()};juce::AudioBuffer<float> buffer(pointers,2,int(len));
   if(!reader->read(&buffer,0,int(len),0,true,true))throw std::runtime_error("WAV decoding failed");if(reader->numChannels==1)data->right=data->left;
   return data;
  }
+ orion::AudioClip loadClip(const orion::ClipSpec& spec,size_t budget){
+  orion::AudioClip clip;clip.spec=spec;juce::File file(juce::String::fromUTF8(spec.path.c_str()));
+  if(spec.take&&!spec.active){auto reader=openWave(file);clip.diskRate=reader->sampleRate;clip.diskFrames=uint64_t(reader->lengthInSamples);}
+  else clip.audio=readWave(file,budget);
+  clip.validateSource();return clip;
+ }
+ void hydrateClip(orion::AudioClip& clip,size_t budget){
+  if(clip.resident())return;
+  clip.hydrate(readWave(juce::File(juce::String::fromUTF8(clip.spec.path.c_str())),budget));
+ }
  void addWave(const juce::File& file){
   if(!loaded||loadingPlugin||captureActive.load()||printing)throw std::runtime_error("Open an arrangement and stop recording, printing or plugin loading first.");
-  if(audioClips.size()>=orion::clipLimit)throw std::runtime_error("Maximum 32 audio clips.");auto data=readWave(file,orion::clipMemoryLimit-clipBytes(audioClips));orion::AudioClip clip;
+  if(audioClips.size()>=orion::clipLimit)throw std::runtime_error("Maximum 128 audio clips.");auto data=readWave(file,orion::clipMemoryLimit-clipBytes(audioClips));orion::AudioClip clip;
   clip.spec.track=chosenTrack;clip.spec.path=file.getFullPathName().toStdString();clip.spec.length=std::min(data->seconds(),session.bars*16*15.0/session.bpm);clip.audio=std::move(data);orion::validateClip(clip.spec,int(session.tracks.size()),session.bars*16,session.bpm);clip.validateSource();
   {const juce::ScopedLock l(lock);resetLocked();audioClips.push_back(std::move(clip));++clipRevision;}
   setInfo("WAV added at step 0 on track "+juce::String(chosenTrack+1)+"; use Audio clips to edit.");
@@ -298,7 +312,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
  void restoreRackData(orion::Rack rack){
   if(loadingPlugin||captureActive.load()||printing)throw std::runtime_error("Stop recording, printing or plugin loading first.");
   orion::validateRack(rack);
-  std::vector<orion::AudioClip> restoredClips;size_t used=0;for(auto& spec:rack.clips){if(!juce::File::isAbsolutePath(juce::String::fromUTF8(spec.path.c_str())))throw std::runtime_error("Clip path must be absolute");auto data=readWave(juce::File(juce::String::fromUTF8(spec.path.c_str())),orion::clipMemoryLimit-used);used+=data->bytes();orion::AudioClip clip{spec,std::move(data)};clip.validateSource();restoredClips.push_back(std::move(clip));}
+  std::vector<orion::AudioClip> restoredClips;size_t used=0;for(auto& spec:rack.clips){if(!juce::File::isAbsolutePath(juce::String::fromUTF8(spec.path.c_str())))throw std::runtime_error("Clip path must be absolute");auto clip=loadClip(spec,orion::clipMemoryLimit-used);used+=clip.residentBytes();restoredClips.push_back(std::move(clip));}
   std::array<Channel,16> replacement;std::array<Slot,2> replacementMaster;std::array<Group,4> replacementGroups;for(int g=0;g<4;g++)replacementGroups[g].settings=rack.groups[g];
   std::vector<std::string> ids,names;for(size_t i=0;i<rack.channels.size();i++){auto& a=rack.channels[i];auto& m=replacement[i].mix;m.gain=a.gain;m.pan=a.pan;m.send=a.send;m.mute=a.mute;m.solo=a.solo;replacement[i].automation=a.automation;replacement[i].committed=a.committed;replacement[i].layers=a.layers;replacement[i].outputs=a.outputs;replacement[i].performer=a.performer;replacement[i].sidechains=a.sidechains;replacement[i].group=a.group;replacement[i].bleed=a.bleed;replacement[i].placement=a.placement;replacement[i].microphones=a.microphones;replacement[i].calibration=a.calibration;replacement[i].midiChannel=a.midiChannel;ids.push_back(a.id);names.push_back(a.name);}if(ids.front().empty())ids.clear();
   // Validate all descriptors before loading any native code. Opening a trusted rack is an explicit user action.
@@ -434,7 +448,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   try{
    if(job->folder!=juce::File()){if(job->folder.exists()||!job->folder.createDirectory().wasOk())throw std::runtime_error("Cannot create new take folder");madeFolder=true;}
    auto replacement=audioClips;std::array<bool,16> selected{};for(auto& take:job->takes)selected[take.track]=true;
-   for(auto& c:replacement)if(c.spec.take&&selected[c.spec.track])c.spec.active=false;
+   for(auto& c:replacement)if(c.spec.take&&selected[c.spec.track]){c.spec.active=false;c.archive();}
    auto batchId=job->takes.size()>1?juce::Uuid().toString().toStdString():std::string{};auto date=juce::Time::getCurrentTime().formatted("%Y-%m-%d %H:%M:%S").toStdString();
    replacement.reserve(replacement.size()+job->takes.size());
    for(auto& take:job->takes){
@@ -466,24 +480,25 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   if(!spec.batch.empty())for(auto& a:audioClips)if(a.spec.take&&a.spec.batch==spec.batch)selected[a.spec.track]=true;
   auto routes=instrumentRoutes();for(int i=0;i<int(session.tracks.size());i++)if(selected[i])for(int j=0;j<int(session.tracks.size());j++)if(!selected[j]&&(routes[i][j]||routes[j][i]))throw std::runtime_error("Select a complete linked recording batch.");
   for(auto& a:audioClips)if(a.spec.take&&a.spec.active&&selected[a.spec.track]&&!a.spec.batch.empty())for(auto& p:audioClips)if(p.spec.take&&p.spec.active&&p.spec.batch==a.spec.batch&&!selected[p.spec.track])throw std::runtime_error("Cannot split an existing synchronized take batch.");
-  auto prev=audioClips;std::array<bool,16> old{};for(int i=0;i<16;i++)old[i]=channels[i].committed;
-  for(size_t i=0;i<audioClips.size();i++){auto& a=audioClips[i].spec;if(a.take&&selected[a.track])a.active=spec.batch.empty()?i==index:a.batch==spec.batch;}
-  for(int i=0;i<16;i++)if(selected[i])channels[i].committed=true;
+  auto next=audioClips;size_t used=clipBytes(audioClips);std::array<bool,16> old{};for(int i=0;i<16;i++)old[i]=channels[i].committed;
+  for(size_t i=0;i<next.size();i++){auto& a=next[i];if(a.spec.take&&selected[a.spec.track]){bool on=spec.batch.empty()?i==index:a.spec.batch==spec.batch;if(on){if(!a.resident()){hydrateClip(a,orion::clipMemoryLimit-used);used+=a.residentBytes();}a.spec.active=true;}else{a.spec.active=false;a.archive();}}}
+  audioClips.swap(next);auto& prev=next;for(int i=0;i<16;i++)if(selected[i])channels[i].committed=true;
   try{rebuildLocked();}catch(...){audioClips.swap(prev);for(int i=0;i<16;i++)channels[i].committed=old[i];try{rebuildLocked();}catch(...){}throw;}++clipRevision;refreshMixer();
  }
  void createComp(size_t base,size_t donor,double start,double end,double fade,const juce::File& file){
   if(base>=audioClips.size()||donor>=audioClips.size()||base==donor||file.exists()||audioClips.size()>=orion::clipLimit)throw std::runtime_error("Invalid comp or no clip capacity.");
   auto a=audioClips[base],b=audioClips[donor];if(!a.spec.take||!b.spec.take||a.spec.track!=b.spec.track||!a.spec.batch.empty()||!b.spec.batch.empty())throw std::runtime_error("Comping currently supports two isolated takes only.");
+  size_t used=clipBytes(audioClips);if(!a.resident()){hydrateClip(a,orion::clipMemoryLimit-used);used+=a.residentBytes();}if(!b.resident()){hydrateClip(b,orion::clipMemoryLimit-used);used+=b.residentBytes();}
   auto full=[](const orion::AudioClip& x){return x.spec.step==0&&x.spec.offset==0&&x.spec.fadeIn==0&&x.spec.fadeOut==0&&x.spec.gain==1&&std::abs(x.spec.length-x.audio->seconds())<1e-8;};
   if(!full(a)||!full(b))throw std::runtime_error("Use untrimmed full-length takes for comping.");
   orion::validateReampRoute(a.spec.track,int(session.tracks.size()),instrumentRoutes());
-  if(a.audio->bytes()>orion::clipMemoryLimit-clipBytes(audioClips))throw std::runtime_error("Comp exceeds remaining audio memory.");
+  if(a.audio->bytes()>orion::clipMemoryLimit-used)throw std::runtime_error("Comp exceeds remaining audio memory.");
   auto data=std::make_shared<orion::AudioData>(orion::compPassage(*a.audio,*b.audio,start,end,fade));
   juce::TemporaryFile temp(file);std::unique_ptr<juce::OutputStream> stream=temp.getFile().createOutputStream();if(!stream)throw std::runtime_error("Cannot create comp WAV");
   juce::WavAudioFormat format;auto out=format.createWriterFor(stream,juce::AudioFormatWriterOptions{}.withSampleRate(data->rate).withNumChannels(2).withBitsPerSample(24));if(!out)throw std::runtime_error("Cannot create comp writer");
   float* ptr[]={data->left.data(),data->right.data()};juce::AudioBuffer<float> buffer(ptr,2,int(data->left.size()));if(!out->writeFromAudioSampleBuffer(buffer,0,buffer.getNumSamples()))throw std::runtime_error("Comp write failed");out.reset();
   if(file.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize comp WAV");
-  auto clip=a;clip.audio=data;clip.spec.path=file.getFullPathName().toStdString();clip.spec.active=false;clip.spec.rating=0;clip.spec.date=juce::Time::getCurrentTime().formatted("%Y-%m-%d %H:%M:%S").toStdString();clip.spec.comment="Composite of "+juce::File(juce::String(a.spec.path)).getFileName().toStdString()+" and "+juce::File(juce::String(b.spec.path)).getFileName().toStdString();if(clip.spec.comment.size()>1024)clip.spec.comment.resize(1024);
+  auto clip=a;clip.audio=data;clip.diskRate=0;clip.diskFrames=0;clip.spec.path=file.getFullPathName().toStdString();clip.spec.active=false;clip.spec.rating=0;clip.spec.date=juce::Time::getCurrentTime().formatted("%Y-%m-%d %H:%M:%S").toStdString();clip.spec.comment="Composite of "+juce::File(juce::String(a.spec.path)).getFileName().toStdString()+" and "+juce::File(juce::String(b.spec.path)).getFileName().toStdString();if(clip.spec.comment.size()>1024)clip.spec.comment.resize(1024);
   bool added=false;try{resetLocked();audioClips.push_back(std::move(clip));added=true;activateArchived(audioClips.size()-1);}catch(...){if(added)audioClips.pop_back();file.deleteFile();throw;}
   appendSessionEvent("Created composite take; original recordings retained.");setInfo("Composite committed; both originals retained.");
  }
@@ -564,7 +579,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   };
   auto panel=std::make_unique<Panel>([safe]()->juce::String{if(!safe)return "Session closed";auto& h=safe->health;juce::String out;
    out<<"ORION AUDIO HEALTH / cumulative since reset\n\nCallbacks: "<<juce::String(juce::int64(h.callbacks.load()))<<"\nLock misses (silenced blocks): "<<juce::String(juce::int64(h.lockMisses.load()))<<"\nSilenced frames from lock contention: "<<juce::String(juce::int64(h.missedFrames.load()))<<"\nCallbacks over nominal block deadline: "<<juce::String(juce::int64(h.overBudget.load()))<<"\nInvalid blocks: "<<juce::String(juce::int64(h.invalidBlocks.load()))<<"\nProcessing faults: "<<juce::String(juce::int64(h.pluginFaults.load()))<<"\nLast / worst callback: "<<juce::String(double(h.lastMicros.load())/1000,3)<<" / "<<juce::String(double(h.worstMicros.load())/1000,3)<<" ms\n";
-   const juce::ScopedTryLock l(safe->lock);if(l.isLocked())out<<"\nDevice: "<<juce::String(safe->sampleRate,0)<<" Hz / "<<safe->maxBlock<<" frames\nDecoded audio: "<<juce::String(double(safe->clipBytes(safe->audioClips))/(1024*1024),1)<<" / 256 MiB\nClips: "<<int(safe->audioClips.size())<<" / "<<int(orion::clipLimit)<<"\n";return out;
+   const juce::ScopedTryLock l(safe->lock);if(l.isLocked())out<<"\nDevice: "<<juce::String(safe->sampleRate,0)<<" Hz / "<<safe->maxBlock<<" frames\nDecoded audio: "<<juce::String(double(safe->clipBytes(safe->audioClips))/(1024*1024),1)<<" / 256 MiB\nDisk-only archives: "<<int(std::count_if(safe->audioClips.begin(),safe->audioClips.end(),[](auto& c){return !c.resident();}))<<"\nClips: "<<int(safe->audioClips.size())<<" / "<<int(orion::clipLimit)<<"\n";return out;
   },[safe]{if(safe)safe->health.reset();});
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION audio health diagnostics";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
  }
