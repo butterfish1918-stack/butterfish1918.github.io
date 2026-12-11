@@ -252,6 +252,16 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  check(micCorrelation(1,1,-1)==-1&&micCorrelation(0,0,0)==0,"Phase meter bounds");
  auto mrack=grouped;mrack.channels[0].microphones=ab;mrack.channels[0].microphones.mic[1].invert=true;auto restored=readRack(writeRack(mrack));check(restored.channels[0].microphones.enabled&&restored.channels[0].microphones.technique==MicAB&&restored.channels[0].microphones.mic[1].invert&&!oldRack.channels[0].microphones.enabled,"Mic rack recall and migration");mrack.channels[0].microphones.mic[1].distance=0;rejectRack(mrack);
  std::cout<<"Microphone response, stereo decoding, delay, phase correlation and recall passed\n";
+ {
+ SoundcheckStrip strip;SoundcheckSettings cfg;strip.prepare(cfg,48000);float l[]={.5f,-.5f,.1f},r[]={.25f,-.25f,.2f};strip.preamp(l,r,3);check(l[0]==.5f&&r[0]==.25f&&strip.stages[0].peak==.5f,"Unity preamp bypass");
+ check(std::abs(suggestedTrim(cfg,strip.stages[0]))<.1f,"Cut only recommendation");
+ cfg.trimDb=12;strip.prepare(cfg,48000);strip.preamp(l,r,3);check(strip.overloaded()&&strip.stages[1].peak>1&&strip.stages[0].peak==.5f,"Preamp overload detection");
+ check(suggestedTrim(cfg,strip.stages[0])<.1f,"Recommended trim from original input");
+ strip.clear();check(!strip.overloaded()&&strip.stages[1].count==0,"Soundcheck reset");
+ cfg.trimDb=0;strip.prepare(cfg,48000);std::array<float,480> a{},b{};for(int k=0;k<480;k++)a[k]=b[k]=float(std::sqrt(2.)*std::pow(10.,-18./20)*std::sin(k*6.28318530718*1000/48000));for(int k=0;k<100;k++)strip.inspect(0,a.data(),b.data(),480);check(std::abs(strip.stages[0].rmsDb()+18)<.05f&&std::abs(strip.stages[0].vuDb(-18))<.2f,"RMS and approximate VU reference");
+ auto cal=grouped;cal.channels[0].calibration={-4,-20,-8,true};auto recall=readRack(writeRack(cal));check(recall.channels[0].calibration.trimDb==-4&&recall.channels[0].calibration.guard&&oldRack.channels[0].calibration.trimDb==0,"Soundcheck recall and legacy unity");cal.channels[0].calibration.trimDb=100;rejectRack(cal);
+ std::cout<<"Recording trim, stage metering, reference calibration, overload and recall passed\n";
+ }
  }
  }
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
