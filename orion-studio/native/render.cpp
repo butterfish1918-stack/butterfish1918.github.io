@@ -7,6 +7,7 @@
 #include "latency.hpp"
 #include "package.hpp"
 #include "project_folder.hpp"
+#include "recovery.hpp"
 #include "print.hpp"
 #include <fstream>
 #include <iostream>
@@ -110,6 +111,14 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  FolderManifest manifest{pkg.composition,pkg.rack};manifest.rack.clips[0].path=fp.name();std::ostringstream out;writeFolderManifest(out,manifest);std::istringstream in(out.str());auto restored=readFolderManifest(in);check(restored.composition==manifest.composition&&restored.rack.clips[0].path==fp.name(),"Directory manifest roundtrip");
  bool rejected=false;manifest.rack.clips[0].path="../evil.wav";try{std::ostringstream bad;writeFolderManifest(bad,manifest);}catch(...){rejected=true;}check(rejected,"Directory traversal rejection");
  std::cout<<"Directory session snapshots, streamed fingerprints and asset path validation passed\n";
+ {
+ RecoveryManifest recovery{pkg.composition,pkg.rack,"2026-12-11 20:00:00"};
+ recovery.rack.clips[0].path=(std::filesystem::current_path()/"recording.wav").u8string();std::ostringstream o;writeRecovery(o,recovery);std::istringstream in(o.str());auto restored=readRecovery(in);check(restored.date==recovery.date&&restored.composition==recovery.composition&&restored.rack.clips[0].path==recovery.rack.clips[0].path,"Recovery snapshot roundtrip");
+ std::array<uint64_t,recoverySlots> stamps{};stamps[0]=100;check(chooseRecoverySlot(stamps)==1,"Recovery uses empty slot");stamps.fill(100);stamps[7]=30;check(chooseRecoverySlot(stamps)==7,"Recovery rotates oldest");
+ check(recoverySignature("abc","def")==recoverySignature("abc","def")&&recoverySignature("abc","def")!=recoverySignature("abc","deg"),"Recovery unchanged-state detection");
+ bool rejected=false;recovery.rack.clips[0].path="../recording.wav";try{std::ostringstream bad;writeRecovery(bad,recovery);}catch(...){rejected=true;}check(rejected,"Relative recovery reference rejected");
+ std::cout<<"Local recovery snapshot format, bounded rotation and unchanged-state detection passed\n";
+ }
  }
  AudioData printData;printData.left.resize(6);printData.right.resize(6);PrintProgress printing;printing.skip=3;float pL[]={0,.1f,.2f,.3f},pR[]={0,-.1f,-.2f,-.3f};
  printing.capture(printData,pL,pR,4,0);check(printing.written==1&&!printing.ready,"Print latency skip");
