@@ -6,6 +6,7 @@
 #include "chain_preset.hpp"
 #include "workspace.hpp"
 #include "timeline.hpp"
+#include "passage.hpp"
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
 #include "rack.hpp"
@@ -163,7 +164,9 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  c.take=true;bool rejected=false;try{editTimelineClip(c,TimelineEdit::Move,8,2,64,120);}catch(...){rejected=true;}check(rejected,"Performance take protected");
  std::cout<<"Timeline lane packing, grid edits and take protection passed\n";
  c.take=false;auto duplicate=editTimelineClip(c,TimelineEdit::Duplicate,24,2,64,120);check(duplicate.size()==2&&duplicate[1].step==24&&duplicate[1].path==c.path,"Duplicate shares source");auto faded=editTimelineClip(c,TimelineEdit::FadeIn,8,2,64,120);check(faded[0].fadeIn==.5,"Fade from cursor");check(editTimelineClip(c,TimelineEdit::Remove,4,2,64,120).empty(),"Remove reference only");check(snapTimelineStep(7,4,64)==8&&snapTimelineStep(-3,4,64)==0,"Adjustable grid");TimelineHistory<std::vector<ClipSpec>> history;history.record({c});auto restored=history.restore(duplicate,true);check(restored.size()==1&&history.restore(restored,false).size()==2,"Timeline history roundtrip");history.record(restored);check(history.future.empty(),"New edit clears redo");
- std::cout<<"Timeline duplication, fades, snapping and undo/redo passed\n";}
+ std::cout<<"Timeline duplication, fades, snapping and undo/redo passed\n";
+ {PassageGate g;g.prepare({1,2,true},16,120,48000,128);check(g.first==6128&&g.last==12128&&g.range.repeat,"Passage latency-aligned frame bounds");float l[8],r[8];std::fill_n(l,8,1.f);std::fill_n(r,8,1.f);g.gate(l,r,8,6124);check(l[3]==0&&l[4]==1&&r[7]==1&&!g.completed,"Sample accurate pre-roll gate");std::fill_n(l,8,1.f);std::fill_n(r,8,1.f);g.gate(l,r,8,12124);check(l[3]==1&&l[4]==0&&r[7]==0&&g.completed,"Sample accurate end gate");g.clear();check(!g.active&&!g.completed,"Passage reset");bool invalid=false;try{g.prepare({2,2,false},16,120,48000,0);}catch(...){invalid=true;}check(invalid,"Invalid passage rejected");}
+ std::cout<<"Passage gate, latency alignment, boundaries and reset passed\n";}
  }
  }
  {
