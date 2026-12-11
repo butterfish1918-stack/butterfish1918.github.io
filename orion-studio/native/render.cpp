@@ -8,6 +8,7 @@
 #include "package.hpp"
 #include "project_folder.hpp"
 #include "recovery.hpp"
+#include "recording_recovery.hpp"
 #include "print.hpp"
 #include <fstream>
 #include <iostream>
@@ -118,6 +119,14 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  check(recoverySignature("abc","def")==recoverySignature("abc","def")&&recoverySignature("abc","def")!=recoverySignature("abc","deg"),"Recovery unchanged-state detection");
  bool rejected=false;recovery.rack.clips[0].path="../recording.wav";try{std::ostringstream bad;writeRecovery(bad,recovery);}catch(...){rejected=true;}check(rejected,"Relative recovery reference rejected");
  std::cout<<"Local recovery snapshot format, bounded rotation and unchanged-state detection passed\n";
+ {
+ RecordingJournal j;j.id="1234567890abcdef1234567890abcdef";j.date="2026-12-11";j.rate=48000;j.frames=4;auto dir=std::filesystem::current_path();j.streams.push_back({0,false,(dir/partialName(j.id,0,false)).u8string(),(dir/"take.wav").u8string()});std::ostringstream o;writeRecordingJournal(o,j);std::istringstream in(o.str());check(readRecordingJournal(in).streams[0].partial==j.streams[0].partial,"Recording journal roundtrip");
+ std::ostringstream original;std::string raw(24,'x');std::istringstream data(std::string(44,'\0')+raw);salvageWave(data,original,{44,4,48000});auto bytes=original.str();bytes.resize(44+19);for(int i=4;i<8;i++)bytes[i]=0;for(int i=40;i<44;i++)bytes[i]=0;
+ std::istringstream broken(bytes);auto info=inspectInterruptedWave(broken,bytes.size(),48000,4);check(info.frames==3&&info.offset==44,"Recover complete frames with stale header");std::ostringstream recovered;salvageWave(broken,recovered,info);check(recovered.str().size()==62&&recovered.str().substr(44)==std::string(18,'x'),"Recovered WAV payload exact");
+ bool reject=false;try{std::istringstream wrong(bytes);inspectInterruptedWave(wrong,bytes.size(),44100,4);}catch(...){reject=true;}check(reject,"Recovery rate mismatch");
+ auto invalid=j;invalid.streams[0].partial=(dir/"other.wav").u8string();reject=false;try{validateRecordingJournal(invalid);}catch(...){reject=true;}check(reject,"Journal staging path validation");
+ std::cout<<"Interrupted recording journal, stale WAV header salvage and complete frame recovery passed\n";
+ }
  }
  }
  AudioData printData;printData.left.resize(6);printData.right.resize(6);PrintProgress printing;printing.skip=3;float pL[]={0,.1f,.2f,.3f},pR[]={0,-.1f,-.2f,-.3f};
