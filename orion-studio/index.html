@@ -267,21 +267,21 @@ function chunk(id,data){return [...Array.from(id,c=>c.charCodeAt(0)),...be(data.
 
 function nativeSession(p=project){
  const modes=['Sine','Saw','Square','Triangle','FM','Choir','Formant','Noise','Kick','Drum kit','Heliocentric FM','Hyper-Liminoid','Manifold drone','Manifold breath','Manifold clicks','Alchemist voice','Alchemist metallic','Trance stereo beats','Trance pulse','Trance Shepard','Clinical pitch','Plucked string'];
- const tracks=[],notes=[],warnings=[];
+ const tracks=[],notes=[],warnings=[],trackInfo=[];
  for(const t of p.tracks){
   if(t.muted||t.route==='external'||t.volume<=0)continue;
   const mode=modes.indexOf(t.engine);if(mode<0){warnings.push(t.name+': sample audio not supported by native preview.');continue}
   const index=tracks.length;let n=flattenTrack(t,p.bars);if(!n.length)continue;
   const fields=[mode,t.volume,t.pan,t.cutoff,t.attack,t.release,t.fm,t.resonance,t.modRatio,t.modDecay,t.feedback,t.shadow,t.motion,t.motionDepth,t.beatHz,t.drive,t.prob,t.dropout,Math.max(0,NOISE_COLORS.indexOf(t.noiseColor)),Math.max(0,['ah','oh','ee'].indexOf(t.phoneme))];
   if(fields.some(x=>!Number.isFinite(x)))throw Error('Invalid sound setting in '+t.name);
-  tracks.push(fields.join(' '));
+  tracks.push(fields.join(' '));trackInfo.push({id:t.id,name:t.name});
   for(let a of n)notes.push([index,a.step,a.dur,a.pitch,a.vel,a.cents||0].join(' '));
   if(t.delayMix||t.flutter)warnings.push(t.name+': echo and flutter are not available in native preview.');
   if(t.engine==='Alchemist voice')warnings.push(t.name+': only selected vowel exported, not text sequence.');
  }
  if(!tracks.length)throw Error('No supported audible instrument tracks.');
  if(notes.length>250000)throw Error('Native session exceeds 250,000 notes.');
- return {text:['ORION_RENDER 1 '+[p.bpm,p.bars,p.master,tracks.length,notes.length].join(' '),...tracks,...notes].join('\n')+'\n',warnings};
+ return {text:['ORION_RENDER 1 '+[p.bpm,p.bars,p.master,tracks.length,notes.length].join(' '),...tracks,...notes].join('\n')+'\n',warnings,trackInfo};
 }
 
 function midiFile(){const ppq=480,st=120,total=project.bars*16;const tempo=Math.round(60000000/project.bpm);let tracks=[chunk('MTrk',[0,0xff,0x51,3,...be(tempo,3),0,0xff,0x58,4,4,2,24,8,0,0xff,0x2f,0])];for(let t of project.tracks){let ev=[],ch=t.channel-1;if(!t.muted)for(let s=0;s<total;s++){for(let n of notesAt(t,s)){ev.push({at:s*st,type:1,msg:[0x90|ch,Math.round(clamp(actualPitch(n),0,127)),n.vel]},{at:Math.min(total,s+n.dur)*st,type:0,msg:[0x80|ch,Math.round(clamp(actualPitch(n),0,127)),0]})}}ev.sort((a,b)=>a.at-b.at||a.type-b.type);let trackName=Array.from(new TextEncoder().encode(t.name));let data=[0,255,3,...vlq(trackName.length),...trackName];if(t.profile&&ch!==9)data.push(0,0xc0|ch,t.program);let prev=0;for(let e of ev){data.push(...vlq(e.at-prev),...e.msg);prev=e.at}data.push(...vlq(total*st-prev),0xff,0x2f,0);tracks.push(chunk('MTrk',data))}let header=chunk('MThd',[0,1,...be(tracks.length,2),...be(ppq,2)]),out=new Uint8Array(header.length+tracks.reduce((a,t)=>a+t.length,0)),off=header.length;out.set(header);for(let tr of tracks){out.set(tr,off);off+=tr.length}return out}
@@ -295,7 +295,7 @@ function installNativeBridge(){
  const nativePlay=document.createElement('button'),nativeStop=document.createElement('button'),nativeLoad=document.createElement('button');
  nativePlay.textContent='Native play';nativePlay.className='primary';nativeStop.textContent='Native stop';nativeLoad.textContent='Send to native';
  const transport=$('nativeExport');transport.after(nativeLoad,nativePlay,nativeStop);
- const send=(play)=>{try{let r=nativeSession();if(r.warnings.length&&!confirm(r.warnings.join('\n')+'\n\nContinue with native snapshot?'))return;halt();status('Sending arranged session to native engine…');b.emitEvent('orion-session',{text:r.text,play})}catch(e){status(e.message)}};
+ const send=(play)=>{try{let r=nativeSession();if(r.warnings.length&&!confirm(r.warnings.join('\n')+'\n\nContinue with native snapshot?'))return;halt();status('Sending arranged session to native engine…');b.emitEvent('orion-session',{text:r.text,play,trackInfo:r.trackInfo})}catch(e){status(e.message)}};
  nativeLoad.onclick=()=>send(false);nativePlay.onclick=()=>send(true);nativeStop.onclick=()=>{b.emitEvent('orion-stop',{});status('Native stop requested.')};
  b.addEventListener('orion-status',s=>status(String(s)));
  // Browser transport stops native playback through start(), including keyboard shortcuts.
