@@ -8,6 +8,7 @@
 #include "timeline.hpp"
 #include "passage.hpp"
 #include "rehearsal.hpp"
+#include "punch.hpp"
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
 #include "rack.hpp"
@@ -179,6 +180,7 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  AudioClip old;old.spec.take=true;old.spec.active=true;old.spec.track=0;old.spec.path="old.wav";old.spec.length=1;old.diskRate=48000;old.diskFrames=48000;std::vector<AudioClip> clips{old};prepareTakeSelection(clips,selected,true);check(clips[0].spec.active,"Review does not deactivate original");prepareTakeSelection(clips,selected,false);check(!clips[0].spec.active,"Commit archives original");
  ClipSpec a=old.spec,b=a;a.batch=b.batch="group";b.track=2;bool rejected=false;try{validatePrintBatch(selected,{a,b});}catch(...){rejected=true;}check(rejected,"Partial batch rejected");auto linked=armLinkedDestinations(selected,committed,{},3,{a,b});check(linked.tracks[2],"Arm existing synchronized batch");
  std::cout<<"Recording desk arm closure, batch validation and review preservation passed\n";}
+ {auto p=punchFrames({4,8,.001},16,120,8000,16000);check(p.first==4000&&p.last==8000&&p.cross==8,"Punch musical sample bounds");float l[20],r[20],dl[20],dr[20];std::fill_n(l,20,.2f);std::fill_n(r,20,.2f);std::fill_n(dl,20,.8f);std::fill_n(dr,20,.8f);blendPunchBlock(l,r,dl,dr,20,3996,p);check(l[0]==.2f&&l[4]==.2f&&std::abs(l[8]-.5f)<1e-6&&l[12]==.8f,"Punch block crossing start");check(punchWeight(p,7999)==0&&punchWeight(p,8000)==0&&punchWeight(p,7991)==1,"Punch end fade");bool rejected=false;try{punchFrames({4,4,.02},16,120,8000,16000);}catch(...){rejected=true;}check(rejected,"Invalid punch rejected");std::cout<<"Punch frame boundaries and streaming crossfade passed\n";}
  }
  }
  {
