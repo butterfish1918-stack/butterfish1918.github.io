@@ -1,6 +1,9 @@
 #pragma once
 #include "punch.hpp"
 #include <map>
+#include <iomanip>
+#include <sstream>
+#include <locale>
 namespace orion {
 constexpr size_t compPassageLimit=32;
 struct CompPassage {size_t donor=0;PunchRange range;};
@@ -20,6 +23,24 @@ inline void validateCompRecipe(const std::vector<CompPassage>& recipe,const std:
  auto members=takeMembers(clips,base);uint64_t end=0;
  for(auto& r:recipe){auto donor=takeMembers(clips,r.donor);if(!sameTakeTracks(members,donor)||donor==members)throw std::runtime_error("Donor must be a different take with the same channel membership");
   auto f=punchFrames(r.range,steps,bpm,rate,frames);if(f.first<end)throw std::runtime_error("Passages must be sorted and non-overlapping");end=f.last;}
+}
+struct CompDocument {size_t base=0;std::vector<CompPassage> passages;};
+inline size_t resolveCompSource(const std::vector<ClipSpec>& clips,int track,const std::string& path){
+ size_t found=clips.size();for(size_t i=0;i<clips.size();i++)if(clips[i].take&&clips[i].track==track&&clips[i].path==path){if(found!=clips.size())throw std::runtime_error("Ambiguous comp source");found=i;}
+ if(found==clips.size())throw std::runtime_error("Recipe source is not present in this session");return found;
+}
+inline std::string writeCompDocument(const CompDocument& doc,const std::vector<ClipSpec>& clips,int steps,double bpm){
+ if(doc.base>=clips.size()||doc.passages.empty()||doc.passages.size()>compPassageLimit)throw std::runtime_error("Invalid comp recipe");
+ std::ostringstream out;out.imbue(std::locale::classic());out<<std::setprecision(17)<<"ORION_COMP 1 "<<steps<<' '<<bpm<<' '<<doc.passages.size()<<'\n';
+ auto source=[&](size_t i){auto& c=clips.at(i);if(!c.take||c.path.empty()||c.path.size()>4096)throw std::runtime_error("Invalid recipe source");out<<c.track<<' '<<std::quoted(c.path)<<' ';};
+ source(doc.base);out<<'\n';int prev=0;for(auto& p:doc.passages){if(p.range.firstStep<prev||p.range.lastStep<=p.range.firstStep||p.range.lastStep>steps||!std::isfinite(p.range.fade)||p.range.fade<0||p.range.fade>.5||p.donor==doc.base||!sameTakeTracks(takeMembers(clips,doc.base),takeMembers(clips,p.donor)))throw std::runtime_error("Invalid comp passage");source(p.donor);out<<p.range.firstStep<<' '<<p.range.lastStep<<' '<<p.range.fade<<'\n';prev=p.range.lastStep;}return out.str();
+}
+inline CompDocument readCompDocument(const std::string& bytes,const std::vector<ClipSpec>& clips,int steps,double bpm){
+ if(bytes.size()>1024*1024)throw std::runtime_error("Comp recipe too large");std::istringstream in(bytes);in.imbue(std::locale::classic());std::string magic,path,extra;int version=0,nsteps=0;double tempo=0;size_t n=0;
+ if(!(in>>magic>>version>>nsteps>>tempo>>n)||magic!="ORION_COMP"||version!=1||nsteps!=steps||tempo!=bpm||n<1||n>compPassageLimit)throw std::runtime_error("Recipe timing or format does not match");
+ auto source=[&](){int track=-1;if(!(in>>track>>std::quoted(path))||path.empty()||path.size()>4096)throw std::runtime_error("Invalid recipe source");return resolveCompSource(clips,track,path);};
+ CompDocument doc;doc.base=source();for(size_t i=0;i<n;i++){CompPassage p;p.donor=source();if(!(in>>p.range.firstStep>>p.range.lastStep>>p.range.fade))throw std::runtime_error("Invalid recipe passage");doc.passages.push_back(p);}
+ if(in>>extra)throw std::runtime_error("Unexpected recipe data");writeCompDocument(doc,clips,steps,bpm);return doc;
 }
 inline bool fullCompTake(const AudioClip& c,double rate,uint64_t frames){
  return c.spec.take&&c.spec.step==0&&c.spec.offset==0&&c.spec.fadeIn==0&&c.spec.fadeOut==0&&c.spec.gain==1&&c.diskRate==rate&&c.diskFrames==frames&&std::abs(c.spec.length-frames/rate)<1e-8;
