@@ -15,6 +15,7 @@
 #include "batch_review.hpp"
 #include "recording_snapshot.hpp"
 #include "studio_profile.hpp"
+#include "era_desk.hpp"
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
 #include "rack.hpp"
@@ -198,6 +199,7 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  {auto source=rack;source.room.enabled=true;source.tape.enabled=true;source.channels[0].calibration.trimDb=3;source.plugins.push_back({0,3,"rec","state"});source.plugins.back().wet=.4f;
  auto snap=readRecordingSnapshot(writeRecordingSnapshot(recordingSnapshot(source)));check(snap.plugins.size()==1&&snap.plugins[0].slot==3&&snap.plugins[0].wet==.4f&&snap.room.enabled&&snap.tape.enabled&&snap.channels[0].calibration.trimDb==3&&snap.session.notes.empty(),"Scoped recording snapshot round trip");matchRecordingSnapshot(snap,source);auto changed=source;std::swap(changed.channels[0].id,changed.channels[1].id);bool mismatch=false;try{matchRecordingSnapshot(snap,changed);}catch(...){mismatch=true;}check(mismatch,"Reordered channel IDs rejected");snap.plugins.push_back(source.plugins[0]);bool invalid=false;try{writeRecordingSnapshot(snap);}catch(...){invalid=true;}check(invalid,"Non-recording plugin rejected");std::cout<<"Scoped recording setup round trip and identity checks passed\n";}
  {auto state=rack;state.profile={StudioEra::Digital1990s,ProductionTechnique::WallOfSound};auto restored=readRack(writeRack(state));check(restored.profile.era==StudioEra::Digital1990s&&restored.profile.technique==ProductionTechnique::WallOfSound,"Independent era and technique persistence");check(restored.session.notes.size()==state.session.notes.size()&&restored.plugins.size()==state.plugins.size(),"Profile does not replace audio or plugins");for(auto& era:studioEras){std::array<bool,7> seen{};for(auto w:era.order){check(!seen[size_t(w)],"Workspace order has no duplicates");seen[size_t(w)]=true;}}bool invalid=false;try{validateStudioProfile({StudioEra(99),ProductionTechnique::Neutral});}catch(...){invalid=true;}check(invalid,"Invalid profile rejected");check(oldRack.profile.era==StudioEra::Analogue1970s&&oldRack.profile.technique==ProductionTechnique::Neutral,"Legacy default profile");std::cout<<"Independent studio workflow profiles and legacy migration passed\n";}
+ {for(int i=0;i<int(studioEras.size());i++){auto& desk=eraDesk({StudioEra(i),ProductionTechnique::Neutral});check(validCapacityGuide(desk,0),"Unrestricted guide always available");for(auto tool:desk.tools)check(std::string(deskToolName(tool)).size()>0,"Era desk tool mapping");}check(validCapacityGuide(eraDesk({StudioEra::EarlyMultitrack,ProductionTechnique::Neutral}),4)&&!validCapacityGuide(eraDesk({StudioEra::EarlyMultitrack,ProductionTechnique::Neutral}),16),"Early tape advisory track count");check(eraDesk({StudioEra::Mono,ProductionTechnique::Neutral}).tools[0]==DeskTool::Room&&eraDesk({StudioEra::Modern,ProductionTechnique::WallOfSound}).tools[0]==DeskTool::Timeline,"Era workflow independent of technique");std::cout<<"Era desk layouts and capacity guides passed\n";}
  }
  }
  {
