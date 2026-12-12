@@ -172,6 +172,9 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  bool rejected=false;try{updateMarker(round.markers,64,"Outside",false,64);}catch(...){rejected=true;}check(rejected&&round.markers.size()==1,"Out of range marker transaction");
  ClickSettings click{true,.1f};float l[256]{},r[256]{};addMonitorClick(l,r,256,0,48000,120,128,64,click);check(l[100]==0&&std::abs(l[160])>1e-5&&l[160]==r[160],"Click aligns with output latency");float a[256]{},b[256]{};addMonitorClick(a,b,256,0,48000,120,128,64,click,256,512);check(std::all_of(a,a+256,[](float x){return x==0;}),"Click respects audition gate");click.enabled=false;addMonitorClick(a,b,256,0,48000,120,0,64,click);check(std::all_of(a,a+256,[](float x){return x==0;}),"Click disabled is silent");
  std::cout<<"Rehearsal marker recall and monitor click alignment passed\n";}
+ {CountIn count;count.prepare(1,48000,120);check(count.active&&count.total==96000&&!count.complete(),"One-bar count-in length");ClickSettings click{false,.1f,1,1};float l[256]{},r[256]{};count.render(l,r,256,48000,120,click);check(count.frame==256&&l[32]!=0&&l[32]==r[32],"Count-in click independent of regular click enable");
+ count.frame=count.total-4;count.render(l,r,256,48000,120,click);check(count.complete()&&l[4]==0&&l[255]==0,"Count-in stops exactly at end");count.clear();check(!count.active&&count.frame==0,"Cancel count-in");count.prepare(0,48000,120);check(!count.active,"Zero-bar count-in");check(clickSample(32,48000,120,.1f,0)!=clickSample(32,48000,120,.1f,2),"Distinct click voices");
+ std::cout<<"Count-in timing, monitor click voices and cancellation passed\n";}
  }
  }
  {
