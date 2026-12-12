@@ -54,6 +54,23 @@ inline uint64_t validateStreamPrint(const PrintSelection& selected,const std::ar
  }
  auto streams=selected.count()*(selected.dry?2:1);return streams*(frames*6+4096);
 }
+struct RecordingDeskSettings {PrintSelection selection;bool review=true,countIn=true;};
+inline PrintSelection armLinkedDestinations(PrintSelection selected,const std::array<bool,16>& committed,const std::array<std::array<bool,16>,16>& routes,int tracks,const std::vector<ClipSpec>& clips){
+ if(tracks<1||tracks>16)throw std::runtime_error("Invalid recording desk tracks");
+ for(int i=0;i<16;i++)if(i>=tracks||committed[i])selected.tracks[i]=false;
+ for(int pass=0;pass<tracks;pass++){
+  for(int i=0;i<tracks;i++)if(selected.tracks[i])for(int j=0;j<tracks;j++)if(routes[i][j]&&!committed[j])selected.tracks[j]=true;
+  for(auto& c:clips)if(c.take&&c.active&&!c.batch.empty()&&c.track>=0&&c.track<tracks&&selected.tracks[c.track])for(auto& peer:clips)if(peer.take&&peer.active&&peer.batch==c.batch&&peer.track>=0&&peer.track<tracks&&!committed[peer.track])selected.tracks[peer.track]=true;
+ }
+ return selected;
+}
+inline void validatePrintBatch(const PrintSelection& selection,const std::vector<ClipSpec>& clips){
+ for(auto& c:clips)if(c.take&&c.active&&c.track>=0&&c.track<16&&selection.tracks[c.track]&&!c.batch.empty())for(auto& peer:clips)if(peer.take&&peer.active&&peer.batch==c.batch&&peer.track>=0&&peer.track<16&&!selection.tracks[peer.track])throw std::runtime_error("Arm all channels of the active synchronized take batch.");
+}
+inline void prepareTakeSelection(std::vector<AudioClip>& clips,const PrintSelection& selected,bool review){
+ if(review)return;
+ for(auto& c:clips)if(c.spec.take&&selected.tracks.at(size_t(c.spec.track))){c.spec.active=false;c.archive();}
+}
 inline uint64_t validatePrintSelection(const PrintSelection& selected,const std::array<bool,16>& committed,const std::array<std::array<bool,16>,16>& routes,int tracks,uint64_t frames,size_t retainedBytes,size_t clipCount,size_t replaced){
  if(tracks<1||tracks>16||!selected.count()||!frames||retainedBytes>clipMemoryLimit||replaced>clipCount||clipCount-replaced+selected.count()>clipLimit)throw std::runtime_error("Invalid print selection or clip capacity");
  for(int i=0;i<16;i++)if(selected.tracks[i]){

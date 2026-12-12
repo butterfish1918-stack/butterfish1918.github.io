@@ -175,6 +175,10 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  {CountIn count;count.prepare(1,48000,120);check(count.active&&count.total==96000&&!count.complete(),"One-bar count-in length");ClickSettings click{false,.1f,1,1};float l[256]{},r[256]{};count.render(l,r,256,48000,120,click);check(count.frame==256&&l[32]!=0&&l[32]==r[32],"Count-in click independent of regular click enable");
  count.frame=count.total-4;count.render(l,r,256,48000,120,click);check(count.complete()&&l[4]==0&&l[255]==0,"Count-in stops exactly at end");count.clear();check(!count.active&&count.frame==0,"Cancel count-in");count.prepare(0,48000,120);check(!count.active,"Zero-bar count-in");check(clickSample(32,48000,120,.1f,0)!=clickSample(32,48000,120,.1f,2),"Distinct click voices");
  std::cout<<"Count-in timing, monitor click voices and cancellation passed\n";}
+ {PrintSelection selected;selected.tracks[0]=true;std::array<bool,16> committed{};std::array<std::array<bool,16>,16> routes{};routes[0][1]=true;routes[1][2]=true;auto armed=armLinkedDestinations(selected,committed,routes,3,{});check(armed.count()==3,"Recording arm closure");
+ AudioClip old;old.spec.take=true;old.spec.active=true;old.spec.track=0;old.spec.path="old.wav";old.spec.length=1;old.diskRate=48000;old.diskFrames=48000;std::vector<AudioClip> clips{old};prepareTakeSelection(clips,selected,true);check(clips[0].spec.active,"Review does not deactivate original");prepareTakeSelection(clips,selected,false);check(!clips[0].spec.active,"Commit archives original");
+ ClipSpec a=old.spec,b=a;a.batch=b.batch="group";b.track=2;bool rejected=false;try{validatePrintBatch(selected,{a,b});}catch(...){rejected=true;}check(rejected,"Partial batch rejected");auto linked=armLinkedDestinations(selected,committed,{},3,{a,b});check(linked.tracks[2],"Arm existing synchronized batch");
+ std::cout<<"Recording desk arm closure, batch validation and review preservation passed\n";}
  }
  }
  {
