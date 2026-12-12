@@ -54,6 +54,14 @@ inline uint64_t validateStreamPrint(const PrintSelection& selected,const std::ar
  }
  auto streams=selected.count()*(selected.dry?2:1);return streams*(frames*6+4096);
 }
+inline void validateBatchReamp(const PrintSelection& selected,const std::array<std::string,16>& dryPaths,const std::array<bool,16>& committed,const std::array<std::array<bool,16>,16>& routes,int tracks,uint64_t frames,size_t clips){
+ validateStreamPrint(selected,committed,routes,tracks,frames,clips);
+ for(int i=0;i<16;i++){if(selected.tracks[i]!=!dryPaths[i].empty())throw std::runtime_error("Every selected channel needs exactly one dry source");
+ if(selected.tracks[i])for(int j=0;j<tracks;j++)if(!selected.tracks[j]&&(routes[i][j]||routes[j][i]))throw std::runtime_error("Reamp requires the complete linked recording group");}
+}
+template<class Read> bool copyStreamReampBlock(float* l,float* r,int n,uint64_t frame,uint64_t total,Read&& read)noexcept{
+ for(int i=0;i<n;i++){auto f=frame+uint64_t(i);l[i]=r[i]=0.f;if(f<total&&(!read(f,l[i],r[i])||!std::isfinite(l[i])||!std::isfinite(r[i])||std::abs(l[i])>1.f||std::abs(r[i])>1.f))return false;}return true;
+}
 struct RecordingDeskSettings {PrintSelection selection;bool review=true,countIn=true;};
 inline PrintSelection armLinkedDestinations(PrintSelection selected,const std::array<bool,16>& committed,const std::array<std::array<bool,16>,16>& routes,int tracks,const std::vector<ClipSpec>& clips){
  if(tracks<1||tracks>16)throw std::runtime_error("Invalid recording desk tracks");
