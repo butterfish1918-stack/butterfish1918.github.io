@@ -14,6 +14,7 @@
 #include "modular_insert.hpp"
 #include "batch_review.hpp"
 #include "recording_snapshot.hpp"
+#include "studio_profile.hpp"
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
 #include "rack.hpp"
@@ -196,6 +197,7 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  {float l=0,r=0;check(reviewAverage(2,[](size_t i,float& x,float& y){x=i?.6f:.2f;y=-x;return true;},l,r)&&std::abs(l-.4f)<1e-6&&std::abs(r+.4f)<1e-6,"Synchronized review average");check(!reviewAverage(2,[](size_t i,float& x,float& y){x=y=.1f;return i==0;},l,r),"Review read error rejected");RecordLevel a,b;float x[8],y[8];std::fill_n(x,8,.25f);std::fill_n(y,8,.5f);a.add(x,x,8,.999);b.add(y,y,8,.999);auto g=matchReview(a,b);check(std::abs(g.a-1)<1e-6&&std::abs(g.b-.5f)<1e-6,"RMS match attenuation");bool silent=false;try{matchReview(a,RecordLevel{});}catch(...){silent=true;}check(silent,"Silent match rejected");std::cout<<"Synchronized take review and attenuation-only RMS matching passed\n";}
  {auto source=rack;source.room.enabled=true;source.tape.enabled=true;source.channels[0].calibration.trimDb=3;source.plugins.push_back({0,3,"rec","state"});source.plugins.back().wet=.4f;
  auto snap=readRecordingSnapshot(writeRecordingSnapshot(recordingSnapshot(source)));check(snap.plugins.size()==1&&snap.plugins[0].slot==3&&snap.plugins[0].wet==.4f&&snap.room.enabled&&snap.tape.enabled&&snap.channels[0].calibration.trimDb==3&&snap.session.notes.empty(),"Scoped recording snapshot round trip");matchRecordingSnapshot(snap,source);auto changed=source;std::swap(changed.channels[0].id,changed.channels[1].id);bool mismatch=false;try{matchRecordingSnapshot(snap,changed);}catch(...){mismatch=true;}check(mismatch,"Reordered channel IDs rejected");snap.plugins.push_back(source.plugins[0]);bool invalid=false;try{writeRecordingSnapshot(snap);}catch(...){invalid=true;}check(invalid,"Non-recording plugin rejected");std::cout<<"Scoped recording setup round trip and identity checks passed\n";}
+ {auto state=rack;state.profile={StudioEra::Digital1990s,ProductionTechnique::WallOfSound};auto restored=readRack(writeRack(state));check(restored.profile.era==StudioEra::Digital1990s&&restored.profile.technique==ProductionTechnique::WallOfSound,"Independent era and technique persistence");check(restored.session.notes.size()==state.session.notes.size()&&restored.plugins.size()==state.plugins.size(),"Profile does not replace audio or plugins");for(auto& era:studioEras){std::array<bool,7> seen{};for(auto w:era.order){check(!seen[size_t(w)],"Workspace order has no duplicates");seen[size_t(w)]=true;}}bool invalid=false;try{validateStudioProfile({StudioEra(99),ProductionTechnique::Neutral});}catch(...){invalid=true;}check(invalid,"Invalid profile rejected");check(oldRack.profile.era==StudioEra::Analogue1970s&&oldRack.profile.technique==ProductionTechnique::Neutral,"Legacy default profile");std::cout<<"Independent studio workflow profiles and legacy migration passed\n";}
  }
  }
  {
