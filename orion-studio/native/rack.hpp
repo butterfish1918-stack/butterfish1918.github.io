@@ -17,6 +17,7 @@
 #include "mix_history.hpp"
 #include "plugin_ab.hpp"
 #include "rehearsal.hpp"
+#include "modular_insert.hpp"
 #include <iomanip>
 #include <locale>
 #include <sstream>
@@ -25,7 +26,7 @@
 namespace orion {
 constexpr size_t rackMaxBytes=64*1024*1024;
 struct RackChannel {std::string id,name;float gain=.55f,pan=0,send=0;bool mute=false,solo=false;Automation automation;bool committed=false;std::array<LayerSettings,instrumentLayers> layers{};std::array<OutputRoutes,instrumentLayers> outputs{defaultOutputs(),defaultOutputs(),defaultOutputs(),defaultOutputs()};Performer performer;std::array<Sidechain,2> sidechains{};int group=-1;BleedRow bleed{};RoomPlacement placement;MicSettings microphones;SoundcheckSettings calibration;int midiChannel=0;};
-struct RackPlugin {int track=-1,slot=1;std::string description,state;std::vector<ParameterLane> automation;PluginAB comparison;};
+struct RackPlugin {int track=-1,slot=1;std::string description,state;std::vector<ParameterLane> automation;PluginAB comparison;float wet=1.f;};
 inline bool deferPlugin(bool safeOpen,bool fileAvailable)noexcept{return safeOpen||!fileAvailable;}
 struct Rack {Session session;float master=.7f;std::vector<RackChannel> channels;std::vector<RackPlugin> plugins;std::vector<ClipSpec> clips;uint32_t ensemble=1977;MasterSettings mastering;std::array<GroupSettings,groupCount> groups{{{"Drums",1,false},{"Instruments",1,false},{"Vocals",1,false},{"Room",1,false}}};RoomSettings room;TapeSettings tape;SessionLog log;HardwareSettings hardware;std::vector<NamedMix> mixes;std::vector<RehearsalMarker> markers;};
 inline std::string sessionText(const Session& s){
@@ -44,13 +45,13 @@ inline void validateRack(const Rack& r){
  if(identified&&identified!=r.channels.size())throw std::runtime_error("Incomplete channel identity metadata");
  std::set<std::pair<int,int>> slots;
  for(auto& p:r.plugins)if(p.track< -5||p.track>=int(r.channels.size())||p.slot<0||p.slot>(p.track<0?2:9)||(p.track<0&&p.slot==0)||p.description.empty()||p.description.size()>65536||p.state.size()>8*1024*1024||!slots.insert({p.track,p.slot}).second)throw std::runtime_error("Invalid plugin slot");
- for(auto& p:r.plugins){validateParameterLanes(p.automation,r.session.bars*16);validatePluginAB(p.comparison);}
+ for(auto& p:r.plugins){validateParameterLanes(p.automation,r.session.bars*16);validatePluginAB(p.comparison);validateInsertWet(p.wet);if(instrumentRackSlot(p.track,p.slot)&&p.wet!=1.f)throw std::runtime_error("Instrument wet control unsupported");}
  if(r.clips.size()>clipLimit)throw std::runtime_error("Too many audio clips");std::array<int,16> takes{};std::set<std::pair<std::string,int>> batches;for(auto& c:r.clips){validateClip(c,int(r.channels.size()),r.session.bars*16,r.session.bpm);if(!c.batch.empty()&&!batches.insert({c.batch,c.track}).second)throw std::runtime_error("Duplicate track in take batch");if(c.take&&c.active&&++takes[c.track]>1)throw std::runtime_error("Multiple active performance takes on a channel");}for(size_t i=0;i<r.channels.size();i++)if(r.channels[i].committed&&!takes[i])throw std::runtime_error("Committed channel has no take");
  for(auto& a:r.clips)if(a.take&&!a.batch.empty())for(auto& b:r.clips)if(b.take&&a.batch==b.batch&&(a.active!=b.active||(a.active&&r.channels[a.track].committed!=r.channels[b.track].committed)))throw std::runtime_error("Synchronized take batch has inconsistent selection or source state");
 }
 inline std::string writeRack(const Rack& r){
  validateRack(r);std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(17);
- o<<"ORION_RACK 22\n"<<std::quoted(sessionText(r.session))<<'\n'<<r.master<<' '<<r.channels.size()<<' '<<r.plugins.size()<<' '<<r.ensemble<<'\n';
+ o<<"ORION_RACK 23\n"<<std::quoted(sessionText(r.session))<<'\n'<<r.master<<' '<<r.channels.size()<<' '<<r.plugins.size()<<' '<<r.ensemble<<'\n';
  o<<r.mastering.input<<' '<<r.mastering.output<<' '<<int(r.mastering.legacySaturation)<<'\n';for(auto& group:r.groups)o<<std::quoted(group.name)<<' '<<group.gain<<' '<<int(group.mute)<<'\n';
  for(auto& c:r.channels)o<<std::quoted(c.id)<<' '<<std::quoted(c.name)<<' '<<c.gain<<' '<<c.pan<<' '<<c.send<<' '<<int(c.mute)<<' '<<int(c.solo)<<' '<<int(c.committed)<<' '<<c.group<<'\n';
  for(auto& c:r.channels)for(auto& layer:c.layers)o<<layer.low<<' '<<layer.high<<' '<<layer.velocityLow<<' '<<layer.velocityHigh<<' '<<layer.transpose<<' '<<layer.gain<<' '<<layer.pan<<' '<<int(layer.invert)<<' '<<int(layer.mute)<<'\n';
@@ -67,7 +68,7 @@ inline std::string writeRack(const Rack& r){
  for(auto& p:r.plugins){o<<p.track<<' '<<p.slot<<' '<<std::quoted(p.description)<<' '<<std::quoted(p.state)<<' '<<p.automation.size()<<'\n';for(auto& lane:p.automation){o<<lane.index<<' '<<std::quoted(lane.name)<<' '<<std::quoted(lane.id)<<' '<<lane.points.size();for(auto& a:lane.points)o<<' '<<a.step<<' '<<a.value;o<<'\n';}}
  o<<r.clips.size()<<'\n';for(auto& c:r.clips)o<<c.track<<' '<<c.step<<' '<<std::quoted(c.path)<<' '<<c.offset<<' '<<c.length<<' '<<c.fadeIn<<' '<<c.fadeOut<<' '<<c.gain<<' '<<int(c.take)<<' '<<int(c.active)<<' '<<std::quoted(c.batch)<<' '<<std::quoted(c.date)<<' '<<c.rating<<' '<<std::quoted(c.comment)<<'\n';
  o<<std::quoted(r.log.title)<<' '<<std::quoted(r.log.artist)<<' '<<std::quoted(r.log.engineer)<<' '<<std::quoted(r.log.notes)<<' '<<r.log.stage<<' '<<r.log.checks<<' '<<r.log.entries.size()<<'\n';for(auto& e:r.log.entries)o<<std::quoted(e.date)<<' '<<std::quoted(e.text)<<'\n';
- o<<int(r.hardware.clock)<<' '<<int(r.hardware.transport)<<' '<<r.hardware.inputTrack<<' '<<r.hardware.cc<<' '<<r.hardware.ccChannel<<'\n';for(auto& c:r.channels)o<<c.midiChannel<<'\n';for(auto& c:r.clips)o<<std::quoted(c.dryPath)<<' '<<std::quoted(c.provenance)<<'\n';o<<r.mixes.size()<<'\n';for(auto& m:r.mixes){o<<std::quoted(m.name)<<'\n';writeMix(o,m.state);}for(auto& p:r.plugins)o<<std::quoted(p.comparison.states[0])<<' '<<std::quoted(p.comparison.states[1])<<'\n';o<<r.markers.size()<<'\n';for(auto& m:r.markers)o<<m.step<<' '<<std::quoted(m.name)<<'\n';
+ o<<int(r.hardware.clock)<<' '<<int(r.hardware.transport)<<' '<<r.hardware.inputTrack<<' '<<r.hardware.cc<<' '<<r.hardware.ccChannel<<'\n';for(auto& c:r.channels)o<<c.midiChannel<<'\n';for(auto& c:r.clips)o<<std::quoted(c.dryPath)<<' '<<std::quoted(c.provenance)<<'\n';o<<r.mixes.size()<<'\n';for(auto& m:r.mixes){o<<std::quoted(m.name)<<'\n';writeMix(o,m.state);}for(auto& p:r.plugins)o<<std::quoted(p.comparison.states[0])<<' '<<std::quoted(p.comparison.states[1])<<'\n';o<<r.markers.size()<<'\n';for(auto& m:r.markers)o<<m.step<<' '<<std::quoted(m.name)<<'\n';for(auto& p:r.plugins)o<<p.wet<<'\n';
  auto data=o.str();if(data.size()>rackMaxBytes)throw std::runtime_error("Rack exceeds 64 MiB");return data;
 }
 inline Rack studioTemplate(Rack r){
@@ -99,7 +100,7 @@ inline std::string recordingSheet(const Rack& r){
 inline Rack readRack(const std::string& data){
  if(data.size()>rackMaxBytes)throw std::runtime_error("Rack exceeds 64 MiB");
  std::istringstream in(data);in.imbue(std::locale::classic());std::string magic,snapshot;int version=0,nt=0,np=0;Rack r;
- if(!(in>>magic>>version)||magic!="ORION_RACK"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7&&version!=8&&version!=9&&version!=10&&version!=11&&version!=12&&version!=13&&version!=14&&version!=15&&version!=16&&version!=17&&version!=18&&version!=19&&version!=20&&version!=21&&version!=22))throw std::runtime_error("Unknown rack format");
+ if(!(in>>magic>>version)||magic!="ORION_RACK"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7&&version!=8&&version!=9&&version!=10&&version!=11&&version!=12&&version!=13&&version!=14&&version!=15&&version!=16&&version!=17&&version!=18&&version!=19&&version!=20&&version!=21&&version!=22&&version!=23))throw std::runtime_error("Unknown rack format");
  if(!(in>>std::quoted(snapshot)>>r.master>>nt>>np)||nt<1||nt>16||np<0||np>(version>=10?170:version>=6?162:114))throw std::runtime_error("Invalid rack header");
  if(version>=8&&!(in>>r.ensemble))throw std::runtime_error("Invalid ensemble seed");
  if(version>=10){int legacy=0;if(!(in>>r.mastering.input>>r.mastering.output>>legacy)||(legacy!=0&&legacy!=1))throw std::runtime_error("Invalid master settings");r.mastering.legacySaturation=legacy!=0;for(auto& group:r.groups){int mute=0;if(!(in>>std::quoted(group.name)>>group.gain>>mute)||(mute!=0&&mute!=1))throw std::runtime_error("Invalid group settings");group.mute=mute!=0;}}else r.mastering.legacySaturation=true;
@@ -123,6 +124,7 @@ inline Rack readRack(const std::string& data){
  if(version>=20){size_t count=0;if(!(in>>count)||count>mixSnapshotLimit)throw std::runtime_error("Invalid named mix count");for(size_t i=0;i<count;i++){NamedMix m;if(!(in>>std::quoted(m.name)))throw std::runtime_error("Invalid mix name");m.state=readMix(in,r.channels.size());r.mixes.push_back(std::move(m));}}
  if(version>=21)for(auto& p:r.plugins)if(!(in>>std::quoted(p.comparison.states[0])>>std::quoted(p.comparison.states[1])))throw std::runtime_error("Invalid plugin A/B state");
  if(version>=22){size_t count=0;if(!(in>>count)||count>rehearsalMarkerLimit)throw std::runtime_error("Invalid marker count");for(size_t i=0;i<count;i++){RehearsalMarker m;if(!(in>>m.step>>std::quoted(m.name)))throw std::runtime_error("Invalid rehearsal marker");r.markers.push_back(std::move(m));}}
+ if(version>=23)for(auto& p:r.plugins)if(!(in>>p.wet))throw std::runtime_error("Invalid insert wet level");
  std::string extra;if(in>>extra)throw std::runtime_error("Unexpected rack data");validateRack(r);return r;
 }
 }
