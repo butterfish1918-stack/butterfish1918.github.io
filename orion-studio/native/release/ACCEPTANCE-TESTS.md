@@ -82,3 +82,10 @@ Raw meters are pre-processing and do not change gain, monitoring or the recordin
 | D17 | Cancel/abort project open or save; then start a new unsaved project | Prior destination retained on failure, cleared on successful new/recovery/raw-render open; unsaved recording asks for a destination |
 
 The automatic naming applies to ordinary raw/master/premaster WAV recording only, not performance printing or vinyl archive. The recorded WAV is not automatically inserted into a track. The source name identifies a physical input or mix bus, not an assumed instrument. Exclusive file creation refuses a conflicting name; a failed writer may leave a reserved empty file rather than deleting a potentially externally changed file.
+
+| D18 | Configure a live external MIDI track with missing output, then Play | Playback refuses missing port; reapply a valid output explicitly |
+| D19 | Configure a live external MIDI track and try internal performance print or master WAV | Explicit omission block before files are created; raw physical recording remains available; committed routes and dry reamp handled separately |
+| D20 | Unplug MIDI output during hardware playback, then reconnect | Poll detects missing output and stops transport; partial active WAV flagged; reapply port before restart |
+| D21 | Open Recording preflight with disabled audio, missing MIDI input and no recording destination | Specific audio/MIDI/route/destination warnings; no promise of signal, clock lock or instrument response |
+
+The conservative internal print/mix gate covers any uncommitted external MIDI route in the session, including unselected tracks (shared routing/bleed may contribute). Disable the live route or capture/import the external instrument first. Dry reamp uses existing audio and is exempt from the internal print gate. MIDI presence polling checks identifiers approximately once per second; rapid unplug/replug between polls and driver-level failures may be missed. No automatic physical audio return routing or MIDI hardware round-trip latency calibration is implemented.

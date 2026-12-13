@@ -63,6 +63,7 @@
 #include "record_input.hpp"
 #include "input_meter.hpp"
 #include "take_destination.hpp"
+#include "hardware_preflight.hpp"
 #include "plugin_crash_journal.hpp"
 #include "archive_cd_panel.hpp"
 #include <fstream>
@@ -222,7 +223,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  orion::Session session;std::vector<std::string> trackIds,trackNames;bool loaded=false;double sampleRate=48000;int maxBlock=512;
  juce::CriticalSection lock;orion::AudioHealth health;orion::StageProfiler stageProfiler;orion::ClipTrackIndex clipTrackIndex;uint64_t indexedClipRevision=0;bool clipIndexValid=false;orion::DeviceWatch deviceWatch;std::atomic<double> healthRate{48000};std::atomic<bool> hardwareRunning{false},syncLost{false};bool renderFault=false,renderNotice=false,syncNotice=false;
  juce::AudioPluginFormatManager formats;std::unique_ptr<PluginWindow> editorWindow;orion::PluginLibrary library;juce::InterProcessLock libraryLock{"ORION-Studio-plugin-library-v1"};bool libraryWritable=false,libraryLockHeld=false,pluginRecoveryPending=false;orion::PluginCrashJournal sessionPlugins,previousPlugins;juce::String recoveryJournalError;
- juce::MidiBuffer midiBuffer,liveMidi;juce::MidiMessageCollector midiInputQueue;std::unique_ptr<juce::MidiInput> externalIn;std::unique_ptr<juce::MidiOutput> externalOut;juce::String inputPort,outputPort;orion::HardwareSettings hardware;std::atomic<int> incomingTransport{0},incomingCC{-1};std::array<bool,17> outputActive{};bool scheduledClock=false;bool transport=false;uint64_t automationFrame=0;orion::PassageGate passage;orion::ClickSettings clickSettings;orion::CountIn countIn;bool rehearsal=false;std::vector<orion::RehearsalMarker> markers;uint64_t markerRevision=0;int chosenTrack=0;
+ juce::MidiBuffer midiBuffer,liveMidi;juce::MidiMessageCollector midiInputQueue;std::unique_ptr<juce::MidiInput> externalIn;std::unique_ptr<juce::MidiOutput> externalOut;juce::String inputPort,outputPort;bool midiInputPresent=false,midiOutputPresent=false;uint64_t nextMidiPresenceCheck=0;orion::HardwareSettings hardware;std::atomic<int> incomingTransport{0},incomingCC{-1};std::array<bool,17> outputActive{};bool scheduledClock=false;bool transport=false;uint64_t automationFrame=0;orion::PassageGate passage;orion::ClickSettings clickSettings;orion::CountIn countIn;bool rehearsal=false;std::vector<orion::RehearsalMarker> markers;uint64_t markerRevision=0;int chosenTrack=0;
  juce::TimeSliceThread diskThread{"ORION WAV writer"};
  std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;int recordTap=0,recordChannelCount=2,recordPackedInput=0;int inputChannels=0;std::array<int,2> physicalInputs{{-1,-1}};juce::String recordRouteSignature;uint64_t recordRouteRevision=0;std::array<orion::InputMeter,2> rawInputMeters;std::array<orion::InputReading,2> rawMeterDisplay{};std::array<int,2> rawMeterPhysical{{-1,-1}};uint64_t rawMeterDisplayAt=0;bool rawMeterResetPending=false;std::atomic<bool> recordingFault{false},captureActive{false};std::atomic<uint64_t> recordedFrames{0};juce::File recordingFile,projectRecordingDirectory;uint64_t recordingProjectRevision=0;
  bool vinylActive=false,vinylPending=false,vinylFailed=false,vinylDeskOpen=false;juce::File vinylFile,vinylRoot;std::string vinylTitle,vinylDevice;uint32_t vinylSampleRate=0;uint64_t vinylLimit=0,vinylFinalFrames=0;std::vector<uint64_t> vinylMarkers;std::atomic<float> vinylPeakL{0},vinylPeakR{0};std::atomic<uint64_t> vinylClipped{0};
@@ -406,7 +407,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
    }
   }std::array<int,4> gl{};if(!groupLatencies(gl))throw std::runtime_error("Invalid group latency");auto gt=orion::planGroups(gl);for(int i=0;i<4;i++)reserveDelay(groups[i].align,gt.delay[i]);reserveDelay(directAlign,gt.maximum);groupTiming=gt;latencyPlan=plan;mixTiming=timing;eachSlot([&](Slot& sl,bool synth){if(!synth){int delay=(sl.audition.enabled||sl.wet<1.f)?slotLatency(sl):0;reserveDelay(sl.audition.reference,delay);sl.audition.latency=delay;if(sl.audition.enabled&&!sl.audition.bypass)sl.audition.clearMeters();}});
  }
- bool startLocked(bool sendHardware=true){if(!loaded||printing||vinylActive||scanActive||loadingPlugin||saveHold())return false;if(!audioReady()){setInfo("Audio device unavailable; open Audio input / output and wait for callbacks.");return false;}resetLocked();try{eachSlot([&](Slot& sl,bool){captureBaselines(sl);});prepareLatency();prepareReadAhead();if(sendHardware)scheduleHardware();engine->start();transport=true;return true;}catch(const std::exception& e){resetLocked();setInfo("Playback not started: "+juce::String(e.what()));return false;}}
+ bool startLocked(bool sendHardware=true){if(!loaded||printing||vinylActive||scanActive||loadingPlugin||saveHold())return false;if(!audioReady()){setInfo("Audio device unavailable; open Audio input / output and wait for callbacks.");return false;}resetLocked();try{eachSlot([&](Slot& sl,bool){captureBaselines(sl);});prepareLatency();prepareReadAhead();if(sendHardware){if(currentHardwarePreflight().missingOutput())throw std::runtime_error("External MIDI output unavailable; open Hardware MIDI and apply the intended port.");scheduleHardware();}engine->start();transport=true;return true;}catch(const std::exception& e){resetLocked();setInfo("Playback not started: "+juce::String(e.what()));return false;}}
 
 
  bool configurePlugin(juce::AudioPluginInstance& p,bool isInstrument){
@@ -1343,6 +1344,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   auto bytes=orion::validateStreamPrint(selection,committed,instrumentRoutes(),int(session.tracks.size()),frames,audioClips.size());
   if(punch){if(!review||!batch||selection.count()!=1||reamp||punch->base>=audioClips.size()||audioClips.size()+2>orion::clipLimit)throw std::runtime_error("Invalid punch recording or insufficient clip capacity");auto& base=audioClips[punch->base];if(!selection.tracks[base.spec.track]||!orion::fullPunchTake(base,sr,frames))throw std::runtime_error("Base take must be isolated, untrimmed and match the current device rate and arrangement");orion::validateReampRoute(base.spec.track,int(session.tracks.size()),instrumentRoutes());orion::punchFrames(punch->range,session.bars*16,session.bpm,sr,frames);verifyDiskClip(base);bytes+=frames*6+4096;}
   bool groupReamp=std::any_of(drySources.begin(),drySources.end(),[](auto& path){return !path.empty();});
+  requireInternalPrint(bool(reamp)||groupReamp);
   if(groupReamp){if(reamp||punch||!batch||!review||!selection.dry)throw std::runtime_error("Batch reamp requires review-first dry/wet recording");orion::validateBatchReamp(selection,drySources,committed,instrumentRoutes(),int(session.tracks.size()),frames,audioClips.size());}
   if(reamp){orion::validateReampRoute(reampTrack,int(session.tracks.size()),instrumentRoutes());if(selection.count()!=1||!selection.tracks[reampTrack]||selection.dry||reamp->rate!=sr||reamp->left.size()!=frames||reamp->right.size()!=frames)throw std::runtime_error("Reamp WAV must match arrangement length and device sample rate.");}
   if(reamp&&reamp->bytes()>orion::clipMemoryLimit-clipBytes(audioClips))throw std::runtime_error("Reamp source exceeds remaining decoded memory");
@@ -1481,6 +1483,22 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   for(int ch=1;ch<=16;ch++)if(outputActive[ch]){externalOut->sendMessageNow(juce::MidiMessage::controllerEvent(ch,64,0));externalOut->sendMessageNow(juce::MidiMessage::allNotesOff(ch));}
   outputActive.fill(false);scheduledClock=false;
  }
+ orion::HardwarePreflight currentHardwarePreflight()const noexcept{
+  std::array<int,16> routes{};std::array<bool,16> committed{};for(int i=0;i<16;++i){routes[i]=channels[i].midiChannel;committed[i]=channels[i].committed;}
+  return orion::hardwarePreflight(routes,committed,int(session.tracks.size()),hardware.clock,bool(externalOut)&&midiOutputPresent,hardware.inputTrack>=0||hardware.transport||hardware.cc>=0,bool(externalIn)&&midiInputPresent);
+ }
+ void requireInternalPrint(bool dryReamp=false){
+  if(currentHardwarePreflight().printOmitsExternal(dryReamp))throw std::runtime_error("External MIDI audio is not captured by performance print. Record the hardware return as a raw WAV, import it, and clear the live external routes or use committed tracks before printing.");
+ }
+ void refreshMidiPresence(){
+  auto now=orion::deviceMillis();if(now<nextMidiPresenceCheck)return;nextMidiPresenceCheck=now+1000;
+  auto present=[](const juce::Array<juce::MidiDeviceInfo>& devices,const juce::String& id){return id.isNotEmpty()&&std::any_of(devices.begin(),devices.end(),[&](const auto& dev){return dev.identifier==id;});};
+  bool in=inputPort.isNotEmpty()&&present(juce::MidiInput::getAvailableDevices(),inputPort);
+  bool out=outputPort.isNotEmpty()&&present(juce::MidiOutput::getAvailableDevices(),outputPort);
+  // Require explicit reapply after observed disconnection, even if an identifier returns.
+  midiInputPresent=midiInputPresent&&in;midiOutputPresent=midiOutputPresent&&out;
+  const juce::ScopedTryLock l(lock);if(l.isLocked()&&hardwareRunning.load()&&!midiOutputPresent){if(writer)recordingFault=true;resetLocked();setInfo("External MIDI output disconnected. Playback stopped; reapply Hardware MIDI before restarting.");}
+ }
  void scheduleHardware(){
   if(!externalOut)return;
   std::array<int,16> routes{};std::array<orion::Performer,16> performers{};for(size_t i=0;i<session.tracks.size();i++){if(!channels[i].committed)routes[i]=channels[i].midiChannel;performers[i]=channels[i].performer;}
@@ -1495,7 +1513,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   if(syncLost.exchange(false)&&transport){transport=false;syncNotice=true;if(writer)recordingFault=true;if(printing)printing->failed=true;}if(!transport)stopHardware();
   // Never apply external fader/transport edits to a captured save snapshot.
   // Discard held input instead of replaying it into a newly opened project.
-  if(saveHold()){incomingCC.exchange(-1);return;}
+  if(saveHold()||!midiInputPresent){incomingCC.exchange(-1);return;}
   if(hardware.transport&&cmd&&loaded&&!printing&&!loadingPlugin&&!passage.active&&!rehearsal&&!reviewPlaying){if(cmd==1){if(!transport)startLocked();}else resetLocked();}
   if(cc>=0&&loaded&&!printing&&!passage.active&&!rehearsal&&!captureActive.load()&&hardware.inputTrack>=0&&hardware.inputTrack<int(session.tracks.size())&&hardware.cc>=0){
    int ch=(cc>>16)&255,num=(cc>>8)&255;int previous=lastAppliedCC;if(cc!=previous&&num==hardware.cc&&(hardware.ccChannel==0||hardware.ccChannel==ch)){channels[hardware.inputTrack].mix.gain=float(cc&127)*1.5f/127.f;lastAppliedCC=cc;if(chosenTrack==hardware.inputTrack)fader.setValue(channels[chosenTrack].mix.gain,juce::dontSendNotification);}
@@ -1509,11 +1527,11 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   {const juce::ScopedLock l(lock);resetLocked();}
   // Keep the existing port if it is unchanged; stage new devices before replacing old ones.
   std::unique_ptr<juce::MidiInput> newIn;std::unique_ptr<juce::MidiOutput> newOut;
-  if(in!=inputPort&&in.isNotEmpty()){newIn=juce::MidiInput::openDevice(in,this);if(!newIn)throw std::runtime_error("Cannot open MIDI input");}
-  if(out!=outputPort&&out.isNotEmpty()){newOut=juce::MidiOutput::openDevice(out);if(!newOut)throw std::runtime_error("Cannot open MIDI output");}
-  if(in!=inputPort){if(externalIn)externalIn->stop();externalIn=std::move(newIn);inputPort=in;if(externalIn)externalIn->start();}
-  if(out!=outputPort){if(externalOut)externalOut->stopBackgroundThread();externalOut=std::move(newOut);outputPort=out;if(externalOut)externalOut->startBackgroundThread();}
-  {const juce::ScopedLock l(lock);hardware=cfg;channels[track].midiChannel=channel;incomingCC=-1;incomingTransport=0;lastAppliedCC=-1;midiInputQueue.reset(sampleRate);}
+  if((in!=inputPort||!midiInputPresent)&&in.isNotEmpty()){newIn=juce::MidiInput::openDevice(in,this);if(!newIn)throw std::runtime_error("Cannot open MIDI input");}
+  if((out!=outputPort||!midiOutputPresent)&&out.isNotEmpty()){newOut=juce::MidiOutput::openDevice(out);if(!newOut)throw std::runtime_error("Cannot open MIDI output");}
+  if(in!=inputPort||newIn){if(externalIn)externalIn->stop();externalIn=std::move(newIn);inputPort=in;if(externalIn)externalIn->start();}
+  if(out!=outputPort||newOut){if(externalOut)externalOut->stopBackgroundThread();externalOut=std::move(newOut);outputPort=out;if(externalOut)externalOut->startBackgroundThread();}
+  {const juce::ScopedLock l(lock);hardware=cfg;midiInputPresent=bool(externalIn);midiOutputPresent=bool(externalOut);nextMidiPresenceCheck=0;channels[track].midiChannel=channel;incomingCC=-1;incomingTransport=0;lastAppliedCC=-1;midiInputQueue.reset(sampleRate);}
  }
  bool updateIdle(){
   const juce::ScopedLock l(lock);if(transport||countIn.active||reviewPlaying||printing||captureActive.load()||loadingPlugin||vinylDeskOpen)return false;
@@ -1743,7 +1761,17 @@ class Player final : public juce::Component, public juce::AudioSource, private j
    const juce::ScopedLock l(safe->lock);
    std::vector<orion::PreflightTrack> tracks(patch.channels.size());
    for(auto& c:safe->audioClips)if(c.spec.take&&c.spec.active&&c.spec.track>=0&&size_t(c.spec.track)<tracks.size()&&!c.spec.dryPath.empty())tracks[size_t(c.spec.track)].activeDryReference=true;
-   return juce::String(orion::recordingPreflight(patch,safe->studioProfile,tracks,safe->sampleRate,safe->maxBlock));
+   auto h=safe->currentHardwarePreflight();juce::String report;
+   report<<"AUDIO AND EXTERNAL HARDWARE\n"<<(safe->audioReady()?"Approved audio device ready":"BLOCKED: audio device unavailable or unapproved")<<"\n";
+   report<<"Live external MIDI tracks: "<<h.liveExternal<<" | Output: "<<(h.outputAvailable?"available":"not connected / reapply")<<"\n";
+   if(h.missingOutput())report<<"BLOCKED: normal playback needs the configured MIDI output.\n";
+   if(h.missingInput())report<<"WARNING: configured live MIDI input, CC or transport is unavailable.\n";
+   if(h.printOmitsExternal())report<<"BLOCKED: internal performance print and mix WAV do not capture external audio returns. Record raw audio, import and commit/clear live external routes.\n";
+   if(h.clock)report<<"MIDI clock is sent only during normal playback, not internal print or rehearsal.\n";
+   report<<"Raw recording: "<<(safe->inputChannels?"physical inputs available":"no enabled physical inputs")<<" | destination: "<<(safe->projectRecordingDirectory==juce::File()?juce::String("choose before recording"):safe->projectRecordingDirectory.getFullPathName())<<"\n";
+   if(safe->projectRecordingDirectory.isDirectory()){auto free=safe->projectRecordingDirectory.getBytesFreeOnVolume();if(free>=0)report<<"Recording volume free: "<<juce::String(double(free)/1073741824.,2)<<" GiB\n";}
+   report<<"Hardware presence is not proof of signal, clock lock or external instrument response.\n\n";
+   return report+juce::String(orion::recordingPreflight(patch,safe->studioProfile,tracks,safe->sampleRate,safe->maxBlock));
   });
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION recording preflight";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();
  }
@@ -2490,7 +2518,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
    });
   });
  }
- uint64_t checkRecordingDesk(orion::PrintSelection selection){
+ uint64_t checkRecordingDesk(orion::PrintSelection selection,bool dryReamp=false){
   if(!mixEditable())throw std::runtime_error("Finish recording or plugin loading first");
   if(rehearsal||passage.active)throw std::runtime_error("Stop rehearsal or passage audition first");
   if(deferredCount())throw std::runtime_error("Resolve deferred plugins");
@@ -2498,6 +2526,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   if(unavailable)throw std::runtime_error("Plugin unavailable; inspect inventory");
   if(auditionAltersSignal())throw std::runtime_error("Clear effect audition trim or bypass");
   if(!deviceManager.getCurrentAudioDevice()||!audioReady())throw std::runtime_error("No ready audio device; inspect Diagnostics");
+  requireInternalPrint(dryReamp);
   double seconds=session.bars*16*15./session.bpm;if(seconds>600)throw std::runtime_error("Print length exceeds ten minutes");
   std::array<bool,16> committed{};for(int i=0;i<16;i++)committed[i]=channels[i].committed;
   orion::validatePrintBatch(selection,clipSpecs());
@@ -2556,7 +2585,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
     paths[i]=orion::compSourcePath(clip.spec,true);auto reader=safe->openWave(juce::File(juce::String(paths[i])));if(reader->sampleRate!=safe->sampleRate||uint64_t(reader->lengthInSamples)!=frames||reader->numChannels!=2)throw std::runtime_error("Dry archive format mismatch");
     selected.tracks[i]=true;}
    for(int i=0;i<16;i++)committed[i]=safe->channels[i].committed;
-   orion::validateBatchReamp(selected,paths,committed,safe->instrumentRoutes(),int(safe->session.tracks.size()),frames,safe->audioClips.size());safe->checkRecordingDesk(selected);return std::make_pair(selected,paths);
+   orion::validateBatchReamp(selected,paths,committed,safe->instrumentRoutes(),int(safe->session.tracks.size()),frames,safe->audioClips.size());safe->checkRecordingDesk(selected,true);return std::make_pair(selected,paths);
   };
   auto panel=std::make_unique<Panel>(clipSpecs(),track,[prepare](size_t index){auto plan=prepare(index);return "READY | "+juce::String(int(plan.first.count()))+" channels | New dry/wet batch archived inactive";},[safe,valid,prepare](size_t index){
    prepare(index);safe->chooser=std::make_unique<juce::FileChooser>("Choose parent folder for reamped takes",juce::File::getSpecialLocation(juce::File::userMusicDirectory),"");
@@ -2932,7 +2961,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   if(scanActive||loadingPlugin||fullSaveInProgress||saveRequestToken.isNotEmpty()){setInfo("Finish plugin discovery, loading or saving first.");return;}
   if(!audioReady())throw std::runtime_error("Audio device unavailable or stalled");
   if(printing){setInfo("Finish performance printing first.");return;}if(f.exists()){setInfo("Choose a new WAV filename (existing files are not overwritten).");return;}
-  double sr;orion::RecordInput choice;{const juce::ScopedLock l(lock);if(projectRevision!=recordingProjectRevision||routeRevision!=recordRouteRevision||source!=recordSource.getSelectedId())throw std::runtime_error("Recording source changed; choose it again.");choice=orion::resolveRecordInput(source,physicalInputs,inputChannels);if(choice.channels==0)throw std::runtime_error("Choose a currently enabled recording source.");if(passage.active||rehearsal||reviewPlaying){setInfo("Stop rehearsal, passage audition or take review before recording.");return;}if(auditionAltersSignal()){setInfo("Disable effect audition bypass and trim before recording.");return;}sr=sampleRate;if(deferredCount()&&choice.tap!=0){setInfo("Resolve deferred plugins before recording the mix.");return;}if(writer)return;}
+  double sr;orion::RecordInput choice;{const juce::ScopedLock l(lock);if(projectRevision!=recordingProjectRevision||routeRevision!=recordRouteRevision||source!=recordSource.getSelectedId())throw std::runtime_error("Recording source changed; choose it again.");choice=orion::resolveRecordInput(source,physicalInputs,inputChannels);if(choice.channels==0)throw std::runtime_error("Choose a currently enabled recording source.");if(passage.active||rehearsal||reviewPlaying){setInfo("Stop rehearsal, passage audition or take review before recording.");return;}if(auditionAltersSignal()){setInfo("Disable effect audition bypass and trim before recording.");return;}sr=sampleRate;if(choice.tap!=0&&currentHardwarePreflight().printOmitsExternal())throw std::runtime_error("Master and premaster do not include external hardware returns. Record and import the physical return first, or clear the live MIDI routes.");if(deferredCount()&&choice.tap!=0){setInfo("Resolve deferred plugins before recording the mix.");return;}if(writer)return;}
   if(!orion::reserveNewTake(fsPath(f)))throw std::runtime_error("Cannot reserve a new recording file; existing files are never replaced. Retry with a new name.");
   std::unique_ptr<juce::OutputStream> stream=f.createOutputStream();if(!stream||stream->getPosition()!=0){setInfo("Cannot open reserved empty WAV output.");return;}
   juce::WavAudioFormat wav;
@@ -3106,7 +3135,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  }
  void timerCallback() override {
   if(saveRequestToken.isNotEmpty()&&juce::Time::getMillisecondCounterHiRes()-saveRequestAt>15000)cancelTransition("No response from composition editor; save not completed.");
-  refreshDeviceApproval();refreshRecordInputs();refreshStudioState();
+  refreshMidiPresence();refreshDeviceApproval();refreshRecordInputs();refreshStudioState();
   if(updateTransfer&&!updateTransfer->cancel.load())updateDesk.setButtonText("Cancel "+juce::String(int(100*updateTransfer->received.load()/std::max<uint64_t>(1,updateTransfer->total)))+"%");
   if(deviceWatch.poll(orion::deviceMillis())){if(captureActive.load())recordingFault=true;if(printActive.load())printDropout=true;}
   if(deviceWatch.notice.load()){const juce::ScopedTryLock l(lock);if(l.isLocked()&&deviceWatch.notice.exchange(false)){if(writer)recordingFault=true;resetLocked();setInfo("Audio device stopped, changed or stalled. Partial recordings retained; recheck device and restart manually.");}}
