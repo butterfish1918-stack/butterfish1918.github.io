@@ -72,10 +72,20 @@ def load_joint(path,torch,np):
     model.load_state_dict(weights,strict=True)
     return model.eval(),{c:i+2 for i,c in enumerate(chars)}
 
-def predict_features(rows,model,ids,torch,np):
+def normalize_run(run,convert):
+    # One character at a time: no phrase expansion, contraction or offset drift.
+    text,start,end=run
+    mapped=[]
+    for c in text:
+        x=convert(c)
+        mapped.append(x if isinstance(x,str) and len(x)==1 and not separator(x) else c)
+    return "".join(mapped),start,end
+
+def predict_features(rows,model,ids,torch,np,convert=None):
     result=[{} for _ in rows];items=[]
     for i,r in enumerate(rows):
         run=target_run(r["word"],r["text"])
+        if run is not None and convert is not None:run=normalize_run(run,convert)
         if run is not None and len(run[0])<=160:items.append((i,*run))
     with torch.inference_mode():
         for j in range(0,len(items),64):
@@ -145,6 +155,7 @@ def main():
     import torch
     p=argparse.ArgumentParser()
     for k in ("cwn","ud-train","model","report"):p.add_argument("--"+k,required=True)
+    p.add_argument("--script-ablation",action="store_true")
     a=p.parse_args();rows,_=read_groups(a.cwn);train,dev=split_rows(rows)
     denied=ud_signatures(a.ud_train)
     # Screen full normalized sentence overlap with the grammar training source.
@@ -156,6 +167,25 @@ def main():
     report={"format":"athenaeum-sense-grammar-research","schema":1,"sourceHashes":{k:hashlib.sha256(Path(getattr(a,k)).read_bytes()).hexdigest() for k in ("cwn","ud_train","model")},
             "train":len(train2),"development":len(dev2),"excludedOverlap":{"train":len(train)-len(train2),"development":len(dev)-len(dev2)},"grammarAvailable":{"train":sum(bool(x) for x in tf),"development":sum(bool(x) for x in df)},"alignedTarget":{"train":sum("boundary:aligned" in x for x in tf),"development":sum("boundary:aligned" in x for x in df)},"results":experiment(train2,dev2,tf,df,np),
             "limitations":["CWN marked target supplied; neighboring word boundaries and all POS evidence predicted, never gold POS or sense definitions","Grammar model trained on separate UD corpus; exact full normalized overlap screened, near duplicates and pretrained overlap not ruled out","Scores are uncalibrated; development only; no actual construction or dictionary mapping claims","Transient model; no deployment"]}
+    if a.script_ablation:
+        from opencc import OpenCC
+        from functools import lru_cache
+        converter=OpenCC("t2s")
+        convert=lru_cache(maxsize=32768)(converter.convert)
+        # Retain original lexical features and sense IDs. Only the grammatical model sees converted text.
+        st=predict_features(train2,net,ids,torch,np,convert)
+        sd=predict_features(dev2,net,ids,torch,np,convert)
+        def audit(rows):
+            runs=[target_run(r["word"],r["text"]) for r in rows]
+            runs=[r for r in runs if r is not None]
+            return {"runs":len(runs),"changed":sum(normalize_run(r,convert)[0]!=r[0] for r in runs),
+                    "unknownBefore":sum(c not in ids for t,_,_ in runs for c in t),
+                    "unknownAfter":sum(c not in ids for r in runs for c in normalize_run(r,convert)[0])}
+        report["scriptAblation"]={"converter":"opencc-python-reimplemented 0.1.7; t2s per code point",
+            "trainAudit":audit(train2),"developmentAudit":audit(dev2),
+            "alignedTarget":{"train":sum("boundary:aligned" in x for x in st),"development":sum("boundary:aligned" in x for x in sd)},
+            "results":experiment(train2,dev2,st,sd,np),
+            "limitations":["Single-character conversion can collapse distinct traditional forms and cannot resolve phrase-specific readings","Same source examples and lexical features in both conditions; original text and offsets unchanged"]}
     Path(a.report).write_text(json.dumps(report,ensure_ascii=False)+"\n",encoding="utf-8")
     print("SENSE_GRAMMAR "+json.dumps(report,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()
