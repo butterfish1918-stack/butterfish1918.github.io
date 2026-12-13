@@ -161,6 +161,27 @@ inline GenerationPlayback readGenerationPlayback(std::istream& in){
  for(size_t i=0;i<16;i++){p.mute[i]=readGenerationFlag(in);p.solo[i]=readGenerationFlag(in);p.committed[i]=readGenerationFlag(in);}
  size_t count=0;if(!(in>>count)||count>clipLimit)throw std::runtime_error("Invalid generation take count");for(size_t i=0;i<count;i++)p.active.push_back(readGenerationFlag(in));return p;
 }
+constexpr size_t generationHistoryLimit=16;
+struct GenerationNode {int parent=-1;std::string name,date;GenerationPlayback state;};
+struct GenerationHistory {std::vector<GenerationNode> nodes;size_t selected=0;};
+inline GenerationHistory generationHistoryFromPair(const GenerationPair& pair){
+ GenerationHistory h;h.nodes.push_back({-1,"Original multitrack",pair.date,pair.original});h.nodes.push_back({0,pair.name,pair.date,pair.reduced});h.selected=pair.reducedOn?1:0;return h;
+}
+inline void validateGenerationHistory(const GenerationHistory& h,size_t channels,const std::vector<ClipSpec>& clips,const GenerationPlayback& current){
+ if(h.nodes.empty()){if(h.selected)throw std::runtime_error("Invalid empty generation history");return;}
+ if(h.nodes.size()>generationHistoryLimit||h.selected>=h.nodes.size())throw std::runtime_error("Invalid generation history size or selection");
+ for(size_t i=0;i<h.nodes.size();i++){auto& n=h.nodes[i];if(n.name.empty()||n.name.size()>160||n.date.size()>80||(i==0?n.parent!=-1:n.parent<0||size_t(n.parent)>=i))throw std::runtime_error("Invalid generation ancestry or metadata");
+  validateGenerationPlayback(n.state,channels,clips);
+  if(i){auto& parent=h.nodes[size_t(n.parent)];validateGenerationPair({parent.state,n.state,true,n.name,n.date},channels,clips,n.state);}
+ }
+ if(!sameGenerationPlayback(h.nodes[h.selected].state,current))throw std::runtime_error("Generation history differs from project playback");
+}
+inline GenerationHistory appendGenerationNode(GenerationHistory h,const GenerationPlayback& original,const GenerationPlayback& reduced,const std::string& name,const std::string& date,size_t channels,const std::vector<ClipSpec>& clips){
+ if(h.nodes.empty()){h.nodes.push_back({-1,"Original multitrack",date,original});h.selected=0;}
+ else{for(auto& n:h.nodes){if(n.state.active.size()+1!=original.active.size())throw std::runtime_error("Generation history take list changed");n.state.active.push_back(false);}validateGenerationHistory(h,channels,clips,original);}
+ if(h.nodes.size()>=generationHistoryLimit)throw std::runtime_error("Generation history is full (16 states)");
+ h.nodes.push_back({int(h.selected),name,date,reduced});h.selected=h.nodes.size()-1;validateGenerationHistory(h,channels,clips,reduced);return h;
+}
 inline GenerationPlayback planReducedPlayback(const GenerationPlayback& original,size_t channels,int target,int destination,size_t reduction,const std::vector<BounceArchiveSource>& sources,const std::vector<ClipSpec>& clips,bool reclaim){
  if(original.active.size()!=clips.size()||target<0||size_t(target)>=channels||reduction>=clips.size()||!clips[reduction].take||clips[reduction].track!=target||clips[reduction].active||original.active[reduction]||!clips[reduction].batch.empty())throw std::runtime_error("Invalid inactive reduction take");
  for(size_t i=0;i<channels;i++)if(original.solo[i])throw std::runtime_error("Clear channel solos before reversible commitment");
