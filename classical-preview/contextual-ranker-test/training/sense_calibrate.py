@@ -86,10 +86,11 @@ def main():
     sel=predictions(model,selection,weight)
     gate,selected,trials=select(sel)
     confirm=measure(predictions(model,confirmation,weight),gate)
-    passed=bool(gate and confirm["rowWilsonLower"]>=TARGET and confirm["groupWilsonLower"]>=TARGET)
+    passed=bool(gate and confirm["asserted"]>=50 and confirm["rowWilsonLower"]>=TARGET and confirm["groupWilsonLower"]>=TARGET)
     # Fail closed: a gate that does not confirm is never treated as a certified rule.
-    diagnostic=measure(predictions(model,dev,weight),gate)
-    accepted=diagnostic if passed else measure(predictions(model,dev,weight),None)
+    development_predictions=predictions(model,dev,weight)
+    diagnostic=measure(development_predictions,gate)
+    accepted=diagnostic if passed else measure(development_predictions,None)
     report={"format":"athenaeum-cwn-confidence-research","schema":1,"targetPrecision":TARGET,"targetCoverage":COVERAGE,
             "sourceSha256":hashlib.sha256(Path(a.train).read_bytes()).hexdigest(),
             "partitions":{"fit":len(fitting),"selection":len(selection),"confirmation":len(confirmation),"development":len(dev)},
