@@ -5,7 +5,9 @@ import hashlib
 import json
 import math
 from pathlib import Path
-from sense_learn import signature
+from sense_learn import signature,occurrence
+import unicodedata
+import re
 from sense_discriminative import vector
 
 # These are UD annotation targets, not Athenaeum construction IDs.
@@ -25,6 +27,35 @@ def read_rows(path):
             rows.append({"word":word,"text":marked,"group":key,"label":f[3]+":"+f[7]})
     return rows
 
+def structural_vector(word,text):
+    f=vector(word,text)
+    pair=occurrence(word,text)
+    if pair is None:return f
+    l,r=pair
+    hard=r"[。！？；!?;\n]"
+    soft=r"[，、：,：:]"
+    # Clause position and character categories are observed, never gold parse information.
+    left=re.split(hard+"|"+soft,l)[-1]
+    right=re.split(hard+"|"+soft,r)[0]
+    def bucket(n):return str(n) if n<4 else "4-7" if n<8 else "8+"
+    def kind(c):
+        if not c:return "edge"
+        if re.fullmatch(hard,c):return "sentence-break"
+        if re.fullmatch(soft,c):return "clause-break"
+        return unicodedata.category(c)[0]
+    for side,part in (("L",l[::-1]),("R",r)):
+        for i in range(4):
+            f[f"structure:{side}:{i}:{kind(part[i:i+1])}"]=1.
+    for side,part in (("L",left),("R",right)):
+        f[f"clause:{side}:{bucket(len(part))}"]=3.
+        f[f"clause:{side}:empty:{not part}"]=3.
+        f[f"clause:{side}:numeral:{bool(re.search('[一二三四五六七八九十两兩0-9]',part))}"]=1.
+    f["sentence:right:"+kind(r[:1])]=3.
+    f["sentence:left:"+kind(l[-1:])]=3.
+    # Structural features are hypotheses, not rules claiming grammatical meaning.
+    return f
+
+METHODS=("majority","lexical","balanced","structural","structural-balanced")
 def experiment(train,dev):
     import numpy as np
     from sklearn.feature_extraction import DictVectorizer
@@ -36,21 +67,20 @@ def experiment(train,dev):
     for word,examples in sorted(ev.items()):
         rows=by[word];counts=collections.Counter(r["label"] for r in rows)
         labels=collections.Counter(r["label"] for r in examples)
-        guesses={name:[] for name in ("majority","lexical","balanced")}
+        guesses={name:[] for name in METHODS}
         if not rows:
             for name in guesses:guesses[name]=[None]*len(examples)
         else:
             majority=min(counts,key=lambda k:(-counts[k],k))
             guesses["majority"]=[majority]*len(examples)
             if len(counts)==1:
-                guesses["lexical"]=guesses["majority"][:]
-                guesses["balanced"]=guesses["majority"][:]
+                for name in METHODS:guesses[name]=guesses["majority"][:]
             else:
-                v=DictVectorizer(sparse=True)
-                x=v.fit_transform([vector(word,r["text"]) for r in rows])
-                z=v.transform([vector(word,r["text"]) for r in examples])
                 y=[r["label"] for r in rows]
-                for name,balance in (("lexical",None),("balanced","balanced")):
+                for name,balance,extract in (("lexical",None,vector),("balanced","balanced",vector),("structural",None,structural_vector),("structural-balanced","balanced",structural_vector)):
+                    v=DictVectorizer(sparse=True)
+                    x=v.fit_transform([extract(word,r["text"]) for r in rows])
+                    z=v.transform([extract(word,r["text"]) for r in examples])
                     model=LogisticRegression(C=2.,class_weight=balance,max_iter=400,random_state=0).fit(x,y)
                     guesses[name]=model.predict(z).tolist()
         results={}
