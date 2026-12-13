@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02"]
 permissions:
   contents: read
 jobs:
@@ -125,6 +125,55 @@ jobs:
                   assert page.evaluate("window.__firebase_config") == '{}'
                   assert not errors, errors
                   print('Authoring, export, persistence and Mandarin card isolation passed',size,flush=True)
+                  page.get_by_label('Revised guided interpretation',exact=True).fill('The authorities abolish the provision.')
+                  btn('以省併繁文之故').click()
+                  btn('Reveal foundation explanation').click()
+                  expect(page.get_by_text('Constructed example (not a historical source)',exact=True)).to_be_visible()
+                  page.get_by_label('Personal construction note',exact=True).fill('I misread 以 as an instrument.')
+                  btn('Save construction note').click()
+                  expect(page.get_by_text('Construction saved to notebook.',exact=True)).to_be_visible()
+                  btn('Foundations').click()
+                  btn('Recovering omitted subjects').click()
+                  btn('Reveal foundation explanation').click()
+                  page.get_by_label('Personal construction note',exact=True).fill('Recover the actor from context.')
+                  btn('Save construction note').click()
+                  btn('Construction notebook').click()
+                  expect(page.get_by_text('I misread 以 as an instrument.',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Recover the actor from context.',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export construction notebook (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert '以省併繁文之故' in exported and 'I misread 以 as an instrument.' in exported and 'Constructed practice:' in exported
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  expect(page.get_by_label('Revised guided interpretation',exact=True)).to_have_value('The authorities abolish the provision.')
+                  expect(page.get_by_label('Your initial reading',exact=True)).to_have_value('A condition and its consequence.')
+                  btn('Open Classical review in PAIN').click()
+                  btn('Construction practice').click()
+                  btn('Practice item 1').click()
+                  expect(page.get_by_text('以舟楫不足之故未能渡河',exact=True)).to_be_visible()
+                  expect(page.get_by_text('I misread 以 as an instrument.',exact=True)).to_have_count(0)
+                  expect(page.get_by_text('以省併繁文之故',exact=True)).to_have_count(0)
+                  expect(btn('Reveal construction feedback')).to_be_disabled()
+                  page.get_by_label('Construction practice attempt',exact=True).fill('They could not cross because of insufficient boats.')
+                  btn('Reveal construction feedback').click()
+                  expect(page.get_by_text('I misread 以 as an instrument.',exact=False)).to_be_visible()
+                  page.get_by_label('Revised construction interpretation',exact=True).fill('The implied subject is not named.')
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Open Classical review in PAIN').click()
+                  btn('Construction practice').click()
+                  btn('Practice item 1 · completed').click()
+                  expect(page.get_by_label('Construction practice attempt',exact=True)).to_have_value('They could not cross because of insufficient boats.')
+                  expect(page.get_by_label('Revised construction interpretation',exact=True)).to_have_value('The implied subject is not named.')
+                  btn('Historical transfer review').click()
+                  expect(page.get_by_label('Your review attempt',exact=True)).to_have_value('If escape is feared, establish workshops.')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.2 selection, foundations, notebook export, cold practice and revisions passed',size,flush=True)
                   context.close()
               browser.close()
           PY

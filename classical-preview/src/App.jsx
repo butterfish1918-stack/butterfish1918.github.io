@@ -507,6 +507,100 @@ const classicalDownload = (text, filename) => {
     const a = document.createElement('a'); a.href=url; a.download=filename;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url),1000);
 };
+
+/* v0.2: foundations and selected constructions use optional fields in the
+   existing isolated archive. v0.1 records are not migrated or overwritten. */
+const CLASSICAL_FOUNDATIONS = [
+    {id:'conditional', label:'Conditional clauses · 若 / 如 … 則 …', selection:'若…則', quote:'若以省併繁文之故竟除虛擬死罪之條則不獨情法不得其平',
+     explanation:'若 and 如 can introduce a hypothetical condition; 則 marks the resulting assertion or recommendation. Do not assume that every occurrence of these characters performs this function.',
+     example:'若天雨則止', exampleMeaning:'If it rains, then stop.', cue:'Identify the premise and the consequence before translating either.',
+     practice:'若文書未備則俟其至', answer:'If the documents are not ready, then wait for them to arrive. 若 introduces the condition, 則 the consequence; the person instructed to wait is not named.'},
+    {id:'reason', label:'Giving a reason · 以 … 之故', selection:'以省併繁文之故', quote:'以省併繁文之故',
+     explanation:'以 introduces the reason or motivation here. 之故 turns the preceding expression into a reason: because of, or on account of. It need not always mean an instrument.',
+     example:'以道路不通之故', exampleMeaning:'Because the roads were impassable.', cue:'Locate what precedes 之故 and decide whether 以 expresses a reason or means.',
+     practice:'以舟楫不足之故未能渡河', answer:'Because there were insufficient boats and oars, [they] could not cross the river. The whole phrase before 未能 is the stated reason; the subject is supplied by context.'},
+    {id:'ellipsis', label:'Recovering omitted subjects', selection:'竟除虛擬死罪之條', quote:'竟除虛擬死罪之條',
+     explanation:'An overt subject is not required in every clause. Here the actor of 除 is inferred from the proposal: the authorities changing the law. Context constrains the inference; it does not always settle the exact identity.',
+     example:'聞報即遣使', exampleMeaning:'On hearing the report, [someone] immediately sent an envoy. The identity depends on context.', cue:'Find the verbs, then ask whose actions they describe. Do not invent a named person.',
+     practice:'守令得報即遣吏查驗', answer:'The local officials received the report and immediately sent clerks to investigate. 守令 is overt before 得報 and is understood again before 遣; the clerks are the people who investigate.'}
+];
+const foundationById = id => CLASSICAL_FOUNDATIONS.find(x=>x.id===id);
+const classicalNotebook = data => data.notebook && typeof data.notebook==='object' && !Array.isArray(data.notebook) ? data.notebook : {};
+const ClassicalFoundations = ({data,persist,mode}) => {
+    const notebook=classicalNotebook(data);
+    const [open,setOpen]=useState(null);
+    const [selected,setSelected]=useState('');
+    const [draft,setDraft]=useState('');
+    const [message,setMessage]=useState('');
+    const [practiceId,setPracticeId]=useState('');
+    const pick=(id)=>{setSelected(id);setDraft(notebook[id]?.note||'');setMessage('');};
+    const save=()=>{
+        if(!selected || !draft.trim())return;
+        const previous=notebook[selected]||{};
+        persist({notebook:{...notebook,[selected]:{...previous,note:draft.trim(),source:'justice-1907',savedAt:previous.savedAt||new Date().toISOString()}}});
+        setMessage('Construction saved to notebook.');
+    };
+    const updatePractice=(id,patch)=>{
+        const old=notebook[id];
+        if(!old)return;
+        persist({notebook:{...notebook,[id]:{...old,practice:{attempt:'',revealed:false,revision:'',...old.practice,...patch}}}});
+    };
+    const exportNotebook=()=>classicalDownload(CLASSICAL_FOUNDATIONS.filter(x=>notebook[x.id]).map(x=>{
+        const item=notebook[x.id], p=item.practice||{};
+        return [x.label,'Historical selection: '+x.quote,'Source: '+classicalGuided.work+' — '+classicalGuided.locator,classicalSourceURL(classicalGuided),'Personal note: '+item.note,'Constructed practice: '+x.practice,'First attempt: '+(p.attempt||''),'Revised interpretation: '+(p.revision||'')].join('\n');
+    }).join('\n\n---\n\n'),'classical-construction-notebook.txt');
+    if(mode==='practice'){
+        const entry=foundationById(practiceId), item=notebook[practiceId], p=item?.practice||{attempt:'',revealed:false,revision:''};
+        return <section style={classicalCard}>
+            <h2>Construction practice</h2><p>These new sentences are constructed for practice, not historical quotations. Choose a saved item by number; its note and explanation remain hidden until feedback.</p>
+            <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+                {CLASSICAL_FOUNDATIONS.filter(x=>notebook[x.id]).map((x,i)=><ClassicalButton key={x.id} aria-pressed={practiceId===x.id} onClick={()=>setPracticeId(x.id)}>Practice item {i+1}{notebook[x.id].practice?.revealed?' · completed':''}</ClassicalButton>)}
+            </div>
+            {!Object.keys(notebook).length && <p>Save a selection in Foundations or the guided reading first.</p>}
+            {entry && item && <>
+                <ClassicalChinese>{entry.practice}</ClassicalChinese>
+                <label>Construction practice attempt<textarea aria-label="Construction practice attempt" rows={4} style={classicalField} value={p.attempt||''} readOnly={!!p.revealed} onChange={e=>updatePractice(entry.id,{attempt:e.target.value})}/></label>
+                {!p.revealed?<ClassicalButton disabled={!p.attempt?.trim()} onClick={()=>updatePractice(entry.id,{revealed:true,reviewedAt:new Date().toISOString()})}>Reveal construction feedback</ClassicalButton>:<>
+                    <h3>{entry.label}</h3><p>{entry.answer}</p><p>{entry.explanation}</p>
+                    <p><strong>Historical selection: </strong><span lang="zh-Hant">{entry.quote}</span></p><p><strong>Personal note: </strong>{item.note}</p>
+                    <label>Revised interpretation<textarea aria-label="Revised construction interpretation" rows={3} style={classicalField} value={p.revision||''} onChange={e=>updatePractice(entry.id,{revision:e.target.value})}/></label>
+                    <p>First attempt retained. Revision is saved as you type.</p>
+                </>}
+            </>}
+        </section>;
+    }
+    if(mode==='notebook')return <section style={classicalCard}>
+        <h2>Personal construction notebook</h2><p>Saved by grammatical function, not by individual character.</p>
+        {data.saved && <div style={{borderBottom:'1px solid #44403c',paddingBottom:12,marginBottom:12}}><strong>Original historical transfer exercise</strong><p>{data.saved.note}</p><p>{data.saved.feedback?'Completed':'Awaiting review in PAIN'}</p></div>}
+        {!Object.keys(notebook).length && <p>No additional selections saved yet.</p>}
+        {CLASSICAL_FOUNDATIONS.filter(x=>notebook[x.id]).map(x=><div key={x.id} style={{borderBottom:'1px solid #44403c',padding:'12px 0'}}>
+            <h3>{x.label}</h3><ClassicalChinese>{x.quote}</ClassicalChinese><p>{notebook[x.id].note}</p><p>{notebook[x.id].practice?.revealed?'Practice completed':'Practice not yet completed'}</p>
+            <ClassicalSource passage={classicalGuided}/>
+            <ClassicalButton onClick={()=>pick(x.id)}>Edit note for {x.selection}</ClassicalButton>
+        </div>)}
+        {selected && <><label>Personal construction note<textarea aria-label="Personal construction note" style={classicalField} rows={3} value={draft} onChange={e=>setDraft(e.target.value)}/></label><ClassicalButton disabled={!draft.trim()} onClick={save}>Save construction note</ClassicalButton></>}
+        {message && <p role="status">{message}</p>}
+        {Object.keys(notebook).length>0 && <div style={{marginTop:12}}><ClassicalButton onClick={exportNotebook}>Export construction notebook (.txt)</ClassicalButton></div>}
+    </section>;
+    return <section style={classicalCard}>
+        <h2>{mode==='selection'?'Select a construction from this passage':'Classical foundations'}</h2>
+        <p>{mode==='selection'?'Choose an attested selection to record the particular difficulty.':'Three introductory patterns drawn from the guided memorial, with separately labelled constructed examples.'}</p>
+        <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
+            {CLASSICAL_FOUNDATIONS.map(x=><ClassicalButton key={x.id} aria-pressed={selected===x.id} onClick={()=>{pick(x.id);setOpen(null);}}>{mode==='selection'?x.selection:x.label}</ClassicalButton>)}
+        </div>
+        {selected && <div style={{marginTop:16}}>
+            <h3>{foundationById(selected).label}</h3>
+            <ClassicalChinese>{foundationById(selected).quote}</ClassicalChinese>
+            <ClassicalButton aria-expanded={open===selected} onClick={()=>setOpen(open===selected?null:selected)}>{open===selected?'Hide foundation explanation':'Reveal foundation explanation'}</ClassicalButton>
+            {open===selected && <><p>{foundationById(selected).explanation}</p><p><strong>Constructed example (not a historical source)</strong></p><ClassicalChinese>{foundationById(selected).example}</ClassicalChinese><p>{foundationById(selected).exampleMeaning}</p><p>{foundationById(selected).cue}</p></>}
+            <label>Personal construction note<textarea aria-label="Personal construction note" style={classicalField} rows={3} value={draft} onChange={e=>setDraft(e.target.value)}/></label>
+            <ClassicalButton disabled={!draft.trim()} onClick={save}>Save construction note</ClassicalButton>
+            {message && <p role="status">{message}</p>}
+        </div>}
+        {mode!=='selection' && <ClassicalSource passage={classicalGuided}/>}
+    </section>;
+};
+
 const ClassicalDesk = ({view,navigate}) => {
     const [initial] = useState(classicalRead);
     const [data,setData] = useState(initial.data);
@@ -516,6 +610,7 @@ const ClassicalDesk = ({view,navigate}) => {
     const [authoring,setAuthoring] = useState(false);
     const [draft,setDraft] = useState({title:'',source:'',text:'',hint1:'',hint2:''});
     const [audioStatus,setAudioStatus] = useState('');
+    const [panel,setPanel]=useState('main');
     const speech = useRef(null);
     useEffect(() => () => {if (speech.current) window.speechSynthesis?.cancel();},[]);
     const persist = patch => {
@@ -557,7 +652,10 @@ const ClassicalDesk = ({view,navigate}) => {
         <h1 className="font-heading" style={{color:'#f5f5f4',fontSize:30,margin:'0 0 6px'}}>{review?'PAIN · Classical review':'Athenaeum · Classical Desk'}</h1>
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
-        {review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        <nav aria-label="Classical workspaces" style={{display:'flex',flexWrap:'wrap',gap:8,margin:'12px 0 18px'}}>
+            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['notebook','Construction notebook']]:[['main','Guided reading'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
+        </nav>
+        {panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -597,6 +695,11 @@ const ClassicalDesk = ({view,navigate}) => {
                         <ClassicalButton disabled={!note.trim()} onClick={()=>persist({saved:{attempt:'',feedback:false,...data.saved,note:note.trim(),construction:classicalGuided.construction,sourceId:'justice-1907',transferId:'cangue-reform'}})}>Save this for another text</ClassicalButton>
                         {data.saved && <p role="status">Saved for Classical review in PAIN. {data.saved.feedback?'Review completed.':'An unseen passage is ready.'}</p>}
                     </div>
+                    <section style={{marginTop:24,borderTop:'1px solid #44403c',paddingTop:14}}>
+                        <h3>Wrong-turn replay</h3><p>Your first reading remains unchanged. Reconsider which words introduce the condition and its consequence, and who performs the action.</p>
+                        <label>Revised guided interpretation<textarea aria-label="Revised guided interpretation" rows={3} style={classicalField} value={data.revision||''} onChange={e=>persist({revision:e.target.value})}/></label>
+                    </section>
+                    <ClassicalFoundations data={data} persist={persist} mode="selection"/>
                 </>}
             </section>
             <section style={classicalCard}>
@@ -2724,7 +2827,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.2 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
