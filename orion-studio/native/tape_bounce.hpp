@@ -63,6 +63,21 @@ inline BounceWindow bounceOutputWindow(uint64_t pos,int n,uint64_t frames,int la
 inline void blendBounceInsert(float* l,float* r,const float* dryL,const float* dryR,int n,float wet){
  for(int i=0;i<n;i++){l[i]=wet==0?dryL[i]:wet==1?l[i]:dryL[i]*(1-wet)+l[i]*wet;r[i]=wet==0?dryR[i]:wet==1?r[i]:dryR[i]*(1-wet)+r[i]*wet;}
 }
+struct ReductionRms {
+ double energy=0;uint64_t frames=0;
+ void add(const float* l,const float* r,int n){
+  if(n<0)throw std::runtime_error("Invalid audition block");
+  for(int i=0;i<n;i++){if(!std::isfinite(l[i])||!std::isfinite(r[i]))throw std::runtime_error("Invalid audition sample");energy+=double(l[i])*l[i]+double(r[i])*r[i];}
+  frames+=uint64_t(n);
+ }
+ double rms()const{return frames?std::sqrt(energy/(2.*double(frames))):0.;}
+};
+inline std::array<float,2> reductionMatch(double a,double b){
+ if(!std::isfinite(a)||!std::isfinite(b)||a<0||b<0)throw std::runtime_error("Invalid audition RMS");
+ // Never amplify either version; don't silence a usable version to match silence.
+ if(a<1e-8||b<1e-8)return {1,1};
+ return {float(std::min(1.,b/a)),float(std::min(1.,a/b))};
+}
 inline float bouncePeak(const float* l,const float* r,int n){
  float peak=0;for(int i=0;i<n;i++){if(!std::isfinite(l[i])||!std::isfinite(r[i]))throw std::runtime_error("Invalid reduction sample");peak=std::max({peak,std::abs(l[i]),std::abs(r[i])});}return peak;
 }

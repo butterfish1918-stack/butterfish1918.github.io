@@ -1745,23 +1745,52 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   setInfo("Bounce archived; original recordings and tape assignments unchanged. "+file.getFullPathName());
   if(audition){try{ReviewPlan p;p.rate=rate;p.frames=frames;p.paths.push_back(file.getFullPathName().toStdString());p.window.first=0;p.window.last=frames;startBatchReview(p,1.f);setInfo("Auditioning archived bounce: "+file.getFullPathName());}catch(const std::exception& e){setInfo("Bounce saved; audition unavailable: "+juce::String(e.what()));}}
  }
+ struct ReductionPreview {
+  juce::File folder;std::array<juce::File,2> files;std::array<double,2> rms{};std::array<float,2> gains{1,1};double rate=0;uint64_t frames=0;
+  ~ReductionPreview(){if(folder!=juce::File())folder.deleteRecursively();}
+ };
+ std::shared_ptr<ReductionPreview> playingReductionPreview;
+ std::shared_ptr<ReductionPreview> prepareReductionPreview(const std::vector<int>& positions,int destination,bool mono,const orion::BounceMix& mix){
+  if(!mixEditable()||transport||countIn.active||reviewPlaying)throw std::runtime_error("Stop playback before preparing the audition");
+  auto frozen=captureReductionChain(mix.recordingChain);auto p=std::make_shared<ReductionPreview>();p->rate=sampleRate;p->frames=uint64_t(std::floor(session.bars*16*15./session.bpm*p->rate));
+  auto parent=juce::File::getSpecialLocation(juce::File::tempDirectory);auto free=parent.getBytesFreeOnVolume();if(free>=0&&uint64_t(free)<p->frames*12+65536)throw std::runtime_error("Insufficient temporary disk space");
+  auto folder=parent.getChildFile("ORION Reduction Audition "+juce::Uuid().toString());if(folder.exists()||!folder.createDirectory().wasOk())throw std::runtime_error("Cannot create temporary audition directory");p->folder=folder;
+  for(int i=0;i<2;i++){
+   p->files[i]=folder.getChildFile(i==0?"A - clean.wav":"B - processed.wav");
+   std::unique_ptr<juce::OutputStream> stream=p->files[i].createOutputStream();if(!stream)throw std::runtime_error("Cannot create audition WAV");
+   juce::WavAudioFormat format;auto writer=format.createWriterFor(stream,juce::AudioFormatWriterOptions{}.withSampleRate(p->rate).withNumChannels(2).withBitsPerSample(24));if(!writer)throw std::runtime_error("Cannot create audition writer");
+   auto version=mix;ReductionChain empty;if(i==0){version.recordingChain=-1;version.insertMix={0,0,0,0};}
+   processTapeReduction(positions,destination,mono,version,writer.get(),i==0?&empty:&frozen);writer.reset();
+   auto reader=openWave(p->files[i]);if(reader->numChannels!=2||reader->sampleRate!=p->rate||uint64_t(reader->lengthInSamples)!=p->frames)throw std::runtime_error("Audition WAV verification failed");
+   juce::AudioBuffer<float> buffer(2,8192);orion::ReductionRms rms;
+   for(uint64_t pos=0;pos<p->frames;){int n=int(std::min<uint64_t>(8192,p->frames-pos));if(!reader->read(&buffer,0,n,juce::int64(pos),true,true))throw std::runtime_error("Cannot measure audition WAV");rms.add(buffer.getReadPointer(0),buffer.getReadPointer(1),n);pos+=uint64_t(n);}
+   p->rms[i]=rms.rms();
+  }
+  p->gains=orion::reductionMatch(p->rms[0],p->rms[1]);return p;
+ }
+ void playReductionPreview(const std::shared_ptr<ReductionPreview>& p,int version,bool matched){
+  if(!p||version<0||version>1||sampleRate!=p->rate||!mixEditable())throw std::runtime_error("Audition unavailable; prepare again");
+  ReviewPlan plan;plan.rate=p->rate;plan.frames=p->frames;plan.paths.push_back(p->files[size_t(version)].getFullPathName().toStdString());plan.window.first=0;plan.window.last=p->frames;
+  startBatchReview(plan,matched?p->gains[size_t(version)]:1.f);playingReductionPreview=p;
+  setInfo(juce::String(version?"Reduction B / processed":"Reduction A / clean")+(matched?" / RMS matched (attenuation only)":" / original level"));
+ }
  void showTapeBounce(){
   if(!mixEditable()){setInfo("Open a session and finish recording first.");return;}
   auto safe=juce::Component::SafePointer<Player>(this);auto rev=clipRevision;auto baseline=tapeSheet;auto counts=orion::tapeOccupancy(baseline,session.tracks.size());
   if(!baseline.capacity){setInfo("Save a tape track sheet before planning a reduction.");return;}
   std::vector<juce::String> names;for(size_t i=0;i<session.tracks.size();i++)names.push_back(juce::String(int(i+1))+" / "+(i<trackNames.size()?juce::String(trackNames[i]):juce::String("Channel")));
   struct Panel final:juce::Component{
-   juce::Label notice,status,head,masterLabel,outputLabel;juce::ComboBox destination,recordingChain;juce::ToggleButton mono{"Dual mono"},audition{"Audition saved WAV"};juce::TextButton render{"Render to archive"},measure{"Measure peak"};
+   juce::Label notice,status,head,masterLabel,outputLabel;juce::ComboBox destination,recordingChain;juce::ToggleButton mono{"Dual mono"},audition{"Audition saved WAV"};juce::TextButton render{"Render to archive"},measure{"Measure peak"},prepare{"Prepare A/B"},playA{"Play A / clean"},playB{"Play B / processed"};juce::ToggleButton matched{"RMS match"};std::shared_ptr<ReductionPreview> preview;
    juce::Slider master,output;std::array<juce::Slider,4> wet;std::array<juce::Label,4> wetLabels;std::array<juce::ToggleButton,24> sources;std::array<juce::Slider,16> levels,pans;std::array<juce::ToggleButton,16> mutes,inverts;std::array<juce::Label,16> labels;
    orion::TapeSheet sheet;std::vector<juce::String> names;
-   std::function<void(std::vector<int>,int,bool,bool,orion::BounceMix)> action;std::function<float(std::vector<int>,int,bool,orion::BounceMix)> meter;
-   Panel(orion::TapeSheet s,std::array<int,25> counts,std::vector<juce::String> n,std::function<void(std::vector<int>,int,bool,bool,orion::BounceMix)> fn,std::function<float(std::vector<int>,int,bool,orion::BounceMix)> m):sheet(s),names(std::move(n)),action(std::move(fn)),meter(std::move(m)){
-    for(auto* x:std::array<juce::Component*,13>{&notice,&status,&destination,&mono,&audition,&render,&measure,&master,&head,&masterLabel,&recordingChain,&output,&outputLabel})addAndMakeVisible(*x);
+   std::function<void(std::vector<int>,int,bool,bool,orion::BounceMix)> action;std::function<float(std::vector<int>,int,bool,orion::BounceMix)> meter;std::function<std::shared_ptr<ReductionPreview>(std::vector<int>,int,bool,orion::BounceMix)> prep;std::function<void(const std::shared_ptr<ReductionPreview>&,int,bool)> playPreview;
+   Panel(orion::TapeSheet s,std::array<int,25> counts,std::vector<juce::String> n,std::function<void(std::vector<int>,int,bool,bool,orion::BounceMix)> fn,std::function<float(std::vector<int>,int,bool,orion::BounceMix)> m,std::function<std::shared_ptr<ReductionPreview>(std::vector<int>,int,bool,orion::BounceMix)> pr,std::function<void(const std::shared_ptr<ReductionPreview>&,int,bool)> pl):sheet(s),names(std::move(n)),action(std::move(fn)),meter(std::move(m)),prep(std::move(pr)),playPreview(std::move(pl)){
+    for(auto* x:std::array<juce::Component*,17>{&notice,&status,&destination,&mono,&audition,&render,&measure,&master,&head,&masterLabel,&recordingChain,&output,&outputLabel,&prepare,&playA,&playB,&matched})addAndMakeVisible(*x);
     notice.setText("Active full-length WAVs only. Fixed 1/N source scale; no automatic normalization. Pan is stereo balance only.",juce::dontSendNotification);
     head.setText("Channel / tape position               Source trim (dB)                Balance L/R                 Mute     Polarity",juce::dontSendNotification);
     masterLabel.setText("Master trim (dB)",juce::dontSendNotification);master.setRange(-48,0,.1);master.setValue(0);master.setTextBoxStyle(juce::Slider::TextBoxRight,false,64,22);
     audition.setToggleState(true,juce::dontSendNotification);
-    auto changed=[this]{status.setText("Settings changed; measure again.",juce::dontSendNotification);};
+    auto changed=[this]{preview.reset();playA.setEnabled(false);playB.setEnabled(false);status.setText("Settings changed; measure or prepare A/B again.",juce::dontSendNotification);};
     recordingChain.addItem("No reduction inserts (clean)",1);for(size_t i=0;i<names.size();i++)recordingChain.addItem("Copy recording inserts: "+names[i],int(i+2));recordingChain.setSelectedId(1,juce::dontSendNotification);recordingChain.onChange=changed;recordingChain.setTooltip("Independent stereo VST3 copies; bounded constant latency, no automation or sidechains; fixed output duration.");
     outputLabel.setText("Output trim (dB)",juce::dontSendNotification);output.setRange(-48,0,.1);output.setValue(0);output.setTextBoxStyle(juce::Slider::TextBoxRight,false,60,22);output.onValueChange=changed;
     for(size_t i=0;i<wet.size();i++){addAndMakeVisible(wet[i]);addAndMakeVisible(wetLabels[i]);wetLabels[i].setText("Insert "+juce::String(int(i+1))+" wet scale %",juce::dontSendNotification);wet[i].setRange(0,100,1);wet[i].setValue(100);wet[i].setTextBoxStyle(juce::Slider::TextBoxRight,false,48,22);wet[i].onValueChange=changed;}
@@ -1770,17 +1799,20 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
      levels[i].setRange(-48,12,.1);levels[i].setValue(0);levels[i].setTextBoxStyle(juce::Slider::TextBoxRight,false,55,22);pans[i].setRange(-1,1,.01);pans[i].setValue(0);pans[i].setTextBoxStyle(juce::Slider::TextBoxRight,false,48,22);mutes[i].setButtonText("M");inverts[i].setButtonText("Invert");
      levels[i].onValueChange=pans[i].onValueChange=changed;mutes[i].onClick=inverts[i].onClick=changed;}
     master.onValueChange=changed;destination.onChange=changed;mono.onClick=[this,changed]{for(size_t i=0;i<names.size();i++)pans[i].setEnabled(!mono.getToggleState());changed();};
-    if(destination.getNumItems())destination.setSelectedItemIndex(0);else{render.setEnabled(false);measure.setEnabled(false);}
+    if(destination.getNumItems())destination.setSelectedItemIndex(0);else{render.setEnabled(false);measure.setEnabled(false);prepare.setEnabled(false);}
     measure.onClick=[this]{try{auto peak=meter(selection(),destination.getSelectedId(),mono.getToggleState(),settings());auto db=peak>0?juce::String(20*std::log10(peak),2)+" dBFS":juce::String("silence");status.setText("Sample peak: "+db+(peak>1?" | CLIPS: reduce trim":" | Within full scale"),juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};
     render.onClick=[this]{try{action(selection(),destination.getSelectedId(),mono.getToggleState(),audition.getToggleState(),settings());status.setText("Choose archive parent folder. No source changes.",juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};
-    setSize(1060,322+int((sheet.capacity+5)/6)*26+int(names.size())*30);
+    matched.setToggleState(true,juce::dontSendNotification);playA.setEnabled(false);playB.setEnabled(false);
+    prepare.onClick=[this]{try{preview.reset();playA.setEnabled(false);playB.setEnabled(false);preview=prep(selection(),destination.getSelectedId(),mono.getToggleState(),settings());playA.setEnabled(true);playB.setEnabled(true);auto db=[](double r){return r>1e-8?juce::String(20*std::log10(r),2)+" dBFS":juce::String("silence");};status.setText("A RMS "+db(preview->rms[0])+" / B RMS "+db(preview->rms[1])+((preview->rms[0]<1e-8||preview->rms[1]<1e-8)?" | silent version: matching disabled":" | ready for comparison"),juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};
+    auto listen=[this](int version){try{playPreview(preview,version,matched.getToggleState());}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};playA.onClick=[listen]{listen(0);};playB.onClick=[listen]{listen(1);};
+    setSize(1060,358+int((sheet.capacity+5)/6)*26+int(names.size())*30);
    }
    std::vector<int> selection()const{std::vector<int> out;for(int i=1;i<=sheet.capacity;i++)if(sources[size_t(i-1)].getToggleState())out.push_back(i);return out;}
    orion::BounceMix settings()const{orion::BounceMix mix;mix.masterDb=float(master.getValue());mix.recordingChain=recordingChain.getSelectedId()-2;mix.outputDb=float(output.getValue());for(size_t i=0;i<wet.size();i++)mix.insertMix[i]=float(wet[i].getValue()/100.);for(size_t i=0;i<names.size();i++)mix.strips[i]={float(levels[i].getValue()),float(pans[i].getValue()),mutes[i].getToggleState(),inverts[i].getToggleState()};return mix;}
    void resized()override{auto r=getLocalBounds().reduced(12);notice.setBounds(r.removeFromTop(30));auto row=r.removeFromTop(34);destination.setBounds(row.removeFromLeft(160).reduced(2));mono.setBounds(row.removeFromLeft(115));audition.setBounds(row.removeFromLeft(180));masterLabel.setBounds(row.removeFromLeft(130));master.setBounds(row.reduced(2));auto rackRow=r.removeFromTop(34);recordingChain.setBounds(rackRow.removeFromLeft(570).reduced(2));outputLabel.setBounds(rackRow.removeFromLeft(135));output.setBounds(rackRow.reduced(2));auto labelsRow=r.removeFromTop(26);auto knobs=r.removeFromTop(36);for(size_t i=0;i<wet.size();i++){int remaining=int(wet.size()-i);wetLabels[i].setBounds(labelsRow.removeFromLeft(labelsRow.getWidth()/remaining).reduced(2));wet[i].setBounds(knobs.removeFromLeft(knobs.getWidth()/remaining).reduced(2));}
     int w=r.getWidth()/6,top=r.getY();for(int i=0;i<sheet.capacity;i++)sources[size_t(i)].setBounds(r.getX()+(i%6)*w,top+(i/6)*26,w,26);r.removeFromTop(((sheet.capacity+5)/6)*26);head.setBounds(r.removeFromTop(26));
     for(size_t i=0;i<names.size();i++){auto line=r.removeFromTop(30);labels[i].setBounds(line.removeFromLeft(280));levels[i].setBounds(line.removeFromLeft(250));pans[i].setBounds(line.removeFromLeft(200));mutes[i].setBounds(line.removeFromLeft(65));inverts[i].setBounds(line);}
-    status.setBounds(r.removeFromTop(32));auto buttons=r.removeFromTop(36);measure.setBounds(buttons.removeFromLeft(160).reduced(2));render.setBounds(buttons.removeFromLeft(220).reduced(2));}
+    status.setBounds(r.removeFromTop(32));auto buttons=r.removeFromTop(36);measure.setBounds(buttons.removeFromLeft(160).reduced(2));render.setBounds(buttons.removeFromLeft(220).reduced(2));auto ab=r.removeFromTop(36);prepare.setBounds(ab.removeFromLeft(160).reduced(2));playA.setBounds(ab.removeFromLeft(170).reduced(2));playB.setBounds(ab.removeFromLeft(180).reduced(2));matched.setBounds(ab.removeFromLeft(150).reduced(2));}
   };
   auto valid=[safe,rev,baseline]{if(!safe||safe->clipRevision!=rev||!orion::sameTapeSheet(baseline,safe->tapeSheet))throw std::runtime_error("Session or tape sheet changed; reopen reduction panel");};
   auto panel=std::make_unique<Panel>(baseline,counts,names,[safe,valid](std::vector<int> positions,int dest,bool mono,bool audition,orion::BounceMix mix){
@@ -1788,7 +1820,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    auto rate=safe->sampleRate;auto frames=uint64_t(std::floor(safe->session.bars*16*15./safe->session.bpm*rate));orion::bounceTakeIndices(safe->tapeSheet,safe->session.tracks.size(),positions,dest,safe->audioClips,rate,frames);orion::validateBounceMix(mix);safe->captureReductionChain(mix.recordingChain);
    safe->chooser=std::make_unique<juce::FileChooser>("Choose bounce archive parent",juce::File::getSpecialLocation(juce::File::userMusicDirectory),"");
    safe->chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectDirectories,[safe,valid,positions,dest,mono,audition,mix](const juce::FileChooser& f){if(!safe||f.getResult()==juce::File())return;try{valid();safe->renderTapeBounce(positions,dest,mono,f.getResult(),audition,mix);}catch(const std::exception& e){safe->setInfo("Bounce failed; original sources unchanged. "+juce::String(e.what()));}});
-  },[safe,valid](std::vector<int> positions,int dest,bool mono,orion::BounceMix mix){valid();return safe->processTapeReduction(positions,dest,mono,mix);});
+  },[safe,valid](std::vector<int> positions,int dest,bool mono,orion::BounceMix mix){valid();return safe->processTapeReduction(positions,dest,mono,mix);},[safe,valid](std::vector<int> positions,int dest,bool mono,orion::BounceMix mix){valid();return safe->prepareReductionPreview(positions,dest,mono,mix);},[safe,valid](const std::shared_ptr<ReductionPreview>& p,int version,bool matched){valid();safe->playReductionPreview(p,version,matched);});
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION reduction mixing console";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
  }
  void showBatchReview(){
@@ -2441,7 +2473,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   }catch(...){countIn.clear();rehearsal=false;health.pluginFaults.fetch_add(1,std::memory_order_relaxed);renderFault=true;transport=false;if(printing)printing->failed=true;if(writer)recordingFault=true;b.clearActiveBufferRegion();}
  }
  void timerCallback() override {
-  finishPrint();serviceHardware();servicePassage();{const juce::ScopedTryLock l(lock);if(l.isLocked()&&!reviewReaders.empty()&&!reviewPlaying){reviewReaders.clear();setInfo(reviewFailed?"Take review stopped: WAV read failure.":"Take review finished.");}}
+  finishPrint();serviceHardware();servicePassage();{const juce::ScopedTryLock l(lock);if(l.isLocked()&&!reviewReaders.empty()&&!reviewPlaying){reviewReaders.clear();playingReductionPreview.reset();setInfo(reviewFailed?"Take review stopped: WAV read failure.":"Take review finished.");}}
   {const juce::ScopedTryLock l(lock);if(l.isLocked()){if(diskFault){setInfo("Disk playback underrun or WAV read failure; playback stopped. Check storage and restart.");}else if(renderFault&&!renderNotice){renderNotice=true;setInfo("Audio processing fault. Playback stopped; inspect plugins and diagnostics.");}else if(syncNotice){syncNotice=false;setInfo("Hardware synchronization interrupted by an audio dropout. Playback stopped; restart from the beginning.");}}}
   bool running=false,rec=false,counting=false;double countRemaining=0;double printPercent=-1;int printCount=0;double sr=48000;float peak=0,mp=0,pre=0,prms=0,postrms=0;bool clipped=false;int compensated=0;bool reportFault=false;{const juce::ScopedTryLock l(lock);if(l.isLocked()){running=transport;counting=countIn.active;countRemaining=countIn.active?double(countIn.total-countIn.frame)/sampleRate:0;rec=bool(writer);if(printing){printCount=int(printing->takes.size());printPercent=100;for(auto& t:printing->takes){printPercent=std::min(printPercent,100.0*t.written/t.total);if(t.dry)printPercent=std::min(printPercent,100.0*t.dryProgress.written/t.dryProgress.total);}}sr=sampleRate;peak=std::max(channels[chosenTrack].mix.peakL,channels[chosenTrack].mix.peakR);mp=masterPeak;pre=preMeter.peak;prms=preMeter.rms;postrms=postMeter.rms;clipped=overload;compensated=latencyPlan.total();if(latencyFault&&!latencyNotice){latencyNotice=true;reportFault=true;}}}
   if(reportFault)setInfo("Plugin latency changed. Playback stopped; press Play to recalculate alignment.");
