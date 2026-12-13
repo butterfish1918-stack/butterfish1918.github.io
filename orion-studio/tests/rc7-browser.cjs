@@ -39,6 +39,8 @@ const server=http.createServer((req,res)=>{
   const start=await cell(1,68).boundingBox(),end=await cell(5,64).boundingBox();
   await page.mouse.move(start.x+2,start.y+2);await page.mouse.down();await page.mouse.move(end.x+2,end.y+end.height-2,{steps:10});await page.mouse.up();
   assert.equal(await page.locator('.roll-note.sel').count(),2);
+  // A cancelled non-additive marquee restores the original selection.
+  await page.mouse.move(start.x+2,start.y+2);await page.mouse.down();await page.mouse.move(end.x+2,start.y+8,{steps:5});await page.locator('#pianoRoll').dispatchEvent('pointercancel');await page.mouse.up();assert.equal(await page.locator('.roll-note.sel').count(),2);
   await page.locator('#rollCopy').click();await page.locator('.roll-head [data-step="8"]').click();await page.locator('#rollPaste').click();
   ns=await notes();assert.equal(ns.length,4);assert.ok(ns.some(n=>n.step===8&&n.pitch===65&&n.dur===2));
   const before=JSON.stringify(ns);await page.locator('#rollPaste').click();assert.equal(JSON.stringify(await notes()),before);assert.match(await page.locator('#status').innerText(),/collide/);

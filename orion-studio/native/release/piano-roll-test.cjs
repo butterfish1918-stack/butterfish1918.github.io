@@ -22,3 +22,5 @@ assert.equal(extra.boxRollNotes(notes,16,2,3,60,60).join(','),'0');
 const h=run([0,1],{kind:'humanize',seed:1977,amount:8});assert.equal(JSON.stringify(h),JSON.stringify(run([0,1],{kind:'humanize',seed:1977,amount:8})));assert.ok(Math.abs(h.selection[0].vel-90)<=8);assert.equal(h.selection[0].step,1);
 assert.equal(run([0,1],{kind:'accent',grid:1,amount:12}).selection[0].vel,102);assert.equal(notes[0].vel,90);
 console.log('Clipboard, rectangle selection, deterministic velocity humanisation and accents passed');
+
+const same=vm.runInNewContext(code+'\nsameRollNotes');assert.ok(same(notes,run([0],{kind:'move',steps:0,pitch:0}).notes));assert.equal(run([0],{kind:'velocity',delta:1}).notes[0].pitch,60);assert.equal(extra.boxRollNotes(notes,16,2,2,60,60).length,0);assert.equal(extra.boxRollNotes(notes,16,1,3,61,60).length,0);console.log('Stable order, zero-area rectangle and no-op comparisons passed');

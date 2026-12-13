@@ -236,3 +236,9 @@ Calibration estimates the observed reference delay in an existing WAV (includes 
 | E41 | Uninstall test build | Only test binaries and shortcuts removed; project and application-data files retained |
 
 The private installer is non-ASIO (standard Windows audio backends), unsigned and intended for disposable project copies. The ASIO experiment remains compile-only pending distribution review. Plugin vendor settings and explicitly selected project files are not sandboxed. Tests E01–E41 remain hands-on until recorded against the exact build.
+
+## RC7 preflight audit corrections
+
+- Empty/zero-width marquee selects nothing; cancelling restores the previous selection. No-op note edits do not create undo entries; ordinary edits preserve note order and keyboard focus.
+- A newer incoming MIDI transport command takes precedence over an older command requeued after lock contention. Pending file selection and active scans do not apply external transport or fader edits.
+- Discovery checkpoint write failures stop the scan with an explicit error; previous persisted results remain. Re-run scan after correcting the storage problem. No automatic quarantine bypass.
