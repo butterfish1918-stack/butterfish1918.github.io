@@ -61,3 +61,8 @@ Automated fixtures cover stable slot mapping, transition-choice/failed-save gati
 | D04 | Switch back to Windows Audio, disconnect/reconnect interface | Explicit status; no unnoticed input substitution or resumed capture |
 
 Device recall, mono capture, meters and take naming are not implemented by this build flag. Hardware tests remain blocked until a suitable test executable and Windows hardware session are available.
+
+| D05 | Choose a driver, physical channels, rate and buffer; click Use and remember, restart | Exact approved configuration restored; no automatic replacement of input or driver |
+| D06 | Unplug a saved interface before launch or during disposable capture | No unapproved audio processing or capture; previous profile retained; interrupted recording remains flagged |
+| D07 | Change channels in Audio device without Use and remember; then approve explicitly | Changed route stays muted until approved; explicit approval writes local profile; no project modification |
+| D08 | Corrupt a disposable local Audio device v1.xml profile | No automatic device fallback; settings accessible; explicit approval replaces invalid profile |

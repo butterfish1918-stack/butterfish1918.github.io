@@ -59,6 +59,7 @@
 #include "archive_album_panel.hpp"
 #include "archive_assembly_panel.hpp"
 #include "device_watch.hpp"
+#include "device_profile.hpp"
 #include "plugin_crash_journal.hpp"
 #include "archive_cd_panel.hpp"
 #include <fstream>
@@ -153,7 +154,10 @@ class WaveWriteAhead final:private juce::TimeSliceClient {
  }
  void promote(const juce::File& destination){if(destination.exists()||!partial.moveFileTo(destination))throw std::runtime_error("Cannot finalize take WAV");}
 };
-class Player final : public juce::AudioAppComponent, private juce::Timer, private juce::MidiInputCallback {
+class Player final : public juce::Component, public juce::AudioSource, private juce::Timer, private juce::MidiInputCallback {
+ juce::AudioDeviceManager deviceManager;juce::AudioSourcePlayer audioSourcePlayer;
+ std::unique_ptr<juce::XmlElement> approvedDevice;std::atomic<bool> routeApproved{false};
+ juce::String routeNotice="Audio device not yet approved";
  juce::TextButton open{"Open session"},play{"Play"},stop{"Stop"},settings{"Audio device"},loadPlugin{"Plugin library"},pluginUI{"Plugin editor"},unload{"Unload plugin"},record{"Record WAV"},endRecord{"Stop recording"},saveRackButton{"Save rack"},openRackButton{"Open trusted rack"},paramSet{"Apply curve"},paramClear{"Clear curve"},importAudio{"Import WAV"},editAudio{"Audio clips"},printTake{"Commit to WAV"},toggleTake{"Source / take"},layerEdit{"Layer settings"},outputEdit{"Mic outputs"},performerEdit{"Performer"},sidechainEdit{"Sidechain"},masterEdit{"Control room"},groupEdit{"Group buses"},multiPrint{"Recording desk"},bleedEdit{"Bleed"},roomEdit{"Live room"},tapeEdit{"Tape machine"},micEdit{"Mic locker"},soundEdit{"Soundcheck"},takeEdit{"Takes / comp"},sessionEdit{"Session / studio"},hardwareEdit{"Hardware MIDI"},healthEdit{"Diagnostics"},salvageEdit{"Recover WAVs"},assetEdit{"Audio assets"},mixEdit{"Mix history"},pluginCompare{"Plugin A/B"},effectCompare{"Effect audition"},safeRackButton{"Safe rack"},pluginInventory{"Plugin inventory"},chainPreset{"Chain presets"},timelineEdit{"Audio timeline"},clickEdit{"Monitor click"},rehearse{"Rehearse / count-in"},punchEdit{"Punch passage"},compEdit{"Graphical comp"},patchEdit{"Studio patchbay"},insertEdit{"Insert chain"},transferEdit{"Copy / move insert"},batchReampEdit{"Reamp take batch"},batchReviewEdit{"Compare takes"},snapshotEdit{"Recording setups"},profileEdit{"Studio workflow"},eraDeskEdit{"Era desk"},methodEdit{"Production method"},historicalEdit{"Era equipment"};
 #if ORION_EMBEDDED
  std::unique_ptr<ComposerView> composer;
@@ -259,9 +263,57 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   orion::validateMix(state,session.tracks.size());resetLocked();masterGain=state.master;mastering=state.mastering;
   for(int g=0;g<4;g++)groups[g].settings=state.groups[g];for(size_t i=0;i<state.channels.size();i++){auto& c=channels[i];auto& m=state.channels[i];c.mix.gain=m.gain;c.mix.pan=m.pan;c.mix.send=m.send;c.mix.mute=m.mute;c.mix.solo=m.solo;c.group=m.group;}refreshMixer();
  }
+ static juce::File deviceProfileFile(){return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ORION Studio").getChildFile("Audio device v1.xml");}
+ std::unique_ptr<juce::XmlElement> activeDeviceProfile(){
+  auto* dev=deviceManager.getCurrentAudioDevice();if(!dev||!dev->isOpen())return {};
+  auto s=deviceManager.getAudioDeviceSetup();auto x=std::make_unique<juce::XmlElement>("DEVICESETUP");
+  x->setAttribute("orionProfileVersion",1);x->setAttribute("deviceType",dev->getTypeName());x->setAttribute("audioInputDeviceName",s.inputDeviceName);x->setAttribute("audioOutputDeviceName",s.outputDeviceName);
+  x->setAttribute("audioDeviceRate",dev->getCurrentSampleRate());x->setAttribute("audioDeviceBufferSize",dev->getCurrentBufferSizeSamples());
+  auto in=dev->getActiveInputChannels(),out=dev->getActiveOutputChannels();
+  x->setAttribute("audioDeviceInChans",in.toString(2));x->setAttribute("audioDeviceOutChans",out.toString(2));
+  auto names=[](const juce::StringArray& all,const juce::BigInteger& bits){juce::StringArray selected;for(int i=0;i<all.size();++i)if(bits[i])selected.add(juce::String(i)+":"+all[i]);return selected.joinIntoString("\n");};
+  x->setAttribute("orionInputNames",names(dev->getInputChannelNames(),in));x->setAttribute("orionOutputNames",names(dev->getOutputChannelNames(),out));return x;
+ }
+ bool audioReady()const noexcept{return routeApproved.load()&&deviceWatch.ready(orion::deviceMillis());}
+ void refreshDeviceApproval(){
+  auto current=activeDeviceProfile();bool match=approvedDevice&&current&&orion::sameDeviceProfile(*approvedDevice,*current);
+  bool was=routeApproved.exchange(match);
+  if(!match){routeNotice="Audio route unapproved — open Audio device and Use and remember";if(was){if(captureActive.load())recordingFault=true;const juce::ScopedLock l(lock);resetLocked();setInfo(routeNotice);}}
+  else routeNotice="Approved audio route";
+ }
+ void initializeAudioProfile(){
+  try{approvedDevice=orion::readDeviceProfile(deviceProfileFile());if(approvedDevice){
+   auto type=approvedDevice->getStringAttribute("deviceType");bool found=false;
+   for(auto* available:deviceManager.getAvailableDeviceTypes())if(available->getTypeName()==type){found=true;break;}
+   if(!found)throw std::runtime_error("Saved audio driver unavailable");
+   auto error=deviceManager.initialise(0,2,approvedDevice.get(),false);if(error.isNotEmpty())throw std::runtime_error(error.toStdString());
+   auto actual=activeDeviceProfile();if(!actual||!orion::sameDeviceProfile(*approvedDevice,*actual))throw std::runtime_error("Saved device or channel layout changed");
+  }else{auto error=deviceManager.initialise(0,2,nullptr,false);if(error.isNotEmpty())throw std::runtime_error(error.toStdString());auto actual=activeDeviceProfile();if(actual&&actual->getStringAttribute("audioDeviceInChans")=="0"&&orion::validDeviceProfile(*actual))approvedDevice=std::move(actual);}
+  }catch(const std::exception& e){deviceManager.closeAudioDevice();setInfo("Audio recall failed: "+juce::String(e.what())+". Open Audio device to select hardware.");}
+  deviceManager.addAudioCallback(&audioSourcePlayer);audioSourcePlayer.setSource(this);refreshDeviceApproval();
+ }
+ void rememberActiveDevice(){
+  if(captureActive.load()||printing||saveHold())throw std::runtime_error("Stop active work first");
+  auto x=activeDeviceProfile();if(!x||!orion::validDeviceProfile(*x))throw std::runtime_error("Open a valid device with two outputs and at most two inputs first");
+  juce::InterProcessLock fileLock("ORION-audio-device-profile-v1");if(!fileLock.enter(0))throw std::runtime_error("Another ORION instance is saving audio settings");
+  orion::writeDeviceProfile(deviceProfileFile(),*x);approvedDevice=std::move(x);refreshDeviceApproval();setInfo("Audio device approved and remembered locally.");
+ }
+ void showAudioDeviceSettings(){
+  if(printing||captureActive.load()||saveHold()||scanActive||loadingPlugin){setInfo("Finish recording, printing, scanning or saving before changing audio devices.");return;}
+  {const juce::ScopedLock l(lock);resetLocked();}
+  struct Panel final:juce::Component{
+   juce::AudioDeviceSelectorComponent selector;juce::TextButton remember{"Use and remember"};juce::Label status;
+   Panel(juce::AudioDeviceManager& manager,std::function<void()> apply):selector(manager,0,2,2,2,false,false,true,false){
+    addAndMakeVisible(selector);addAndMakeVisible(remember);addAndMakeVisible(status);status.setText("Changed routes remain muted until approved.",juce::dontSendNotification);
+    remember.onClick=[this,apply]{try{apply();status.setText("Saved locally. Close to continue.",juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};setSize(570,470);
+   }
+   void resized()override{auto r=getLocalBounds().reduced(8);remember.setBounds(r.removeFromBottom(36));status.setBounds(r.removeFromBottom(35));selector.setBounds(r);}
+  };
+  auto safe=juce::Component::SafePointer<Player>(this);juce::DialogWindow::LaunchOptions o;o.content.setOwned(new Panel(deviceManager,[safe]{if(safe)safe->rememberActiveDevice();}));o.dialogTitle="Audio input / output";o.dialogBackgroundColour=juce::Colour(0xff222b28);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();
+ }
  void refreshStudioState(){
   juce::String io="No active device";if(auto* dev=deviceManager.getCurrentAudioDevice()){auto names=[](const juce::StringArray& list,const juce::BigInteger& bits){juce::StringArray out;for(int i=0;i<list.size();++i)if(bits[i])out.add(list[i]);return out.isEmpty()?juce::String("none"):out.joinIntoString(", ");};io=dev->getName()+" | IN "+names(dev->getInputChannelNames(),dev->getActiveInputChannels())+" | OUT "+names(dev->getOutputChannelNames(),dev->getActiveOutputChannels());}
-  const juce::ScopedTryLock l(lock);if(!l.isLocked())return;studioState.setText(io+"\n"+(captureActive.load()?"RECORDING":printing?"PRINTING":transport?"PLAYING":countIn.active?"COUNT-IN":reviewPlaying?"REVIEW":"STOPPED")+" | "+lastFullSave+" (changes not checked)",juce::dontSendNotification);
+  const juce::ScopedTryLock l(lock);if(!l.isLocked())return;studioState.setText(io+" | "+routeNotice+"\n"+(captureActive.load()?"RECORDING":printing?"PRINTING":transport?"PLAYING":countIn.active?"COUNT-IN":reviewPlaying?"REVIEW":"STOPPED")+" | "+lastFullSave+" (changes not checked)",juce::dontSendNotification);
  }
  void showTrackChain(){
   if(!loaded){setInfo("Open a project or send an arrangement first.");return;}auto safe=juce::Component::SafePointer<Player>(this);
@@ -320,7 +372,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    }
   }std::array<int,4> gl{};if(!groupLatencies(gl))throw std::runtime_error("Invalid group latency");auto gt=orion::planGroups(gl);for(int i=0;i<4;i++)reserveDelay(groups[i].align,gt.delay[i]);reserveDelay(directAlign,gt.maximum);groupTiming=gt;latencyPlan=plan;mixTiming=timing;eachSlot([&](Slot& sl,bool synth){if(!synth){int delay=(sl.audition.enabled||sl.wet<1.f)?slotLatency(sl):0;reserveDelay(sl.audition.reference,delay);sl.audition.latency=delay;if(sl.audition.enabled&&!sl.audition.bypass)sl.audition.clearMeters();}});
  }
- bool startLocked(bool sendHardware=true){if(!loaded||printing||vinylActive||scanActive||loadingPlugin||saveHold())return false;if(!deviceWatch.ready(orion::deviceMillis())){setInfo("Audio device unavailable; open Audio input / output and wait for callbacks.");return false;}resetLocked();try{eachSlot([&](Slot& sl,bool){captureBaselines(sl);});prepareLatency();prepareReadAhead();if(sendHardware)scheduleHardware();engine->start();transport=true;return true;}catch(const std::exception& e){resetLocked();setInfo("Playback not started: "+juce::String(e.what()));return false;}}
+ bool startLocked(bool sendHardware=true){if(!loaded||printing||vinylActive||scanActive||loadingPlugin||saveHold())return false;if(!audioReady()){setInfo("Audio device unavailable; open Audio input / output and wait for callbacks.");return false;}resetLocked();try{eachSlot([&](Slot& sl,bool){captureBaselines(sl);});prepareLatency();prepareReadAhead();if(sendHardware)scheduleHardware();engine->start();transport=true;return true;}catch(const std::exception& e){resetLocked();setInfo("Playback not started: "+juce::String(e.what()));return false;}}
 
 
  bool configurePlugin(juce::AudioPluginInstance& p,bool isInstrument){
@@ -1248,7 +1300,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
  }
  void beginPrintSelection(orion::PrintSelection selection,const juce::File& destination,bool batch,std::shared_ptr<const orion::AudioData> reamp={},int reampTrack=-1,std::string origin={},bool review=false,bool useCountIn=false,std::optional<PunchRequest> punch={},std::array<std::string,16> drySources={}){
   if(!loaded||loadingPlugin||scanActive||captureActive.load()||printing)throw std::runtime_error("Open an arrangement and stop recording or plugin discovery/loading first.");
-  if(!deviceWatch.ready(orion::deviceMillis()))throw std::runtime_error("Audio device unavailable or recovery pending");
+  if(!audioReady())throw std::runtime_error("Audio device unavailable or recovery pending");
   if(batch?!destination.isDirectory():destination.exists())throw std::runtime_error("Choose an existing folder or a new WAV filename.");
   const juce::ScopedLock l(lock);if(deferredCount())throw std::runtime_error("Resolve deferred plugins before committing recordings");if(passage.active||rehearsal||reviewPlaying)throw std::runtime_error("Stop rehearsal, passage audition or take review before committing a recording");if(auditionAltersSignal())throw std::runtime_error("Disable effect audition bypass and trim before committing a recording");double sr=sampleRate,seconds=session.bars*16*15.0/session.bpm;
   if(seconds>600)throw std::runtime_error("Print length exceeds ten minutes.");
@@ -2411,7 +2463,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   bool unavailable=false;eachSlot([&](Slot& slot,bool){unavailable|=bool(slot.instance)&&!slot.ready;});
   if(unavailable)throw std::runtime_error("Plugin unavailable; inspect inventory");
   if(auditionAltersSignal())throw std::runtime_error("Clear effect audition trim or bypass");
-  if(!deviceManager.getCurrentAudioDevice()||!deviceWatch.ready(orion::deviceMillis()))throw std::runtime_error("No ready audio device; inspect Diagnostics");
+  if(!deviceManager.getCurrentAudioDevice()||!audioReady())throw std::runtime_error("No ready audio device; inspect Diagnostics");
   double seconds=session.bars*16*15./session.bpm;if(seconds>600)throw std::runtime_error("Print length exceeds ten minutes");
   std::array<bool,16> committed{};for(int i=0;i<16;i++)committed[i]=channels[i].committed;
   orion::validatePrintBatch(selection,clipSpecs());
@@ -2827,7 +2879,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
  }
  void beginRecording(const juce::File& f){
   if(scanActive||loadingPlugin||fullSaveInProgress||saveRequestToken.isNotEmpty()){setInfo("Finish plugin discovery, loading or saving first.");return;}
-  if(!deviceWatch.ready(orion::deviceMillis()))throw std::runtime_error("Audio device unavailable or stalled");
+  if(!audioReady())throw std::runtime_error("Audio device unavailable or stalled");
   if(printing){setInfo("Finish performance printing first.");return;}if(f.exists()){setInfo("Choose a new WAV filename (existing files are not overwritten).");return;}
   double sr;int tap=recordSource.getSelectedId()-1;{const juce::ScopedLock l(lock);if(passage.active||rehearsal||reviewPlaying){setInfo("Stop rehearsal, passage audition or take review before recording.");return;}if(auditionAltersSignal()){setInfo("Disable effect audition bypass and trim before recording.");return;}sr=sampleRate;if(deferredCount()&&tap!=0){setInfo("Resolve deferred plugins before recording the mix.");return;}if(tap==0&&inputChannels<1){setInfo("Enable an audio input in Audio device first.");return;}if(writer)return;}
   std::unique_ptr<juce::OutputStream> stream=f.createOutputStream();if(!stream){setInfo("Cannot open WAV output.");return;}
@@ -2835,7 +2887,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   auto out=wav.createWriterFor(stream,juce::AudioFormatWriterOptions{}.withSampleRate(sr).withNumChannels(2).withBitsPerSample(24));
   if(!out){setInfo("Cannot create 24-bit WAV writer.");return;}
   auto w=std::make_unique<juce::AudioFormatWriter::ThreadedWriter>(out.release(),diskThread,65536);
-  {const juce::ScopedLock l(lock);if(sampleRate!=sr||!deviceWatch.ready(orion::deviceMillis())){setInfo("Audio device changed or interrupted; retry recording with a new filename.");return;}writer=std::move(w);recordTap=tap;recordingFile=f;recordingFault=false;recordedFrames=0;captureActive=true;}
+  {const juce::ScopedLock l(lock);if(sampleRate!=sr||!audioReady()){setInfo("Audio device changed or interrupted; retry recording with a new filename.");return;}writer=std::move(w);recordTap=tap;recordingFile=f;recordingFault=false;recordedFrames=0;captureActive=true;}
   record.setEnabled(false);endRecord.setEnabled(true);recordSource.setEnabled(false);setInfo("Recording "+f.getFileName()+" (no input monitoring).");
  }
  void finishRecording(){
@@ -2868,7 +2920,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   open.setButtonText("Open render export");open.onClick=[this]{chooser=std::make_unique<juce::FileChooser>("Open ORION render session",juce::File(),"*.orion-render");auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(!safe)return;auto file=f.getResult();if(!file.existsAsFile())return;try{std::ifstream in(file.getFullPathName().toStdString());auto s=orion::readSession(in);safe->install(std::move(s));safe->setInfo(file.getFileName()+" loaded");}catch(const std::exception& ex){safe->setInfo(juce::String(ex.what()));}});};
   play.onClick=[this]{const juce::ScopedLock l(lock);startLocked();};rehearse.onClick=[this]{const juce::ScopedLock l(lock);try{startRehearsal();}catch(const std::exception& e){setInfo(juce::String(e.what()));}};setWantsKeyboardFocus(true);
   stop.onClick=[this]{const juce::ScopedLock l(lock);resetLocked();};
-  settings.onClick=[this]{if(printing||captureActive.load()){setInfo("Stop recording or printing before changing audio devices.");return;}{const juce::ScopedLock l(lock);resetLocked();}juce::DialogWindow::LaunchOptions o;o.content.setOwned(new juce::AudioDeviceSelectorComponent(deviceManager,0,2,2,2,false,false,true,false));o.content->setSize(550,420);o.dialogTitle="Audio input / output";o.dialogBackgroundColour=juce::Colour(0xff222b28);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();};
+  settings.onClick=[this]{showAudioDeviceSettings();};
   loadPlugin.onClick=[this]{showPluginLibrary();};
   pluginUI.onClick=[this]{auto* sl=selectedSlot();if(!sl||!sl->instance)return;editorWindow.reset();auto* ed=sl->instance->createEditorIfNeeded();if(ed)editorWindow=std::make_unique<PluginWindow>(sl->instance->getName(),ed);else setInfo("This plugin provides no custom editor.");};
   unload.onClick=[this]{removePlugin();};
@@ -2879,7 +2931,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   importAudio.onClick=[this]{if(!loaded){setInfo("Open an arrangement and choose a mixer track first.");return;}chooser=std::make_unique<juce::FileChooser>("Import WAV onto selected mixer track",juce::File(),"*.wav");auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(!safe||!f.getResult().existsAsFile())return;try{safe->addWave(f.getResult());}catch(const std::exception& e){safe->setInfo(juce::String(e.what()));}});};
   editAudio.onClick=[this]{showClipPanel();};
   printTake.onClick=[this]{if(!loaded||printing){setInfo("Open an arrangement and finish any active print first.");return;}chooser=std::make_unique<juce::FileChooser>("Print selected performance to 24-bit WAV",juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("ORION take.wav"),"*.wav");auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(!safe||f.getResult()==juce::File())return;try{safe->beginPrint(f.getResult().withFileExtension("wav"));}catch(const std::exception& e){safe->setInfo(juce::String(e.what()));}});};toggleTake.onClick=[this]{switchTake();};layerEdit.onClick=[this]{showLayerSettings();};outputEdit.onClick=[this]{showOutputSettings();};performerEdit.onClick=[this]{showPerformer();};sidechainEdit.onClick=[this]{showSidechain();};masterEdit.onClick=[this]{showControlRoom();};groupEdit.onClick=[this]{showGroups();};multiPrint.onClick=[this]{showMultitrackPrint();};bleedEdit.onClick=[this]{showBleed();};roomEdit.onClick=[this]{showRoom();};tapeEdit.onClick=[this]{showTape();};micEdit.onClick=[this]{showMicrophones();};soundEdit.onClick=[this]{showSoundcheck();};takeEdit.onClick=[this]{showTakes();};sessionEdit.onClick=[this]{showSessionLog();};hardwareEdit.onClick=[this]{showHardware();};healthEdit.onClick=[this]{showDiagnostics();};salvageEdit.onClick=[this]{showRecordingRecovery();};assetEdit.onClick=[this]{showAudioAssets();};mixEdit.onClick=[this]{showMixHistory();};pluginCompare.onClick=[this]{showPluginComparison();};effectCompare.onClick=[this]{showEffectAudition();};safeRackButton.onClick=[this]{openSafeRack();};pluginInventory.onClick=[this]{showPluginInventory();};chainPreset.onClick=[this]{showChainPresets();};timelineEdit.onClick=[this]{showAudioTimeline();};clickEdit.onClick=[this]{showMonitorClick();};punchEdit.onClick=[this]{showPunch();};compEdit.onClick=[this]{showGraphicalComp();};patchEdit.onClick=[this]{showPatchbay();};insertEdit.onClick=[this]{showInsertChain();};transferEdit.onClick=[this]{showInsertTransfer();};batchReampEdit.onClick=[this]{showBatchReamp();};batchReviewEdit.onClick=[this]{showBatchReview();};snapshotEdit.onClick=[this]{showRecordingSetups();};profileEdit.onClick=[this]{showStudioProfile();};eraDeskEdit.onClick=[this]{showEraDesk();};methodEdit.onClick=[this]{showMethodAssistant();};historicalEdit.onClick=[this]{showHistoricalEquipment();};
-  endRecord.onClick=[this]{finishRecording();};setAudioChannels(0,2);refreshMixer();startTimerHz(20);
+  endRecord.onClick=[this]{finishRecording();};initializeAudioProfile();refreshMixer();startTimerHz(20);
 #if ORION_EMBEDDED
  setupComposer();setSize(1200,920);
 #endif
@@ -2890,7 +2942,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
 #if ORION_EMBEDDED
  composer.reset();
 #endif
- stopTimer();if(externalIn)externalIn->stop();shutdownAudio();printing.reset();reviewReaders.clear();readAhead.clear();readThread.stopThread(5000);stopHardware();if(externalOut)externalOut->stopBackgroundThread();finishRecording();printing.reset();editorWindow.reset();eachSlot([](Slot& sl,bool){sl.instance.reset();});diskThread.stopThread(5000);if(libraryLockHeld&&!pluginRecoveryPending&&!sessionPlugins.candidates.empty())pluginSessionFile().deleteFile();}
+ stopTimer();if(externalIn)externalIn->stop();audioSourcePlayer.setSource(nullptr);deviceManager.removeAudioCallback(&audioSourcePlayer);deviceManager.closeAudioDevice();printing.reset();reviewReaders.clear();readAhead.clear();readThread.stopThread(5000);stopHardware();if(externalOut)externalOut->stopBackgroundThread();finishRecording();printing.reset();editorWindow.reset();eachSlot([](Slot& sl,bool){sl.instance.reset();});diskThread.stopThread(5000);if(libraryLockHeld&&!pluginRecoveryPending&&!sessionPlugins.candidates.empty())pluginSessionFile().deleteFile();}
  void install(orion::Session s,std::vector<std::string> ids={},std::vector<std::string> names={},std::vector<orion::Automation> lanes={},std::vector<bool> mutes={}){
   if(loadingPlugin||scanActive||printing||captureActive.load()||saveHold())throw std::runtime_error("Finish recording, plugin discovery, loading, printing or full session saving before sending another session.");
   {const juce::ScopedLock l(lock);
@@ -2905,13 +2957,14 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   updateTracks();play.setEnabled(true);stop.setEnabled(true);setInfo("Session loaded; choose a mixer track and plugin slot.");
  }
  void prepareToPlay(int block,double sr) override {
+  routeApproved=false;
   const juce::ScopedLock l(lock);resetLocked();if(writer)recordingFault=true;auto* active=deviceManager.getCurrentAudioDevice();int ins=active?active->getActiveInputChannels().countNumberOfSetBits():0,outs=active?active->getActiveOutputChannels().countNumberOfSetBits():0;bool valid=orion::validDeviceFormat(sr,block,ins,outs);deviceWatch.begin(orion::deviceMillis(),sr,block,valid);if(!valid){inputChannels=0;return;}sampleRate=sr;healthRate.store(sr,std::memory_order_relaxed);midiInputQueue.reset(sr);maxBlock=std::max(1,block);stems.setSize(32,maxBlock);sendBus.setSize(2,maxBlock);clipBus.setSize(2,maxBlock);layerBus.setSize(16,maxBlock);keyBus.setSize(32,maxBlock);effectBus.setSize(4,maxBlock);groupBus.setSize(8,maxBlock);premasterBus.setSize(2,maxBlock);bleedSources.setSize(32,maxBlock);bleedScratch.setSize(2,maxBlock);auditionScratch.setSize(2,maxBlock);tapeCurve.resize(size_t(maxBlock));
   auto* dev=deviceManager.getCurrentAudioDevice();inputChannels=dev?dev->getActiveInputChannels().countNumberOfSetBits():0;
   eachSlot([&](Slot& sl,bool synth){if(sl.instance){if(sl.ready)sl.instance->releaseResources();sl.ready=configurePlugin(*sl.instance,synth);}});rebuildLocked();
  }
- void releaseResources() override {deviceWatch.end();const juce::ScopedLock l(lock);resetLocked();if(writer)recordingFault=true;eachSlot([](Slot& sl,bool){if(sl.instance&&sl.ready){sl.instance->releaseResources();sl.ready=false;}});}
+ void releaseResources() override {routeApproved=false;deviceWatch.end();const juce::ScopedLock l(lock);resetLocked();if(writer)recordingFault=true;eachSlot([](Slot& sl,bool){if(sl.instance&&sl.ready){sl.instance->releaseResources();sl.ready=false;}});}
  void getNextAudioBlock(const juce::AudioSourceChannelInfo& b) override {
-  deviceWatch.beat(orion::deviceMillis());if(!deviceWatch.prepared.load()||deviceWatch.stalled.load()){if(captureActive.load())recordingFault=true;if(printActive.load())printDropout=true;b.clearActiveBufferRegion();return;}
+  deviceWatch.beat(orion::deviceMillis());if(!routeApproved.load()||!deviceWatch.prepared.load()||deviceWatch.stalled.load()){if(captureActive.load())recordingFault=true;if(printActive.load())printDropout=true;b.clearActiveBufferRegion();return;}
   orion::CallbackTimer timer{health,b.numSamples,healthRate.load(std::memory_order_relaxed)};const juce::ScopedTryLock l(lock);
   if(!l.isLocked()){health.miss(b.numSamples);if(hardwareRunning.load())syncLost=true;if(captureActive.load())recordingFault=true;if(printActive.load())printDropout=true;b.clearActiveBufferRegion();return;}
   try{
@@ -3000,7 +3053,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
  }
  void timerCallback() override {
   if(saveRequestToken.isNotEmpty()&&juce::Time::getMillisecondCounterHiRes()-saveRequestAt>15000)cancelTransition("No response from composition editor; save not completed.");
-  refreshStudioState();
+  refreshDeviceApproval();refreshStudioState();
   if(updateTransfer&&!updateTransfer->cancel.load())updateDesk.setButtonText("Cancel "+juce::String(int(100*updateTransfer->received.load()/std::max<uint64_t>(1,updateTransfer->total)))+"%");
   if(deviceWatch.poll(orion::deviceMillis())){if(captureActive.load())recordingFault=true;if(printActive.load())printDropout=true;}
   if(deviceWatch.notice.load()){const juce::ScopedTryLock l(lock);if(l.isLocked()&&deviceWatch.notice.exchange(false)){if(writer)recordingFault=true;resetLocked();setInfo("Audio device stopped, changed or stalled. Partial recordings retained; recheck device and restart manually.");}}
@@ -3060,7 +3113,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
  }
  void beginVinyl(const juce::File& root,const std::string& title){
   if(scanActive)throw std::runtime_error("Finish plugin discovery first");
-  if(!deviceWatch.ready(orion::deviceMillis()))throw std::runtime_error("Audio device unavailable or stalled");
+  if(!audioReady())throw std::runtime_error("Audio device unavailable or stalled");
   if(vinylPending||vinylActive||!archiveIdle())throw std::runtime_error("Finish the previous capture or stop studio transport");
   if(title.empty()||title.size()>900||std::any_of(title.begin(),title.end(),[](unsigned char c){return c<32||c==127;}))throw std::runtime_error("Enter a valid album / side title");
   if(!root.isDirectory()||std::filesystem::is_symlink(fsPath(root)))throw std::runtime_error("Unsafe archive root");
@@ -3130,7 +3183,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    if(!safe||first>=last||last>a.frames)throw std::runtime_error("Invalid archive playback range");
    {const juce::ScopedLock l(safe->lock);if(safe->archiveReviewToken==token)safe->resetLocked();}
    if(!safe->archiveIdle()||safe->vinylDeskOpen)throw std::runtime_error("Stop other transport first");
-   if(!safe->deviceWatch.ready(orion::deviceMillis())||!safe->deviceManager.getCurrentAudioDevice()||safe->sampleRate!=a.rate)throw std::runtime_error("Set audio device to original sample rate before playback");
+   if(!safe->audioReady()||!safe->deviceManager.getCurrentAudioDevice()||safe->sampleRate!=a.rate)throw std::runtime_error("Set audio device to original sample rate before playback");
    auto p=orion::verifyArchiveOriginal(fsPath(entry.folder),a);auto reader=archiveWaveReader(juce::File(juce::String(p.u8string())));
    if(reader->sampleRate!=a.rate||reader->bitsPerSample!=a.bits||reader->numChannels!=a.channels||uint64_t(reader->lengthInSamples)!=a.frames)throw std::runtime_error("Original format changed");
    orion::ClipSpec spec;spec.offset=std::nextafter(double(first)/a.rate,0.);spec.length=double(last-first)/a.rate;
@@ -3146,7 +3199,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   auto a=entry.original;orion::verifyArchiveOriginal(fsPath(entry.folder),a);auto safe=juce::Component::SafePointer<Player>(this);auto token=++archiveReviewSerial;
   auto play=[safe,a,token](const juce::File& folder,const std::string& asset,uint32_t bits,uint64_t first,uint64_t last,float gain){
    if(!safe||first>=last||last>a.frames||!std::isfinite(gain)||gain<0||gain>1)throw std::runtime_error("Invalid audition range");{const juce::ScopedLock l(safe->lock);if(safe->archiveReviewToken==token)safe->resetLocked();}
-   if(!safe->archiveIdle()||safe->vinylDeskOpen||!safe->deviceWatch.ready(orion::deviceMillis())||!safe->deviceManager.getCurrentAudioDevice()||safe->sampleRate!=a.rate)throw std::runtime_error("Stop other transport and match device sample rate");
+   if(!safe->archiveIdle()||safe->vinylDeskOpen||!safe->audioReady()||!safe->deviceManager.getCurrentAudioDevice()||safe->sampleRate!=a.rate)throw std::runtime_error("Stop other transport and match device sample rate");
    auto p=orion::resolveManagedAsset(fsPath(folder),asset);auto reader=archiveWaveReader(juce::File(juce::String(p.u8string())));if(reader->sampleRate!=a.rate||reader->bitsPerSample!=bits||reader->numChannels!=a.channels||uint64_t(reader->lengthInSamples)!=a.frames)throw std::runtime_error("Audition WAV metadata mismatch");
    orion::ClipSpec spec;spec.offset=std::nextafter(double(first)/a.rate,0.);spec.length=double(last-first)/a.rate;auto staged=std::make_unique<WaveReadAhead>(safe->readThread,std::move(reader),spec);
    const juce::ScopedLock l(safe->lock);if(safe->sampleRate!=a.rate||safe->transport||safe->printing||safe->captureActive.load())throw std::runtime_error("Transport or device changed");safe->resetLocked();safe->reviewReaders.push_back(std::move(staged));safe->reviewFirst=safe->reviewFrame=first;safe->reviewEnd=last;safe->reviewGain=gain;safe->archiveReviewToken=token;safe->reviewPlaying=true;
@@ -3159,7 +3212,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   auto a=entry.original;orion::verifyArchiveOriginal(fsPath(entry.folder),a);auto safe=juce::Component::SafePointer<Player>(this);auto token=++archiveReviewSerial;
   auto play=[safe,a,token](const juce::File& folder,const std::string& asset,uint32_t bits,uint64_t first,uint64_t last,float gain){
    if(!safe||first>=last||last>a.frames||!std::isfinite(gain)||gain<0||gain>1)throw std::runtime_error("Invalid audition range");{const juce::ScopedLock l(safe->lock);if(safe->archiveReviewToken==token)safe->resetLocked();}
-   if(!safe->archiveIdle()||safe->vinylDeskOpen||!safe->deviceWatch.ready(orion::deviceMillis())||!safe->deviceManager.getCurrentAudioDevice()||safe->sampleRate!=a.rate)throw std::runtime_error("Stop other transport and match device sample rate");
+   if(!safe->archiveIdle()||safe->vinylDeskOpen||!safe->audioReady()||!safe->deviceManager.getCurrentAudioDevice()||safe->sampleRate!=a.rate)throw std::runtime_error("Stop other transport and match device sample rate");
    auto p=orion::resolveManagedAsset(fsPath(folder),asset);auto reader=archiveWaveReader(juce::File(juce::String(p.u8string())));if(reader->sampleRate!=a.rate||reader->bitsPerSample!=bits||reader->numChannels!=a.channels||uint64_t(reader->lengthInSamples)!=a.frames)throw std::runtime_error("Audition WAV metadata mismatch");
    orion::ClipSpec spec;spec.offset=std::nextafter(double(first)/a.rate,0.);spec.length=double(last-first)/a.rate;auto staged=std::make_unique<WaveReadAhead>(safe->readThread,std::move(reader),spec);
    const juce::ScopedLock l(safe->lock);if(safe->sampleRate!=a.rate||safe->transport||safe->printing||safe->captureActive.load())throw std::runtime_error("Transport or device changed");safe->resetLocked();safe->reviewReaders.push_back(std::move(staged));safe->reviewFirst=safe->reviewFrame=first;safe->reviewEnd=last;safe->reviewGain=gain;safe->archiveReviewToken=token;safe->reviewPlaying=true;
