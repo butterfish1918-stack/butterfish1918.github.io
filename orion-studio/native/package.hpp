@@ -39,6 +39,10 @@ inline ProjectPackage readPackage(std::istream& in){
  if(!legacy){auto equipmentCount=getU32(in);if(equipmentCount>generationHistoryLimit)throw std::runtime_error("Too many equipment assets");for(uint32_t i=0;i<equipmentCount;i++){auto e=getCheckedAsset(in,std::min(rackMaxBytes,assetLimit-used));used+=e.size();p.equipment.push_back(std::move(e));}}
  if(in.peek()!=std::char_traits<char>::eof())throw std::runtime_error("Unexpected package data");validatePackage(p,legacy);return p;
 }
+inline void verifyPackageReadback(std::istream& in,const ProjectPackage& expected){
+ auto checked=readPackage(in);
+ if(checked.composition!=expected.composition||writeRack(checked.rack)!=writeRack(expected.rack)||checked.waves!=expected.waves||checked.equipment!=expected.equipment)throw std::runtime_error("Project package readback differs from saved snapshot");
+}
 inline void verifyCompositionSnapshot(const Rack& rack,const Session& snapshot,const std::vector<std::string>& ids){
  if(sessionText(rack.session)!=sessionText(snapshot)||ids.size()!=rack.channels.size())throw std::runtime_error("Composition and native arrangement differ; send the composition to native first.");
  for(size_t i=0;i<ids.size();i++)if(ids[i].empty()||ids[i]!=rack.channels[i].id)throw std::runtime_error("Composition and native track identities differ.");

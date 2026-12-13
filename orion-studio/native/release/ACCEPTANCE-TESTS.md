@@ -242,3 +242,16 @@ The private installer is non-ASIO (standard Windows audio backends), unsigned an
 - Empty/zero-width marquee selects nothing; cancelling restores the previous selection. No-op note edits do not create undo entries; ordinary edits preserve note order and keyboard focus.
 - A newer incoming MIDI transport command takes precedence over an older command requeued after lock contention. Pending file selection and active scans do not apply external transport or fader edits.
 - Discovery checkpoint write failures stop the scan with an explicit error; previous persisted results remain. Re-run scan after correcting the storage problem. No automatic quarantine bypass.
+
+## Stabilization: recovery, portable save and capture finalization
+
+| ID | Action | Expected |
+|---|---|---|
+| B01 | Terminate a disposable scan while probing a bundle, restart | The incomplete bundle is quarantined via its durable Pending marker; prior discovery checkpoints remain; a scan-only session does not create a global live-plugin recovery gate |
+| B02 | Interrupt a session with actual loaded VST3 instances | Live-session recovery gate and individual pending quarantine remain; acknowledgement archives the old journal |
+| B03 | Make plugin library unwritable during a probe | Probe does not proceed without durable Pending record; explicit read-only reason; no subsequent probes |
+| B04 | Save portable package with copied audio/equipment; simulate truncated or mismatched readback | Verification refuses publication before replacing baseline; previously saved snapshots unchanged |
+| B05 | Stop raw mono/stereo or vinyl capture; simulate truncated, empty or mismatched finalized WAV | File retained and reported interrupted, not a successful capture; frame count/channel count/rate verified after writer closes |
+| B06 | Exercise RIFF block limit | Reject block exceeding 32-bit container capacity, retain partial file |
+
+Existing pending live-session journals are not automatically cleared, including journals created by older versions during scanning. User-reported acknowledgement failure still requires exact local error evidence. Discovery remains in-process; native third-party crashes are not process-isolated. Portable save readback temporarily holds a second parsed package (bounded by existing package limits). WAV finalization checks size and metadata, not bit-for-bit audio correctness.
