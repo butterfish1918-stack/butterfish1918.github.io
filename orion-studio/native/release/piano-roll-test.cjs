@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');const path=require('node:path');
+const html=fs.readFileSync(path.join(__dirname,'../../index.html'),'utf8');const scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];for(const m of scripts)new vm.Script(m[1]);
+const code=html.split('// ROLL_EDIT_BEGIN')[1].split('// ROLL_EDIT_END')[0];const edit=vm.runInNewContext(code+'\nplanRollEdit');
+const notes=[{step:1,pitch:60,dur:2,vel:90,cents:12},{step:3,pitch:64,dur:1,vel:100,cents:0}];const run=(ix,op)=>edit(notes,ix,16,op);
+assert.equal(run([0,1],{kind:'move',steps:1,pitch:2}).selection[0].cents,12);
+assert.equal(run([0],{kind:'resize',steps:3}).selection[0].dur,5);
+assert.equal(run([0],{kind:'quantize',grid:4}).selection[0].step,0);
+assert.equal(run([0],{kind:'velocity',delta:90}).selection[0].vel,127);
+assert.equal(run([0],{kind:'duplicate',steps:4}).notes.length,3);
+assert.equal(run([0],{kind:'delete'}).notes.length,1);
+assert.throws(()=>run([0],{kind:'move',steps:2,pitch:4}),/collide/);
+assert.throws(()=>run([0],{kind:'move',steps:-2,pitch:0}),/bounds/);
+assert.throws(()=>run([0],{kind:'resize',steps:-2}),/bounds/);
+assert.equal(notes[0].step,1);assert.equal(notes[0].dur,2);assert.equal(notes[0].vel,90);
+console.log('Piano roll script syntax and atomic edit model fixtures passed');

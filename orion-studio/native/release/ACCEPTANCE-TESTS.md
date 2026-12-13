@@ -197,3 +197,10 @@ The three clip curves are linear, smooth S (smoothstep), and equal-power (sine).
 | E21 | Zoom range, scroll, fit all | Aligned take waveforms and visible range; active/archived and rating labels |
 
 Audition is direct WAV playback, not a real-time assembled comp or a production mix. Level matching scans the selected range synchronously and can take longer on large batches. Existing render-inactive and source-recipe persistence remain unchanged. Windows interaction and listening acceptance pending.
+
+| E22 | In embedded composer, draw notes and drag a note horizontally/vertically; resize at right edge | Duration-length blocks; one edit on release; note cents and velocity retained |
+| E23 | Shift-select multiple notes; nudge, quantise, duplicate, change velocity, delete; undo | Selection edits atomic; collision or bounds rejection leaves original notes intact |
+| E24 | Select different pattern or track, undo/redo, reload | Selection is transient and does not leak to other patterns; project schema unchanged |
+| E25 | Change roll zoom and octave, inspect velocity lane and native send | Visible note geometry follows existing pattern data; native snapshot still uses original timing model |
+
+Piano roll is shared by browser and embedded desktop. The timing grid remains sixteenth-note steps; quantise aligns existing starts to a coarser selected grid. Duration blocks are clipped visually at the pattern end, without changing stored note duration. Selection and display controls are transient. Browser DOM and Windows WebView2 interaction tests remain pending.
