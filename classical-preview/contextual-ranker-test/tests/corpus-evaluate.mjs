@@ -321,6 +321,47 @@ if(teacherPath){
   candidates.push({cap,pseudoSentences:pseudo.length,goldSentences:train.length,goldRepetitions:2,result:evaluateBoundaries(student,sets.dev,frozenDecoder)});
  }
  const matchedControl=trainBoundaries([...train,...train],counts,index.terms,frozenCfg);
+ // v38: independently validate news provenance and deduplicate against all conversational rows.
+ const newsPath=process.env.ATHENAEUM_NEWS_LABELS;
+ if(newsPath){
+  const nr=JSON.parse(fs.readFileSync(process.env.ATHENAEUM_NEWS_REPORT,'utf8'));
+  assert.equal(nr.format,'athenaeum-teacher-annotation-research');
+  assert.equal(nr.schema,1);assert.equal(nr.sourceKind,'wikinews');
+  assert.equal(nr.source.originalSha256,'70ce7a0b130f78fa81ce996c7189b6a3a923d4c7977a2cee24e565239468ba59');
+  assert.equal(nr.teachers.model,teacherReport.teachers.model);assert.equal(nr.teachers.jieba,teacherReport.teachers.jieba);
+  const rawNews=fs.readFileSync(newsPath,'utf8').trim().split(/\r?\n/).map(JSON.parse);
+  assert.equal(rawNews.length,nr.stats.accepted);assert(rawNews.length>0&&rawNews.length<=100000);
+  const newsIds=new Set();
+  const news=rawNews.map(row=>{
+   assert.equal(row.source,'wikinews');assert.equal(row.boundaryEvidence,'exact-span agreement: spacy+ jieba');
+   assert.equal(row.offsetUnit,'Unicode code point');
+   assert(/^\d+$/.test(row.sourceId)&&!newsIds.has(row.sourceId));newsIds.add(row.sourceId);
+   assert(/^\d+$/.test(row.articleId)&&/^\d+$/.test(row.revision));
+   assert.equal(row.sourceUrl,'https://zh.wikinews.org/wiki/Special:PermanentLink/'+row.revision);
+   assert(Array.isArray(row.tokens)&&row.tokens.length>0);
+   let at=0;
+   const tokens=row.tokens.map(t=>{
+    assert(typeof t.form==='string'&&t.form.length>0);assert.equal(t.start,at);at+=[...t.form].length;assert.equal(t.end,at);
+    return {form:t.form};
+   });
+   return {id:'news-'+row.sourceId,article:row.articleId,tokens,multiword:false};
+  });
+  const cleanNews=mergeTraining([...train,...merged.accepted],news,reserved);
+  const newsOrdered=cleanNews.accepted.map(s=>({s,key:digest(s)})).sort((a,b)=>a.key.localeCompare(b.key)).map(x=>x.s);
+  // Cap each article's influence; avoid one long story supplying most supervision.
+  const articleCounts=new Map();
+  const diverse=newsOrdered.filter(s=>{const n=articleCounts.get(s.article)||0;if(n>=8)return false;articleCounts.set(s.article,n+1);return true;});
+  const comparisons=[];
+  for(const size of [2000,4000]){
+   if(diverse.length<size||nested.length<2*size)continue;
+   const conversation=nested.slice(0,2*size),mixed=[...nested.slice(0,size),...diverse.slice(0,size)];
+   for(const [kind,pseudo] of [['conversation-only',conversation],['mixed',mixed]]){
+    const student=trainBoundaries([...train,...train,...pseudo],counts,index.terms,frozenCfg);
+    comparisons.push({kind,totalPseudo:pseudo.length,news:kind==='mixed'?size:0,result:evaluateBoundaries(student,sets.dev,frozenDecoder)});
+   }
+  }
+  report.multiSourceTeacherExperiment={scope:'development only; exact overlap screening, not near-duplicate clearance; matched number of pseudo sentences, not character gaps; no grammar or sense claims',newsSource:nr.source,screen:cleanNews.stats,eligibleAfterArticleCap:diverse.length,articleCount:articleCounts.size,comparisons};
+ }
  report.teacherStudentExperiment={scope:'development only; research pseudo-labels; no additional sense or grammar supervision; no release or independent accuracy claim',source:teacherReport.source,teachers:teacherReport.teachers,screen:merged.stats,sampling:{originalPilot:originalPilot.length,additional:expanded.length,nested:true},baseline,matchedGoldRepetitionControl:evaluateBoundaries(matchedControl,sets.dev,frozenDecoder),candidates};
 }else report.teacherStudentExperiment={status:'not-run',reason:'No teacher annotation artifact supplied'};
 report.targets={segmentationF1:.95,contextualSensePrecision:.95,contextualSenseCoverageFloor:.9,independentEvaluationRequired:true};
