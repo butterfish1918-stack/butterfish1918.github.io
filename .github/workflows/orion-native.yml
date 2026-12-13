@@ -33,6 +33,7 @@ jobs:
             build/orion-render
             build/Release/orion-render.exe
             build/orion-demo.wav
+            build/workflow-evidence/**
             orion-studio/native/demo.orion-render
           if-no-files-found: error
   desktop-windows:
