@@ -1,0 +1,7 @@
+# Bulk linguistic learning — source policy
+
+Initial input: [Tatoeba](https://tatoeba.org/en/downloads), Mandarin (cmn) weekly sentence export, CC BY 2.0 France. Copyright belongs to Tatoeba contributors. Individual sentence IDs identify https://tatoeba.org/en/sentences/show/<id> for contributor attribution. Licence: https://creativecommons.org/licenses/by/2.0/fr/. Source: https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2 . The export is mutable: record the exact compressed SHA-256, retain the original snapshot as a time-limited research artifact, and do not equate different snapshots. No public application redistribution in this phase.
+
+The pipeline counts character sequences of lengths 1–4, not word tokens, grammatical annotations or dictionary senses. Mixed scripts are retained unchanged apart from NFKC. Reserve GSDSimp train/dev/test, CFL test and existing contextual benchmark examples from the unlabelled source by exact normalized text hash. This is not near-duplicate clearance or independent validation.
+
+Next: use licensed teacher annotation with explicit model version and quality filters, compare against frozen models, and expand to diverse registers. Separate Mandarin and Classical Chinese. Target 95% correctness with coverage and independent annotation as described in ACCURACY-TARGET.md. One million sentences is a planned acquisition milestone, not a measured count.
