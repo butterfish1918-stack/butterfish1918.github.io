@@ -212,6 +212,10 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  check(report.find("1 issue(s)")!=std::string::npos&&report.find("deferred plugin Tape plugin")!=std::string::npos&&report.find("dry archive reference present")!=std::string::npos&&report.find("Wall of Sound")!=std::string::npos,"Preflight reports routing, archive and method");
  p.channels[1].recording[0].state=PatchState::Empty;auto clean=recordingPreflight(p,{},tracks,48000,256);check(clean.find("0 issue(s)")!=std::string::npos&&clean.find("does not verify")!=std::string::npos,"Preflight limits and clear routing");
  bool mismatch=false;try{recordingPreflight(p,{}, {},48000,256);}catch(const std::runtime_error&){mismatch=true;}check(mismatch,"Preflight rejects mismatched track state");std::cout<<"Recording preflight checks passed\n";}
+ {auto state=rack;state.tapeSheet.capacity=4;state.tapeSheet.allocation[0]=1;state.tapeSheet.allocation[1]=2;auto saved=readRack(writeRack(state));check(sameTapeSheet(state.tapeSheet,saved.tapeSheet)&&oldRack.tapeSheet.capacity==0,"Tape sheet roundtrip and legacy default");
+ auto sources=tapeBounceSources(saved.tapeSheet,2,{1,2},3);check(sources==std::vector<size_t>({0,1}),"Bounce source expansion");bool rejected=false;try{tapeBounceSources(saved.tapeSheet,2,{1,2},2);}catch(const std::runtime_error&){rejected=true;}check(rejected,"Occupied bounce destination rejected");
+ saved.tapeSheet.allocation[1]=1;auto report=tapeSheetReport(saved.tapeSheet,{"Drums","Bass"});check(report.find("planned reduction; not rendered")!=std::string::npos,"Shared position is planning only");saved.tapeSheet.allocation[2]=4;rejectRack(saved);check(studioTemplate(state).tapeSheet.capacity==0,"Template excludes track allocation");std::cout<<"Tape track sheet persistence and bounce plan validation passed\n";}
+
 
 
 
