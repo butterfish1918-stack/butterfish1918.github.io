@@ -6,6 +6,8 @@ on:
       - 'classical-preview/contextual-ranker-test/training/sense_learn.py'
       - 'classical-preview/contextual-ranker-test/training/sense_discriminative.py'
       - 'classical-preview/contextual-ranker-test/training/sense_gloss.py'
+      - 'classical-preview/contextual-ranker-test/training/sense_encoder.py'
+      - 'classical-preview/contextual-ranker-test/training/test_sense_encoder.py'
       - 'classical-preview/contextual-ranker-test/training/test_sense_gloss.py'
       - 'classical-preview/contextual-ranker-test/training/test_sense_learn.py'
       - '.github/workflows/contextual-ranker-senses.yml'
@@ -15,7 +17,7 @@ permissions:
 jobs:
   sense-research:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,9 +25,12 @@ jobs:
           python-version: '3.11'
       - name: Regression tests
         working-directory: classical-preview/contextual-ranker-test/training
-        run: python -m unittest -v test_sense_learn.py test_sense_gloss.py
+        run: python -m unittest -v test_sense_learn.py test_sense_gloss.py test_sense_encoder.py
       - name: Install parquet reader
-        run: python -m pip install 'pyarrow==19.0.1' 'scikit-learn==1.6.1' 'numpy==1.26.4'
+        run: |
+          python -m pip install 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'pyarrow==19.0.1' 'numpy==1.26.4' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'safetensors==0.5.3'
+          python -m pip check
       - name: Acquire pinned CWN training partition only
         run: |
           curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
@@ -34,7 +39,7 @@ jobs:
         env:
           OPENBLAS_NUM_THREADS: '1'
           OMP_NUM_THREADS: '1'
-        run: python classical-preview/contextual-ranker-test/training/sense_learn.py --train /tmp/cwn-train.parquet --report cwn-research-report.json --gloss
+        run: python classical-preview/contextual-ranker-test/training/sense_learn.py --train /tmp/cwn-train.parquet --report cwn-research-report.json --encoder
       - uses: actions/upload-artifact@v4
         with:
           name: cwn-research-report
