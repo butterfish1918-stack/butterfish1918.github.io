@@ -76,3 +76,9 @@ Device recall, mono capture, meters and take naming are not implemented by this 
 | D14 | Stop input or disconnect interface, then change physical channels | No stale meter presented as live; new route clears prior readings; no software input monitoring enabled |
 
 Raw meters are pre-processing and do not change gain, monitoring or the recording format. Signal indication uses a -60 dBFS RMS threshold, not a guarantee of recording suitability. Peak hold is latched until explicit reset or route change. The interface direct-monitor control is hardware-specific and remains outside ORION.
+
+| D15 | Save a folder session, record the same physical source twice, reopen session and record again | Recordings directory under session; distinct increasing source-specific names; no existing file overwritten |
+| D16 | Save/open a portable package, then Record as...; cancel or choose existing file | Package-specific sibling recording folder; cancellation creates no take; existing file unchanged |
+| D17 | Cancel/abort project open or save; then start a new unsaved project | Prior destination retained on failure, cleared on successful new/recovery/raw-render open; unsaved recording asks for a destination |
+
+The automatic naming applies to ordinary raw/master/premaster WAV recording only, not performance printing or vinyl archive. The recorded WAV is not automatically inserted into a track. The source name identifies a physical input or mix bus, not an assumed instrument. Exclusive file creation refuses a conflicting name; a failed writer may leave a reserved empty file rather than deleting a potentially externally changed file.
