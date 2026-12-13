@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/contextual-ranker-research-store.yml'
       - 'classical-preview/contextual-ranker-test/training/research-model-store.mjs'
+      - 'classical-preview/contextual-ranker-test/training/research-lookup.mjs'
+      - 'classical-preview/contextual-ranker-test/training/test-research-lookup.mjs'
       - 'classical-preview/contextual-ranker-test/training/test-research-model-store.mjs'
       - 'classical-preview/contextual-ranker-test/training/test_research_store.py'
   workflow_dispatch:
@@ -19,6 +21,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Reader source-offset and hypothesis adapter regression
+        run: node classical-preview/contextual-ranker-test/training/test-research-lookup.mjs
       - run: |
           pip install 'playwright==1.51.0'
           python -m playwright install --with-deps chromium firefox webkit
