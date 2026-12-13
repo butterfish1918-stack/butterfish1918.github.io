@@ -35,6 +35,10 @@
         border: 0;
         touch-action: manipulation;
       }
+      .classical-workspace :focus-visible { outline: 3px solid #fde68a; outline-offset: 3px; }
+      .classical-workspace .classical-skip { border: 1px solid #78716c; padding: 8px 12px; border-radius: 4px; color: #f5f5f4; min-height: 44px; }
+      .classical-content:focus { outline: 2px solid #a8a29e; outline-offset: 4px; }
+      @media (prefers-reduced-motion: reduce) { .classical-workspace *, .classical-workspace *::before, .classical-workspace *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
       .runner-status {
         min-height: 100vh;
         display: flex;
