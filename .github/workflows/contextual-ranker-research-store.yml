@@ -6,6 +6,9 @@ on:
       - '.github/workflows/contextual-ranker-research-store.yml'
       - 'classical-preview/contextual-ranker-test/training/research-model-store.mjs'
       - 'classical-preview/contextual-ranker-test/training/research-lookup.mjs'
+      - 'classical-preview/contextual-ranker-test/training/research-session.mjs'
+      - 'classical-preview/contextual-ranker-test/training/research-worker.mjs'
+      - 'classical-preview/contextual-ranker-test/training/test-research-session.mjs'
       - 'classical-preview/contextual-ranker-test/training/test-research-lookup.mjs'
       - 'classical-preview/contextual-ranker-test/training/test-research-model-store.mjs'
       - 'classical-preview/contextual-ranker-test/training/test_research_store.py'
@@ -25,7 +28,9 @@ jobs:
         with:
           node-version: '22'
       - name: Reader source-offset and hypothesis adapter regression
-        run: node classical-preview/contextual-ranker-test/training/test-research-lookup.mjs
+        run: |
+          node classical-preview/contextual-ranker-test/training/test-research-lookup.mjs
+          node classical-preview/contextual-ranker-test/training/test-research-session.mjs
       - run: |
           pip install 'playwright==1.51.0'
           python -m playwright install --with-deps chromium firefox webkit
