@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071"]
 permissions:
   contents: read
 jobs:
@@ -743,6 +743,49 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
                   assert not errors, errors
                   print('v0.7 witness comparison, exact quotation alignment, indexed notes, citation export and persistence passed',size,flush=True)
+                  btn('Historical reference').click()
+                  expect(page.get_by_text('9 matching historical references',exact=True)).to_be_visible()
+                  page.get_by_label('Reference category',exact=True).select_option('Office')
+                  expect(page.get_by_text('1 matching historical references',exact=True)).to_be_visible()
+                  btn('Open document terminology: 署布政司').click()
+                  expect(page.get_by_label('Terminology document',exact=True)).to_have_value('maizhu-1730-extended')
+                  expect(page.get_by_role('heading',name='署布政司 · 1 occurrence',exact=True)).to_be_visible()
+                  page.get_by_label('Exact source term',exact=True).fill('不存在')
+                  page.get_by_label('Contextual term note',exact=True).fill('Test contextual interpretation.')
+                  expect(btn('Save personal terminology')).to_be_disabled()
+                  page.get_by_label('Exact source term',exact=True).fill('盤費')
+                  btn('Save personal terminology').click()
+                  expect(page.get_by_role('heading',name='盤費 · 1 occurrence',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Personal term indexed against exact source text.',exact=True)).to_be_visible()
+                  btn('Reign chronology').click()
+                  expect(page.get_by_text('雍正 8 = 1730 (nominal Gregorian year)',exact=True)).to_be_visible()
+                  page.get_by_label('Qing era',exact=True).select_option('光緒')
+                  page.get_by_label('Era year',exact=True).fill('33')
+                  expect(page.get_by_text('光緒 33 = 1907 (nominal Gregorian year)',exact=True)).to_be_visible()
+                  page.get_by_label('Era year',exact=True).fill('35')
+                  expect(page.get_by_text('Enter an integer era year from 1 to 34.',exact=True)).to_be_visible()
+                  page.get_by_label('Qing era',exact=True).select_option('康熙')
+                  expect(page.get_by_text('康熙 1 = 1662 (nominal Gregorian year)',exact=True)).to_be_visible()
+                  btn('Document terminology').click()
+                  with page.expect_download() as dl:
+                      btn('Export historical reference index (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert '盤費' in exported and 'Test contextual interpretation.' in exported and 'Learner annotation' in exported and '雍正八年十一月二十九日' in exported
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Historical reference').click()
+                  page.get_by_label('Search historical references',exact=True).fill('盤費')
+                  expect(page.get_by_text('1 matching historical references',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Test contextual interpretation.',exact=True)).to_be_visible()
+                  btn('Open document terminology: 盤費').click()
+                  btn('Remove personal term').click()
+                  expect(page.get_by_role('heading',name='盤費 · 1 occurrence',exact=True)).to_have_count(0)
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).researchApparatus['analects-217'].alignments.length",KEY)==1
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.7.1 historical reference search, exact terminology index, nominal reign-year bounds, export and persistence passed',size,flush=True)
                   context.close()
               browser.close()
           PY
