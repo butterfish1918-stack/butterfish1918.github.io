@@ -120,6 +120,23 @@ inline TapeSheet planGenerationImport(const TapeSheet& sheet,size_t channels,int
  }
  validateTapeSheet(next,channels);return next;
 }
+struct GenerationPlayback {
+ TapeSheet sheet;std::array<bool,16> mute{},solo{},committed{};std::vector<bool> active;
+};
+inline bool sameGenerationPlayback(const GenerationPlayback& a,const GenerationPlayback& b){
+ return sameTapeSheet(a.sheet,b.sheet)&&a.mute==b.mute&&a.solo==b.solo&&a.committed==b.committed&&a.active==b.active;
+}
+inline GenerationPlayback planReducedPlayback(const GenerationPlayback& original,size_t channels,int target,int destination,size_t reduction,const std::vector<BounceArchiveSource>& sources,const std::vector<ClipSpec>& clips,bool reclaim){
+ if(original.active.size()!=clips.size()||target<0||size_t(target)>=channels||reduction>=clips.size()||!clips[reduction].take||clips[reduction].track!=target||clips[reduction].active||original.active[reduction]||!clips[reduction].batch.empty())throw std::runtime_error("Invalid inactive reduction take");
+ for(size_t i=0;i<channels;i++)if(original.solo[i])throw std::runtime_error("Clear channel solos before reversible commitment");
+ if(original.committed[size_t(target)])throw std::runtime_error("Choose a spare source channel, not an already committed channel");
+ for(size_t i=0;i<clips.size();i++){if(clips[i].active!=original.active[i])throw std::runtime_error("Take selection changed");if(i!=reduction&&clips[i].track==target)throw std::runtime_error("Destination channel must be empty except for the new reduction");}
+ // Validate source identities even when the operator keeps their tape positions.
+ auto next=original;auto released=planGenerationImport(original.sheet,channels,target,destination,sources,clips,true);
+ next.sheet=reclaim?released:planGenerationImport(original.sheet,channels,target,destination,sources,clips,false);
+ for(auto& s:sources){if(!original.committed[size_t(s.channel)])throw std::runtime_error("Commit each original source take before reduction switching");next.mute[size_t(s.channel)]=true;}
+ next.committed[size_t(target)]=true;next.mute[size_t(target)]=false;next.active[reduction]=true;return next;
+}
 inline std::string bounceArchiveWaveName(const BounceArchiveHeader& h){return "Tape "+std::to_string(h.destination)+" - reduction.wav";}
 inline std::string bounceManifest(const std::vector<AudioClip>& clips,const std::vector<size_t>& indices,const TapeSheet& sheet,int dest,double rate,uint64_t frames,bool mono){
  std::ostringstream s;s.imbue(std::locale::classic());

@@ -1801,6 +1801,49 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   chosenTrack=target;updateTracks();appendSessionEvent("Imported inactive tape reduction on channel "+std::to_string(target+1)+(reclaim?" / matching source allocations released (audio unchanged)":""));
   setInfo("Reduction imported inactive. Activate in Takes / comp; mute original sources separately if desired. No original audio changed.");
  }
+ struct GenerationSwitch {orion::GenerationPlayback original,reduced;uint64_t revision=0;bool reducedOn=true;};
+ std::optional<GenerationSwitch> generationSwitch;
+ orion::GenerationPlayback generationPlayback()const{
+  orion::GenerationPlayback p;p.sheet=tapeSheet;for(size_t i=0;i<session.tracks.size();i++){p.mute[i]=channels[i].mix.mute;p.solo[i]=channels[i].mix.solo;p.committed[i]=channels[i].committed;}for(auto& clip:audioClips)p.active.push_back(clip.spec.active);return p;
+ }
+ void applyGenerationPlayback(const orion::GenerationPlayback& p){
+  if(p.active.size()!=audioClips.size())throw std::runtime_error("Take list changed");
+  orion::validateTapeSheet(p.sheet,session.tracks.size());auto prior=generationPlayback();auto next=audioClips;
+  for(size_t i=0;i<next.size();i++)if(next[i].spec.active!=p.active[i]){auto& c=next[i];if(!c.spec.take)throw std::runtime_error("Cannot change non-take activation");if(p.active[i]){c.unloadToDisk();verifyDiskClip(c);c.spec.active=true;}else{c.spec.active=false;c.archive();}}
+  auto flags=[&](const orion::GenerationPlayback& state){tapeSheet=state.sheet;for(size_t i=0;i<session.tracks.size();i++){channels[i].mix.mute=state.mute[i];channels[i].mix.solo=state.solo[i];channels[i].committed=state.committed[i];}};
+  audioClips.swap(next);flags(p);try{rebuildLocked();}catch(...){audioClips.swap(next);flags(prior);try{rebuildLocked();}catch(...){}throw;}
+ }
+ void commitGeneration(const GenerationEntry& entry,int target,bool reclaim){
+  if(!mixEditable()||transport||countIn.active||reviewPlaying)throw std::runtime_error("Stop playback before reversible commitment");
+  if(target<0||size_t(target)>=session.tracks.size()||audioClips.size()>=orion::clipLimit)throw std::runtime_error("Invalid spare channel or no clip capacity");
+  if(generationSwitch&&generationSwitch->revision==clipRevision&&generationSwitch->reducedOn)throw std::runtime_error("Restore the previous original state before creating another reversible commitment");
+  auto current=readGeneration(entry.folder);if(current.manifest!=entry.manifest||current.wave!=entry.wave)throw std::runtime_error("Archive changed; reopen library");
+  auto expected=uint64_t(std::floor(session.bars*16*15./session.bpm*sampleRate));if(current.header.rate!=sampleRate||current.header.frames!=expected)throw std::runtime_error("Reduction must match project length and device rate");
+  auto sources=orion::readBounceArchiveSources(current.manifest.toStdString());
+  orion::ClipSpec spec;spec.track=target;spec.path=current.wave.getFullPathName().toStdString();spec.length=double(expected)/sampleRate;spec.take=true;spec.active=false;spec.date=juce::Time::getCurrentTime().formatted("%Y-%m-%d %H:%M:%S").toStdString();spec.provenance=("Tape reduction / "+current.folder.getFileName().toStdString()).substr(0,1024);spec.comment="Reversible tape commitment; original lineage in archive";
+  orion::validateClip(spec,int(session.tracks.size()),session.bars*16,session.bpm);auto clip=loadClip(spec,0);
+  {const juce::ScopedLock l(lock);
+   if(hasInstrument(channels[size_t(target)])||std::any_of(session.notes.begin(),session.notes.end(),[&](const auto& n){return n.track==target;}))throw std::runtime_error("Choose an empty spare channel without instruments or MIDI notes");
+   auto routes=instrumentRoutes();for(size_t i=0;i<session.tracks.size();i++)if(int(i)!=target&&(routes[i][size_t(target)]||routes[size_t(target)][i]))throw std::runtime_error("Spare channel has linked recording routes; choose an isolated channel");
+   auto original=generationPlayback();original.active.push_back(false);auto specs=clipSpecs();specs.push_back(spec);
+   auto reduced=orion::planReducedPlayback(original,session.tracks.size(),target,current.header.destination,specs.size()-1,sources,specs,reclaim);
+   audioClips.push_back(std::move(clip));try{applyGenerationPlayback(reduced);}catch(...){audioClips.pop_back();throw;}
+   generationSwitch=GenerationSwitch{std::move(original),std::move(reduced),++clipRevision,true};
+  }
+  chosenTrack=target;updateTracks();appendSessionEvent("Reversible reduction committed / channel "+std::to_string(target+1));setInfo("Reduced playback active; original takes retained. Restore original in generation library.");
+ }
+ void recallGeneration(bool reduced){
+  if(!mixEditable()||transport||countIn.active||reviewPlaying)throw std::runtime_error("Stop playback before changing recording generation");
+  {const juce::ScopedLock l(lock);if(!generationSwitch||generationSwitch->revision!=clipRevision)throw std::runtime_error("No current reversible commitment; take list changed or session reopened");
+   auto& s=*generationSwitch;auto& current=s.reducedOn?s.reduced:s.original;
+   if(!orion::sameGenerationPlayback(generationPlayback(),current))throw std::runtime_error("Playback or tape allocation changed; restore manually rather than overwrite edits");
+   if(s.reducedOn==reduced)return;
+   // Recheck the spare channel's isolation before reactivating its reduction.
+   if(reduced){auto routes=instrumentRoutes();for(size_t i=0;i<session.tracks.size();i++)if(!s.original.committed[i]&&s.reduced.committed[i])for(size_t j=0;j<session.tracks.size();j++)if(i!=j&&(routes[i][j]||routes[j][i]))throw std::runtime_error("Reduction channel routing changed; recall refused");}
+   applyGenerationPlayback(reduced?s.reduced:s.original);s.reducedOn=reduced;s.revision=++clipRevision;
+  }
+  refreshMixer();appendSessionEvent(reduced?"Recalled reduced playback":"Restored original multitrack playback");setInfo(reduced?"Reduced playback restored.":"Original multitrack playback and tape sheet restored; reduction retained inactive.");
+ }
  void openGenerationLibrary(const juce::File& parent){
   if(!mixEditable()||!parent.isDirectory())throw std::runtime_error("Open a session and choose an existing archive folder");
   std::vector<GenerationEntry> entries;int skipped=0;bool capped=false;
@@ -1811,10 +1854,10 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   if(entries.empty()){setInfo("No valid reduction archives found. Select a bounce folder or its immediate parent.");return;}
   auto safe=juce::Component::SafePointer<Player>(this);auto revision=std::make_shared<uint64_t>(clipRevision);auto sheet=std::make_shared<orion::TapeSheet>(tapeSheet);std::vector<juce::String> targets;for(size_t i=0;i<session.tracks.size();i++)targets.push_back(juce::String(int(i+1))+" / "+(i<trackNames.size()?juce::String(trackNames[i]):juce::String("Channel")));
   struct Panel final:juce::Component{
-   std::vector<GenerationEntry> entries;juce::ComboBox a,b;juce::Label notice,status;juce::TextEditor details;juce::TextButton playA{"Play A"},playB{"Play B"},takes{"Current project takes"},importA{"Import A inactive"};juce::ToggleButton matched{"RMS match A/B"},allocate{"Assign destination tape"},reclaim{"Release matching source allocations"};juce::ComboBox target;
-   std::function<void(const GenerationEntry&,const GenerationEntry&,int,bool)> play;std::function<void()> showTakes;std::function<void(const GenerationEntry&,int,bool,bool)> importAction;
-   Panel(std::vector<GenerationEntry> e,int skipped,bool capped,std::function<void(const GenerationEntry&,const GenerationEntry&,int,bool)> fn,std::function<void()> tk,std::vector<juce::String> targets,std::function<void(const GenerationEntry&,int,bool,bool)> imp):entries(std::move(e)),play(std::move(fn)),showTakes(std::move(tk)),importAction(std::move(imp)){
-    for(auto* c:std::array<juce::Component*,13>{&a,&b,&notice,&status,&details,&playA,&playB,&takes,&matched,&importA,&allocate,&reclaim,&target})addAndMakeVisible(*c);
+   std::vector<GenerationEntry> entries;juce::ComboBox a,b;juce::Label notice,status;juce::TextEditor details;juce::TextButton playA{"Play A"},playB{"Play B"},takes{"Current project takes"},importA{"Import A inactive"},commitA{"Commit A reversibly"},original{"Restore original"},reduced{"Recall reduction"};juce::ToggleButton matched{"RMS match A/B"},allocate{"Assign destination tape"},reclaim{"Release matching source allocations"};juce::ComboBox target;
+   std::function<void(const GenerationEntry&,const GenerationEntry&,int,bool)> play;std::function<void()> showTakes;std::function<void(const GenerationEntry&,int,bool,bool)> importAction;std::function<void(const GenerationEntry&,int,bool)> commitAction;std::function<void(bool)> recallAction;
+   Panel(std::vector<GenerationEntry> e,int skipped,bool capped,std::function<void(const GenerationEntry&,const GenerationEntry&,int,bool)> fn,std::function<void()> tk,std::vector<juce::String> targets,std::function<void(const GenerationEntry&,int,bool,bool)> imp,std::function<void(const GenerationEntry&,int,bool)> commit,std::function<void(bool)> recall):entries(std::move(e)),play(std::move(fn)),showTakes(std::move(tk)),importAction(std::move(imp)),commitAction(std::move(commit)),recallAction(std::move(recall)){
+    for(auto* c:std::array<juce::Component*,16>{&a,&b,&notice,&status,&details,&playA,&playB,&takes,&matched,&importA,&allocate,&reclaim,&target,&commitA,&original,&reduced})addAndMakeVisible(*c);
     notice.setText(juce::String(int(entries.size()))+" verified reductions | "+juce::String(skipped)+" unreadable or mismatched"+(capped?" | scan capped at 256 folders":""),juce::dontSendNotification);
     details.setMultiLine(true);details.setReadOnly(true);details.setScrollbarsShown(true);
     for(size_t i=0;i<entries.size();i++){auto& e=entries[i];auto name=e.folder.getFileName()+" / Tape "+juce::String(e.header.destination)+" / "+e.wave.getLastModificationTime().formatted("%Y-%m-%d %H:%M");a.addItem(name,int(i+1));b.addItem(name,int(i+1));}
@@ -1825,9 +1868,11 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
     playA.onClick=[listen]{listen(0);};playB.onClick=[listen]{listen(1);};takes.onClick=[this]{showTakes();};
     for(size_t i=0;i<targets.size();i++)target.addItem(targets[i],int(i+1));target.setTextWhenNothingSelected("Choose destination session channel");reclaim.setEnabled(false);allocate.onClick=[this]{reclaim.setEnabled(allocate.getToggleState());if(!allocate.getToggleState())reclaim.setToggleState(false,juce::dontSendNotification);};
     importA.onClick=[this]{try{if(target.getSelectedId()<1)throw std::runtime_error("Choose destination channel explicitly");importAction(entries.at(size_t(a.getSelectedId()-1)),target.getSelectedId()-1,allocate.getToggleState(),reclaim.getToggleState());status.setText("Imported inactive; original audio unchanged. Use Takes / comp to activate.",juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};
-    setSize(1050,690);
+    commitA.onClick=[this]{try{if(target.getSelectedId()<1||!allocate.getToggleState())throw std::runtime_error("Choose an empty destination channel and enable destination tape assignment");commitAction(entries.at(size_t(a.getSelectedId()-1)),target.getSelectedId()-1,reclaim.getToggleState());status.setText("Reduced playback committed; restore original at any time before changing take or tape state.",juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};
+    auto recall=[this](bool on){try{recallAction(on);status.setText(on?"Reduced playback selected.":"Original playback restored.",juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};original.onClick=[recall]{recall(false);};reduced.onClick=[recall]{recall(true);};
+    setSize(1050,728);
    }
-   void resized()override{auto r=getLocalBounds().reduced(14);notice.setBounds(r.removeFromTop(30));a.setBounds(r.removeFromTop(34).reduced(2));b.setBounds(r.removeFromTop(34).reduced(2));auto row=r.removeFromTop(38);playA.setBounds(row.removeFromLeft(125).reduced(2));playB.setBounds(row.removeFromLeft(125).reduced(2));matched.setBounds(row.removeFromLeft(180));takes.setBounds(row.removeFromLeft(220).reduced(2));auto imp=r.removeFromTop(38);target.setBounds(imp.removeFromLeft(270).reduced(2));allocate.setBounds(imp.removeFromLeft(190));reclaim.setBounds(imp.removeFromLeft(275));importA.setBounds(imp.reduced(2));status.setBounds(r.removeFromBottom(32));details.setBounds(r.reduced(2));}
+   void resized()override{auto r=getLocalBounds().reduced(14);notice.setBounds(r.removeFromTop(30));a.setBounds(r.removeFromTop(34).reduced(2));b.setBounds(r.removeFromTop(34).reduced(2));auto row=r.removeFromTop(38);playA.setBounds(row.removeFromLeft(125).reduced(2));playB.setBounds(row.removeFromLeft(125).reduced(2));matched.setBounds(row.removeFromLeft(180));takes.setBounds(row.removeFromLeft(220).reduced(2));auto imp=r.removeFromTop(38);target.setBounds(imp.removeFromLeft(270).reduced(2));allocate.setBounds(imp.removeFromLeft(190));reclaim.setBounds(imp.removeFromLeft(275));importA.setBounds(imp.reduced(2));auto switchRow=r.removeFromTop(38);commitA.setBounds(switchRow.removeFromLeft(220).reduced(2));original.setBounds(switchRow.removeFromLeft(210).reduced(2));reduced.setBounds(switchRow.removeFromLeft(210).reduced(2));status.setBounds(r.removeFromBottom(32));details.setBounds(r.reduced(2));}
   };
   auto panel=std::make_unique<Panel>(std::move(entries),skipped,capped,[safe](const GenerationEntry& a,const GenerationEntry& b,int version,bool matched){
    if(!safe||!safe->mixEditable())throw std::runtime_error("Session unavailable");
@@ -1835,7 +1880,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    if(matched){auto pa=safe->generationReviewPlan(a),pb=safe->generationReviewPlan(b);if(pa.frames!=pb.frames||pa.rate!=pb.rate)throw std::runtime_error("Matched comparison requires equal duration and sample rate; uncheck RMS match for independent audition");
     auto measure=[safe](const ReviewPlan& p){auto r=safe->openReviewSource(p,p.paths.front());juce::AudioBuffer<float> block(2,8192);orion::ReductionRms rms;for(uint64_t pos=0;pos<p.frames;){int n=int(std::min<uint64_t>(8192,p.frames-pos));if(!r->read(&block,0,n,juce::int64(pos),true,true))throw std::runtime_error("Archive read failed");rms.add(block.getReadPointer(0),block.getReadPointer(1),n);pos+=uint64_t(n);}return rms.rms();};auto gains=orion::reductionMatch(measure(pa),measure(pb));gain=gains[size_t(version)];}
    safe->startBatchReview(chosen,gain);safe->setInfo(juce::String("Archived reduction ")+(version?"B":"A")+(matched?" / RMS comparison":" / original level"));
-  },[safe]{if(safe)safe->showTakes();},targets,[safe,revision,sheet](const GenerationEntry& e,int track,bool allocate,bool reclaim){if(!safe||safe->clipRevision!=*revision||!orion::sameTapeSheet(safe->tapeSheet,*sheet))throw std::runtime_error("Session or track sheet changed; reopen generation library");safe->importGeneration(e,track,allocate,reclaim);*revision=safe->clipRevision;*sheet=safe->tapeSheet;});
+  },[safe]{if(safe)safe->showTakes();},targets,[safe,revision,sheet](const GenerationEntry& e,int track,bool allocate,bool reclaim){if(!safe||safe->clipRevision!=*revision||!orion::sameTapeSheet(safe->tapeSheet,*sheet))throw std::runtime_error("Session or track sheet changed; reopen generation library");safe->importGeneration(e,track,allocate,reclaim);*revision=safe->clipRevision;*sheet=safe->tapeSheet;},[safe,revision,sheet](const GenerationEntry& e,int track,bool reclaim){if(!safe||safe->clipRevision!=*revision||!orion::sameTapeSheet(safe->tapeSheet,*sheet))throw std::runtime_error("Session or track sheet changed; reopen library");safe->commitGeneration(e,track,reclaim);*revision=safe->clipRevision;*sheet=safe->tapeSheet;},[safe,revision,sheet](bool reduced){if(!safe)throw std::runtime_error("Session closed");safe->recallGeneration(reduced);*revision=safe->clipRevision;*sheet=safe->tapeSheet;});
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION recording-generation library";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
  }
  void showGenerationLibrary(){
