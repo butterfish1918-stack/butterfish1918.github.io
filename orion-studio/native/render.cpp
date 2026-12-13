@@ -377,7 +377,7 @@ static void selfTest(){testCd();testVinyl();testArchiveInspection();testArchiveR
  {
  RecoveryManifest recovery{pkg.composition,pkg.rack,"2026-12-11 20:00:00"};
  recovery.rack.clips[0].path=(std::filesystem::current_path()/"recording.wav").u8string();std::ostringstream o;writeRecovery(o,recovery);std::istringstream in(o.str());auto restored=readRecovery(in);check(restored.date==recovery.date&&restored.composition==recovery.composition&&restored.rack.clips[0].path==recovery.rack.clips[0].path,"Recovery snapshot roundtrip");
- std::array<uint64_t,recoverySlots> stamps{};stamps[0]=100;check(chooseRecoverySlot(stamps)==1,"Recovery uses empty slot");stamps.fill(100);stamps[7]=30;check(chooseRecoverySlot(stamps)==7,"Recovery rotates oldest");
+ std::array<uint64_t,recoverySlots> stamps{};stamps[0]=100;check(chooseRecoverySlot(stamps)==1,"Recovery uses empty slot");stamps.fill(100);stamps[7]=30;check(chooseRecoverySlot(stamps)==7,"Recovery rotates oldest");std::array<bool,recoverySlots> eligible{};eligible[3]=true;eligible[4]=true;stamps[3]=90;stamps[4]=80;check(chooseProtectedRecoverySlot(stamps,eligible)==4,"Protected recovery skips damaged oldest slot");eligible.fill(false);check(!chooseProtectedRecoverySlot(stamps,eligible),"No overwrite when all recovery slots protected");
  check(recoverySignature("abc","def")==recoverySignature("abc","def")&&recoverySignature("abc","def")!=recoverySignature("abc","deg"),"Recovery unchanged-state detection");
  bool rejected=false;recovery.rack.clips[0].path="../recording.wav";try{std::ostringstream bad;writeRecovery(bad,recovery);}catch(...){rejected=true;}check(rejected,"Relative recovery reference rejected");
  std::cout<<"Local recovery snapshot format, bounded rotation and unchanged-state detection passed\n";

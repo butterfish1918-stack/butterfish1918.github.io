@@ -150,7 +150,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
  juce::TextButton open{"Open session"},play{"Play"},stop{"Stop"},settings{"Audio device"},loadPlugin{"Plugin library"},pluginUI{"Plugin editor"},unload{"Unload plugin"},record{"Record WAV"},endRecord{"Stop recording"},saveRackButton{"Save rack"},openRackButton{"Open trusted rack"},paramSet{"Apply curve"},paramClear{"Clear curve"},importAudio{"Import WAV"},editAudio{"Audio clips"},printTake{"Commit to WAV"},toggleTake{"Source / take"},layerEdit{"Layer settings"},outputEdit{"Mic outputs"},performerEdit{"Performer"},sidechainEdit{"Sidechain"},masterEdit{"Control room"},groupEdit{"Group buses"},multiPrint{"Recording desk"},bleedEdit{"Bleed"},roomEdit{"Live room"},tapeEdit{"Tape machine"},micEdit{"Mic locker"},soundEdit{"Soundcheck"},takeEdit{"Takes / comp"},sessionEdit{"Session / studio"},hardwareEdit{"Hardware MIDI"},healthEdit{"Diagnostics"},salvageEdit{"Recover WAVs"},assetEdit{"Audio assets"},mixEdit{"Mix history"},pluginCompare{"Plugin A/B"},effectCompare{"Effect audition"},safeRackButton{"Safe rack"},pluginInventory{"Plugin inventory"},chainPreset{"Chain presets"},timelineEdit{"Audio timeline"},clickEdit{"Monitor click"},rehearse{"Rehearse / count-in"},punchEdit{"Punch passage"},compEdit{"Graphical comp"},patchEdit{"Studio patchbay"},insertEdit{"Insert chain"},transferEdit{"Copy / move insert"},batchReampEdit{"Reamp take batch"},batchReviewEdit{"Compare takes"},snapshotEdit{"Recording setups"},profileEdit{"Studio workflow"},eraDeskEdit{"Era desk"},methodEdit{"Production method"},historicalEdit{"Era equipment"};
 #if ORION_EMBEDDED
  std::unique_ptr<ComposerView> composer;
- std::unique_ptr<orion::ProjectPackage> pendingPackage;juce::String pendingToken;bool pendingSafeOpen=false;double lastRecoveryAttempt=-300000;uint64_t lastRecoverySignature=0;bool recoverySignatureKnown=false;
+ std::unique_ptr<orion::ProjectPackage> pendingPackage;juce::String pendingToken;bool pendingSafeOpen=false;double lastRecoveryAttempt=-300000;uint64_t lastRecoverySignature=0;bool recoverySignatureKnown=false;juce::InterProcessLock checkpointLock{"ORION-Studio-recovery-v1"};
  void bridgeStatus(const juce::String& message){if(composer)composer->emitEventIfBrowserIsVisible("orion-status",message);}
  void setupComposer(){
   using W=juce::WebBrowserComponent;
@@ -179,8 +179,8 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
     })
     .withEventListener("orion-save-package",[this](juce::var payload){try{requestPackageSave(payload);}catch(const std::exception& e){bridgeStatus("Project save failed: "+juce::String(e.what()));}})
     .withEventListener("orion-save-folder",[this](juce::var payload){try{requestFolderSave(payload);}catch(const std::exception& e){bridgeStatus("Project save failed: "+juce::String(e.what()));}})
-    .withEventListener("orion-recovery-save",[this](juce::var payload){bool manual=false;if(auto* o=payload.getDynamicObject())manual=bool(o->getProperty("manual"));try{saveRecovery(payload,manual);}catch(const std::exception& e){if(manual)bridgeStatus("Recovery save failed: "+juce::String(e.what()));}})
-    .withEventListener("orion-recovery-open",[this](juce::var){try{requestPackageOpen(true);}catch(const std::exception& e){bridgeStatus("Project open failed: "+juce::String(e.what()));}})
+    .withEventListener("orion-recovery-save",[this](juce::var payload){bool manual=false;if(auto* o=payload.getDynamicObject())manual=bool(o->getProperty("manual"));try{saveRecovery(payload,manual);}catch(const std::exception& e){if(manual)bridgeStatus("Recovery save failed: "+juce::String(e.what()));else setInfo("Automatic recovery not saved: "+juce::String(e.what()));}})
+    .withEventListener("orion-recovery-open",[this](juce::var){try{showRecoveryCheckpoints();}catch(const std::exception& e){bridgeStatus("Project open failed: "+juce::String(e.what()));}})
     .withEventListener("orion-open-safe",[this](juce::var){try{requestPackageOpen(false,true);}catch(const std::exception& e){bridgeStatus("Safe open failed: "+juce::String(e.what()));}})
     .withEventListener("orion-open-package",[this](juce::var){try{requestPackageOpen();}catch(const std::exception& e){bridgeStatus("Project open failed: "+juce::String(e.what()));}})
     .withEventListener("orion-package-validated",[this](juce::var payload){try{completePackageOpen(payload);}catch(const std::exception& e){pendingPackage.reset();pendingToken.clear();bridgeStatus("Project open failed: "+juce::String(e.what()));}})
@@ -609,6 +609,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   if(!loaded||loadingPlugin||captureActive.load()||printing||pendingPackage){if(manual)throw std::runtime_error("Finish recording, plugin loading or project opening first.");return;}
   {const juce::ScopedTryLock l(lock);if(!l.isLocked()||transport){if(manual)throw std::runtime_error("Stop playback before making a recovery snapshot.");return;}}
   lastRecoveryAttempt=now;
+  juce::InterProcessLock::ScopedLockType checkpointGuard(checkpointLock,0);if(!checkpointGuard.isLocked())throw std::runtime_error("Another ORION instance is using recovery slots");
   auto snapshot=packageSnapshot(payload);auto json=packageComposition(payload);
   // A browser-only edit must not be paired with an older native arrangement.
   if(orion::sessionText(snapshot.first)!=orion::sessionText(session)||snapshot.second!=trackIds){if(manual)throw std::runtime_error("Send the edited arrangement to native before creating a combined recovery.");return;}
@@ -616,18 +617,21 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   orion::forEachAsset(rack,[&](const std::string& ref){auto path=juce::String::fromUTF8(ref.c_str());if(!juce::File::isAbsolutePath(path)||!juce::File(path).existsAsFile())throw std::runtime_error("Recovery audio source unavailable");});
   auto signature=orion::recoverySignature(json,orion::writeRack(rack));if(!manual&&recoverySignatureKnown&&signature==lastRecoverySignature)return;
   auto dir=recoveryDirectory();if(std::filesystem::is_symlink(fsPath(dir))||!dir.createDirectory().wasOk())throw std::runtime_error("Cannot create recovery directory");
-  std::array<uint64_t,orion::recoverySlots> times{};std::array<juce::File,orion::recoverySlots> slots;
-  for(size_t i=0;i<slots.size();i++){slots[i]=dir.getChildFile("Recovery "+juce::String(int(i+1)).paddedLeft('0',2)+".orion-recovery");if(slots[i].exists()){
-   if(std::filesystem::is_symlink(fsPath(slots[i]))||!slots[i].existsAsFile())throw std::runtime_error("Unsafe recovery slot");
-   std::ifstream in(fsPath(slots[i]),std::ios::binary);char magic[8];if(!in.read(magic,8)||std::string(magic,8)!="ORIONRC1")throw std::runtime_error("Recovery slot contains an unrelated file; not overwritten");
+  std::array<uint64_t,orion::recoverySlots> times{};std::array<bool,orion::recoverySlots> eligible{};std::array<juce::File,orion::recoverySlots> slots;size_t protectedSlots=0;
+  for(size_t i=0;i<slots.size();i++){slots[i]=dir.getChildFile("Recovery "+juce::String(int(i+1)).paddedLeft('0',2)+".orion-recovery");try{
+   if(std::filesystem::is_symlink(fsPath(slots[i])))throw std::runtime_error("Unsafe slot");
+   if(!slots[i].exists()){eligible[i]=true;continue;}
+   if(!slots[i].existsAsFile()||slots[i].getSize()<8||uint64_t(slots[i].getSize())>orion::folderManifestLimit+256)throw std::runtime_error("Invalid slot size");
+   std::ifstream in(fsPath(slots[i]),std::ios::binary);orion::readRecovery(in);eligible[i]=true;
    times[i]=uint64_t(std::max<juce::int64>(1,slots[i].getLastModificationTime().toMilliseconds()));
-  }}
-  auto file=slots[orion::chooseRecoverySlot(times)];juce::TemporaryFile temp(file);
+  }catch(...){++protectedSlots;}}
+  auto selected=orion::chooseProtectedRecoverySlot(times,eligible);if(!selected)throw std::runtime_error("All recovery slots protected; inspect checkpoints and archive damaged files manually");
+  auto file=slots[*selected];juce::TemporaryFile temp(file);
   orion::RecoveryManifest state{std::move(json),std::move(rack),juce::Time::getCurrentTime().formatted("%Y-%m-%d %H:%M:%S").toStdString()};
   {std::ofstream out(fsPath(temp.getFile()),std::ios::binary|std::ios::trunc);orion::writeRecovery(out,state);out.close();if(!out)throw std::runtime_error("Cannot write recovery snapshot");}
   {std::ifstream in(fsPath(temp.getFile()),std::ios::binary);orion::readRecovery(in);}
   if(!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize recovery snapshot");
-  lastRecoverySignature=signature;recoverySignatureKnown=true;if(manual)bridgeStatus("Recovery snapshot saved: "+file.getFileName()+" (original WAV references only)");
+  lastRecoverySignature=signature;recoverySignatureKnown=true;if(manual)bridgeStatus("Recovery snapshot saved: "+file.getFileName()+" (local asset references; "+juce::String(int(protectedSlots))+" protected slots)");if(protectedSlots)setInfo("Recovery saved; damaged or unsafe slots preserved: "+juce::String(int(protectedSlots)));
  }
  void requestFolderSave(const juce::var& payload){
   if(!loaded||loadingPlugin||captureActive.load()||printing)throw std::runtime_error("Stop recording or plugin loading and send the arrangement first.");
@@ -661,6 +665,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
     }
     auto file=root.getChildFile("Session "+juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S")+"-"+juce::Uuid().toString().substring(0,8)+".orion-session");
     juce::TemporaryFile temp(file);{std::ofstream out(fsPath(temp.getFile()),std::ios::binary|std::ios::trunc);orion::writeFolderManifest(out,saved);out.close();if(!out)throw std::runtime_error("Cannot save session manifest");}
+    {std::ifstream check(fsPath(temp.getFile()),std::ios::binary);auto verified=orion::readFolderManifest(check);if(verified.composition!=saved.composition||orion::writeRack(verified.rack)!=orion::writeRack(saved.rack))throw std::runtime_error("Session manifest verification failed");}
     if(file.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize session manifest");
     safe->bridgeStatus("Session snapshot saved: "+file.getFileName()+" | "+juce::String(int(copied))+" new / "+juce::String(int(reused))+" reused WAVs | "+juce::String(int(equipmentCopied))+" new / "+juce::String(int(equipmentReused))+" reused equipment files");safe->setInfo("Directory project saved; previous snapshots retained.");
    }catch(const std::exception& e){safe->bridgeStatus("Project save failed: "+juce::String(e.what()));}
@@ -766,6 +771,23 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   });
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION missing asset recovery";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
  }
+ void showRecoveryCheckpoints(){
+  if(loadingPlugin||captureActive.load()||printing||pendingPackage)throw std::runtime_error("Finish current operation before opening recovery");
+  auto safe=juce::Component::SafePointer<Player>(this);
+  struct Panel final:juce::Component{
+   juce::ComboBox choice;juce::TextEditor report;juce::TextButton inspect{"Verify assets"},restore{"Open safely"},reveal{"Show recovery folder"},refresh{"Refresh"};juce::Label status;std::vector<juce::File> files;juce::Component::SafePointer<Player> owner;
+   Panel(juce::Component::SafePointer<Player> p):owner(p){for(auto* c:std::array<juce::Component*,7>{&choice,&report,&inspect,&restore,&reveal,&refresh,&status})addAndMakeVisible(*c);report.setMultiLine(true);report.setReadOnly(true);choice.onChange=[this]{describe(false);};inspect.onClick=[this]{describe(true);};restore.onClick=[this]{try{if(!owner)throw std::runtime_error("Studio closed");auto file=selected();owner->openCheckpoint(file);status.setText("Safe opening requested; save recovered work to a new project.",juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};reveal.onClick=[] {auto dir=Player::recoveryDirectory();if(dir.isDirectory())dir.revealToUser();};refresh.onClick=[this]{load();};setSize(900,490);load();}
+   juce::File selected(){int i=choice.getSelectedId()-1;if(i<0||size_t(i)>=files.size())throw std::runtime_error("Select checkpoint");return files[size_t(i)];}
+   void load(){files.clear();choice.clear(juce::dontSendNotification);auto dir=Player::recoveryDirectory();if(dir.isDirectory()&&!std::filesystem::is_symlink(Player::fsPath(dir)))for(size_t i=0;i<orion::recoverySlots;++i){auto f=dir.getChildFile("Recovery "+juce::String(int(i+1)).paddedLeft('0',2)+".orion-recovery");if(f.exists()||std::filesystem::is_symlink(Player::fsPath(f)))files.push_back(f);}std::sort(files.begin(),files.end(),[](auto& a,auto& b){return a.getLastModificationTime()>b.getLastModificationTime();});for(size_t i=0;i<files.size();++i)choice.addItem(files[i].getFileName()+" / "+files[i].getLastModificationTime().formatted("%Y-%m-%d %H:%M:%S"),int(i+1));if(!files.empty())choice.setSelectedId(1,juce::dontSendNotification);describe(false);}
+   void describe(bool verify){try{auto file=selected();auto state=Player::readCheckpoint(file);auto refs=orion::recoveryReferences(state);juce::String text;text<<"Local recovery checkpoint / "<<juce::String(state.date)<<"\nTracks: "<<int(state.rack.session.tracks.size())<<" / Plugin states: "<<int(state.rack.plugins.size())<<" / Local asset references: "<<int(refs.size())<<"\n\nRecovery opens without activating plugins. WAV files and equipment snapshots are not embedded.\n";size_t failures=0;for(auto& ref:refs){juce::File f{juce::String(ref)};try{if(!f.existsAsFile()||std::filesystem::is_symlink(Player::fsPath(f)))throw std::runtime_error("Missing or unsafe local asset");if(verify){auto key=f.getFileName().toStdString();if(orion::validAssetName(key))orion::resolveManagedAsset(Player::fsPath(f.getParentDirectory()),key);else if(orion::validEquipmentAssetName(key))orion::resolveManagedEquipment(Player::fsPath(f.getParentDirectory()),key);else if(f.hasFileExtension("wav"))orion::inspectWave(Player::fsPath(f));else orion::loadEquipmentAsset(Player::fsPath(f));}text<<(verify?"READABLE / ":"PRESENT / ")<<f.getFullPathName()<<"\n";}catch(const std::exception& e){++failures;text<<"FAIL / "<<juce::String(e.what())<<" / "<<f.getFullPathName()<<"\n";}}if(verify)text<<"\nUnmanaged paths have no stored fingerprint: readability is not proof of original contents.\n";report.setText(text,false);restore.setEnabled(failures==0);status.setText(juce::String(int(failures))+" unavailable references",juce::dontSendNotification);}catch(const std::exception& e){report.setText(juce::String(e.what())+"\nDamaged or unrelated slots are preserved, never rotated over.",false);restore.setEnabled(false);status.setText("No usable selected checkpoint",juce::dontSendNotification);}}
+   void resized()override{auto r=getLocalBounds().reduced(12);choice.setBounds(r.removeFromTop(36));status.setBounds(r.removeFromBottom(32));auto row=r.removeFromBottom(38);int n=4;for(auto* b:{&inspect,&restore,&reveal,&refresh})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(2));report.setBounds(r.reduced(2));}
+  };
+  juce::DialogWindow::LaunchOptions o;o.content.setOwned(new Panel(safe));o.dialogTitle="ORION / Recovery checkpoints";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();
+ }
+ static orion::RecoveryManifest readCheckpoint(const juce::File& f){if(!f.existsAsFile()||std::filesystem::is_symlink(fsPath(f))||f.getSize()<8||uint64_t(f.getSize())>orion::folderManifestLimit+256)throw std::runtime_error("Invalid checkpoint file");std::ifstream in(fsPath(f),std::ios::binary);return orion::readRecovery(in);}
+ void openCheckpoint(const juce::File& f){
+  if(loadingPlugin||captureActive.load()||printing||pendingPackage)throw std::runtime_error("Finish current operation first");auto state=readCheckpoint(f);auto package=std::make_unique<orion::ProjectPackage>();package->composition=std::move(state.composition);package->rack=std::move(state.rack);orion::forEachAsset(package->rack,[&](const std::string& ref){auto file=juce::File(juce::String(ref));if(std::filesystem::is_symlink(fsPath(file)))throw std::runtime_error("Unsafe recovery asset");auto key=file.getFileName().toStdString();if(orion::validAssetName(key))orion::resolveManagedAsset(fsPath(file.getParentDirectory()),key);openWave(file);});for(auto& n:package->rack.generationHistory.nodes)if(!n.equipmentPath.empty()){juce::File file{juce::String(n.equipmentPath)};if(std::filesystem::is_symlink(fsPath(file)))throw std::runtime_error("Unsafe recovery equipment");auto key=file.getFileName().toStdString();if(orion::validEquipmentAssetName(key))orion::resolveManagedEquipment(fsPath(file.getParentDirectory()),key);else orion::loadEquipmentAsset(fsPath(file));}pendingSafeOpen=true;stageProjectOpen(std::move(package));
+ }
  void requestPackageOpen(bool recovery=false,bool safeOpen=false){
   if(loadingPlugin||captureActive.load()||printing)throw std::runtime_error("Stop recording or plugin loading first.");pendingPackage.reset();pendingToken.clear();pendingSafeOpen=safeOpen;
   chooser=std::make_unique<juce::FileChooser>(safeOpen?"Open trusted project without loading its plugins":recovery?"Open trusted local recovery (requires original WAV files)":"Open trusted ORION project (loads local plugins)",recovery?recoveryDirectory():juce::File(),safeOpen?"*.orion-project;*.orion-session;*.orion-recovery":recovery?"*.orion-recovery":"*.orion-project;*.orion-session");auto safe=juce::Component::SafePointer<Player>(this);
@@ -776,7 +798,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
     auto report=orion::inspectFolderAssets(*manifest,fsPath(assets));
     if(!report.failures.empty()){safe->offerFolderRecovery(manifest,assets,safe->pendingSafeOpen,report);safe->bridgeStatus("Project assets unresolved; use the recovery desk.");return;}
     safe->finishFolderOpen(*manifest,report);return;
-   }else if(recovery){auto state=orion::readRecovery(in);package->composition=std::move(state.composition);package->rack=std::move(state.rack);orion::forEachAsset(package->rack,[&](const std::string& ref){safe->openWave(juce::File(juce::String::fromUTF8(ref.c_str())));});}else *package=orion::readPackage(in);
+   }else if(recovery){safe->openCheckpoint(file);return;}else *package=orion::readPackage(in);
    safe->stageProjectOpen(std::move(package));
   }catch(const std::exception& e){safe->pendingPackage.reset();safe->pendingToken.clear();safe->bridgeStatus("Project open failed: "+juce::String(e.what()));}});
  }

@@ -1,5 +1,7 @@
 #pragma once
 #include "project_folder.hpp"
+#include <optional>
+#include <limits>
 namespace orion {
 // Recovery files are local references, not self-contained portable packages.
 constexpr size_t recoverySlots=12;
@@ -15,6 +17,13 @@ inline void writeRecovery(std::ostream& out,const RecoveryManifest& p){
 inline RecoveryManifest readRecovery(std::istream& in){
  char magic[8];if(!in.read(magic,8)||std::string(magic,8)!="ORIONRC1")throw std::runtime_error("Unknown recovery format");
  RecoveryManifest p;p.date=getBlob(in,128);p.composition=getBlob(in,compositionLimit);p.rack=readRack(getBlob(in,rackMaxBytes));if(in.peek()!=std::char_traits<char>::eof())throw std::runtime_error("Unexpected recovery data");validateRecovery(p);return p;
+}
+// Unsafe or damaged slots must never be selected for rotation.
+inline std::optional<size_t> chooseProtectedRecoverySlot(const std::array<uint64_t,recoverySlots>& stamps,const std::array<bool,recoverySlots>& eligible){
+ std::optional<size_t> best;for(size_t i=0;i<stamps.size();++i)if(eligible[i]&&(!best||stamps[i]<stamps[*best]))best=i;return best;
+}
+inline std::vector<std::string> recoveryReferences(const RecoveryManifest& state){
+ std::set<std::string> refs;forEachAsset(state.rack,[&](const std::string& ref){refs.insert(ref);});for(auto& n:state.rack.generationHistory.nodes)if(!n.equipmentPath.empty())refs.insert(n.equipmentPath);return {refs.begin(),refs.end()};
 }
 // 0 denotes an unused slot; otherwise use the oldest eligible recovery.
 inline size_t chooseRecoverySlot(const std::array<uint64_t,recoverySlots>& stamps){return size_t(std::min_element(stamps.begin(),stamps.end())-stamps.begin());}
