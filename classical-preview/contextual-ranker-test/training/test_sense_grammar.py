@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from sense_grammar import target_run,grammatical_features
+from sense_grammar import target_run,grammatical_features,normalize_run
 from joint_sequence import TAGS
 
 class SenseGrammarTests(unittest.TestCase):
@@ -8,6 +8,14 @@ class SenseGrammarTests(unittest.TestCase):
         self.assertEqual(target_run("行","前文，我这<行>可以。后文"),("我这行可以",2,3))
         self.assertIsNone(target_run("行","<行>又<行>"))
         self.assertIsNone(target_run("甲，乙","<甲，乙>"))
+    def test_normalization_offsets(self):
+        from opencc import OpenCC
+        convert=OpenCC("t2s").convert
+        run=target_run("銀行","我在<銀行>工作。")
+        self.assertEqual(normalize_run(run,convert),("我在银行工作",2,4))
+        self.assertEqual(run,("我在銀行工作",2,4))
+        self.assertEqual(normalize_run(("甲乙",0,1),lambda c:"甲甲"),("甲乙",0,1))
+        self.assertEqual(normalize_run(("甲乙",0,1),lambda c:"。"),("甲乙",0,1))
     def test_features(self):
         b=np.zeros((3,4));b[:,3]=10.
         p=np.zeros((3,len(TAGS)))
