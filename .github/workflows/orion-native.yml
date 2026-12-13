@@ -79,8 +79,12 @@ jobs:
         shell: pwsh
         run: |
           .\orion-studio\native\release\Build-WindowsPackage.ps1 -Standalone package-input/standalone -Integrated package-input/integrated -Output package-output -Commit "$env:GITHUB_SHA"
+      - name: Verify isolated installation and removal
+        shell: pwsh
+        run: |
+          .\orion-studio\native\release\Test-WindowsPackage.ps1 -PackageDirectory package-output -Commit "$env:GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         with:
-          name: ORION-Windows-Preview-Package
+          name: ORION-Windows-RC1-Package
           path: package-output/*
           if-no-files-found: error

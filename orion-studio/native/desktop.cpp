@@ -3213,12 +3213,12 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
 
 };
 class App final:public juce::JUCEApplication {
- struct Window:juce::DocumentWindow {Window():DocumentWindow("ORION Native Preview",juce::Colour(0xff181e1c),allButtons){setUsingNativeTitleBar(true);setContentOwned(new Player(),true);setResizable(true,true);setResizeLimits(820,500,2560,1800);
+ struct Window:juce::DocumentWindow {Window():DocumentWindow("ORION Studio 1.0 RC1",juce::Colour(0xff181e1c),allButtons){setUsingNativeTitleBar(true);setContentOwned(new Player(),true);setResizable(true,true);setResizeLimits(820,500,2560,1800);
 #if ORION_EMBEDDED
  setResizeLimits(820,680,2560,1800);
 #endif
  centreWithSize(getWidth(),getHeight());setVisible(true);}void closeButtonPressed()override{juce::JUCEApplication::getInstance()->systemRequestedQuit();}};
  std::unique_ptr<Window> window;
- public:const juce::String getApplicationName()override{return "ORION Native Preview";}const juce::String getApplicationVersion()override{return "0.9.0";}void initialise(const juce::String&)override{window=std::make_unique<Window>();}void shutdown()override{window.reset();}
+ public:const juce::String getApplicationName()override{return "ORION Native Preview";}const juce::String getApplicationVersion()override{return "1.0.0-rc.1";}void initialise(const juce::String&)override{window=std::make_unique<Window>();}void shutdown()override{window.reset();}
 };
 START_JUCE_APPLICATION(App)

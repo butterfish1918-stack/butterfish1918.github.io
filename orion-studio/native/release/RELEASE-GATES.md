@@ -1,6 +1,6 @@
 # ORION Studio — v1.0 release gates
 
-Release status: preview. No final release designation without evidence tied to the exact candidate commit.
+Release status: RC1 candidate, not final. The package includes a commit-specific RC-ACCEPTANCE.md record. No final release designation without evidence tied to the exact candidate commit.
 
 ## Candidate checklist
 

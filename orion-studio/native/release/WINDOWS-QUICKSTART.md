@@ -1,6 +1,6 @@
-# ORION Studio — Windows preview
+# ORION Studio — Windows 1.0 RC1
 
-This is an unsigned pre-release package, not the final v1.0. Windows x64 is the current target. No macOS installer is supplied.
+This is an unsigned release candidate for disposable-data acceptance testing, not the final v1.0. Windows x64 is the current target. No macOS installer is supplied.
 
 1. Download the ZIP and matching SHA-256 file from the same GitHub Actions artifact. Extract the ZIP. Compare its SHA-256 using `Get-FileHash -Algorithm SHA256 <zip>`. The checksum is not a publisher signature.
 2. Launch `Integrated\ORION.exe` for the embedded composition interface. It requires the Microsoft WebView2 Evergreen runtime. Standalone is a fallback with native studio tools but no embedded composition editor. If Windows warns about an unsigned application, inspect the source and checksum before choosing whether to trust it.
@@ -16,3 +16,5 @@ Physical audio, MIDI, plugin compatibility, real optical-drive extraction, vinyl
 
 ## Further documentation
 Read OPERATING-MANUAL.md for studio workflows and troubleshooting, RELEASE-GATES.md for release criteria and ACCEPTANCE-TESTS.md for hands-on checks.
+
+Copy RC-ACCEPTANCE.md outside the package before recording results. Check the exact candidate workflow and checksum; do not edit files inside the verified package.
