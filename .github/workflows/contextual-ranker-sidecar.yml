@@ -6,6 +6,7 @@ on:
       - 'classical-preview/contextual-ranker-test/training/sense_export.py'
       - 'classical-preview/contextual-ranker-test/training/sense-sidecar.mjs'
       - 'classical-preview/contextual-ranker-test/training/test-sense-sidecar.mjs'
+      - 'classical-preview/contextual-ranker-test/training/test_sidecar_browser.py'
       - '.github/workflows/contextual-ranker-sidecar.yml'
   workflow_dispatch:
 permissions:
@@ -13,7 +14,7 @@ permissions:
 jobs:
   parity-research:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,10 +35,17 @@ jobs:
         run: python classical-preview/contextual-ranker-test/training/sense_export.py --train /tmp/cwn-train.parquet --model /tmp/cwn-sidecar.json --fixtures /tmp/cwn-fixtures.json --report sense-export-report.json
       - name: Verify JavaScript parity without network inference
         run: node classical-preview/contextual-ranker-test/training/test-sense-sidecar.mjs /tmp/cwn-sidecar.json /tmp/cwn-fixtures.json sense-parity-report.json
+      - name: Install Chromium validation runtime
+        run: |
+          python -m pip install 'playwright==1.51.0'
+          python -m playwright install --with-deps chromium
+      - name: Verify offline Chromium worker parity
+        run: python classical-preview/contextual-ranker-test/training/test_sidecar_browser.py --model /tmp/cwn-sidecar.json --fixtures /tmp/cwn-fixtures.json --report sense-browser-report.json
       - uses: actions/upload-artifact@v4
         with:
           name: sidecar-research-reports
           path: |
             sense-export-report.json
             sense-parity-report.json
+            sense-browser-report.json
           if-no-files-found: error
