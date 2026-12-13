@@ -445,6 +445,34 @@ if(teacherPath){
     }
     partialCandidates.push({cap,gaps,sentences:sample.length,sourceGaps,sourceSentences,positiveGaps:positive,negativeGaps:gaps-positive,result:evaluateBoundaries(student,sets.dev,frozenDecoder)});
    }
+   // v49: balance partial supervision by source; keep the full training foundation frozen.
+   // Use whole rows, never invent labels, and report realized quotas rather than assuming equality.
+   if(process.env.ATHENAEUM_BALANCED_PARTIAL==='1'){
+    const balanced=[];
+    for(const cap of [30000,100000]){
+     const selected=[];let gaps=0;
+     const sourceGaps=Object.create(null);
+     for(const source of ['tatoeba','wikinews']){
+      let used=0;
+      for(const row of pool){
+       if(row.source!==source||used+row.labels.length>cap/2)continue;
+       selected.push(row);used+=row.labels.length;
+       if(used===cap/2)break;
+      }
+      sourceGaps[source]=used;gaps+=used;
+     }
+     selected.sort((a,b)=>a.key.localeCompare(b.key));
+     assert(gaps>0&&gaps<=cap);
+     const student=trainBoundaries(full,counts,index.terms,{...frozenCfg,partialRows:selected});
+     assert.equal(student.partialTrainingGaps,gaps);
+     assert.equal(student.fullTrainingGaps,control.trainingGaps);
+     const positive=selected.reduce((n,r)=>n+r.labels.filter(([,y])=>y===1).length,0);
+     // Decoder grid uses development only, and identical grid is evaluated on control.
+     const decoderGrid=[-2,-1.5,-1,-.5,0].map(bias=>({bias,result:evaluateBoundaries(student,sets.dev,{...frozenDecoder,bias})}));
+     balanced.push({cap,gaps,sourceGaps,sentences:selected.length,positive,negative:gaps-positive,frozen:evaluateBoundaries(student,sets.dev,frozenDecoder),decoderGrid});
+    }
+    report.balancedPartialExperiment={scope:'development only; source quotas by gap count; fixed complete training; decoder grid also evaluated on control; no independent accuracy claim',controlGrid:[-2,-1.5,-1,-.5,0].map(bias=>({bias,result:evaluateBoundaries(control,sets.dev,{...frozenDecoder,bias})})),candidates:balanced};
+   }
    report.partialAgreementExperiment={scope:'development only; partial boundary labels, no grammar or senses; same complete supervision and decoder',screen,availableGaps:pool.reduce((n,r)=>n+r.labels.length,0),caps,control:evaluateBoundaries(control,sets.dev,frozenDecoder),candidates:partialCandidates};
   }
   report.multiSourceTeacherExperiment={scope:'development only; exact overlap screening, not near-duplicate clearance; matched number of pseudo sentences, not character gaps; no grammar or sense claims',newsSource:nr.source,screen:cleanNews.stats,eligibleAfterArticleCap:diverse.length,articleCount:articleCounts.size,comparisons};
