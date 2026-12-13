@@ -26,6 +26,31 @@ inline void addBounceBlock(float* l,float* r,const float* a,const float* b,int n
   if(mono){float m=(a[i]+b[i])*.5f*gain;l[i]+=m;r[i]+=m;}else{l[i]+=a[i]*gain;r[i]+=b[i]*gain;}
  }
 }
+struct BounceStrip {float db=0,pan=0;bool mute=false,invert=false;};
+struct BounceMix {std::array<BounceStrip,16> strips{};float masterDb=0;};
+inline void validateBounceMix(const BounceMix& mix){
+ if(!std::isfinite(mix.masterDb)||mix.masterDb< -48||mix.masterDb>0)throw std::runtime_error("Invalid reduction master trim");
+ for(auto& s:mix.strips)if(!std::isfinite(s.db)||s.db< -48||s.db>12||!std::isfinite(s.pan)||s.pan< -1||s.pan>1)throw std::runtime_error("Invalid reduction strip");
+}
+inline void mixBounceBlock(float* l,float* r,const float* a,const float* b,int n,size_t sources,bool mono,const BounceStrip& s,float masterDb){
+ if(sources<2||sources>16||n<0||!std::isfinite(s.db)||s.db< -48||s.db>12||!std::isfinite(s.pan)||s.pan< -1||s.pan>1||!std::isfinite(masterDb)||masterDb< -48||masterDb>0)throw std::runtime_error("Invalid reduction controls");
+ if(s.mute)return;
+ float gain=std::pow(10.f,(s.db+masterDb)/20.f)/float(sources)*(s.invert?-1.f:1.f);
+ float gl=gain*(1.f-std::max(0.f,s.pan)),gr=gain*(1.f+std::min(0.f,s.pan));
+ for(int i=0;i<n;i++){
+  if(!std::isfinite(a[i])||!std::isfinite(b[i])||std::abs(a[i])>1.f||std::abs(b[i])>1.f)throw std::runtime_error("Invalid bounce source sample");
+  if(mono){float m=(a[i]+b[i])*.5f*gain;l[i]+=m;r[i]+=m;}else{l[i]+=a[i]*gl;r[i]+=b[i]*gr;}
+ }
+}
+inline float bouncePeak(const float* l,const float* r,int n){
+ float peak=0;for(int i=0;i<n;i++){if(!std::isfinite(l[i])||!std::isfinite(r[i]))throw std::runtime_error("Invalid reduction sample");peak=std::max({peak,std::abs(l[i]),std::abs(r[i])});}return peak;
+}
+inline std::string bounceMixManifest(const std::vector<AudioClip>& clips,const std::vector<size_t>& indices,const TapeSheet& sheet,int dest,double rate,uint64_t frames,bool mono,const BounceMix& mix,float peak){
+ validateBounceMix(mix);std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(9);
+ s<<"ORION_BOUNCE 2\n"<<"Destination tape position "<<dest<<" / "<<sheet.capacity<<"\n"<<rate<<" Hz / "<<frames<<" frames\n"<<(mono?"Dual mono; pan ignored":"Stereo balance")<<" / fixed 1/N source scale / 24-bit PCM / no added processing\nMaster trim "<<mix.masterDb<<" dB / sample peak "<<peak<<" linear\n";
+ for(auto i:indices){auto& c=clips.at(i).spec;auto& strip=mix.strips.at(size_t(c.track));s<<"Source channel "<<c.track+1<<" / tape "<<sheet.allocation.at(size_t(c.track))<<" / "<<std::quoted(c.path)<<" / trim "<<strip.db<<" dB / balance "<<strip.pan<<" / mute "<<strip.mute<<" / invert "<<strip.invert<<" / provenance "<<std::quoted(c.provenance)<<"\n";}
+ return s.str();
+}
 inline std::string bounceManifest(const std::vector<AudioClip>& clips,const std::vector<size_t>& indices,const TapeSheet& sheet,int dest,double rate,uint64_t frames,bool mono){
  std::ostringstream s;s.imbue(std::locale::classic());
  s<<"ORION_BOUNCE 1\n"<<"Destination tape position "<<dest<<" / "<<sheet.capacity<<"\n"<<rate<<" Hz / "<<frames<<" frames\n"<<(mono?"Dual mono":"Stereo")<<" / equal-weight average / 24-bit PCM / no added processing\n";

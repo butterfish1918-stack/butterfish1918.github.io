@@ -222,6 +222,9 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  l[0]=r[0]=0;addBounceBlock(l,r,x,y,1,2,true);check(std::abs(l[0]-.15f)<1e-6&&l[0]==r[0],"Dual mono reduction");
  check(bounceManifest(clips,indices,s,3,48000,48000,false).find("a.wav")!=std::string::npos,"Bounce provenance contains original WAV");
  clips[1].spec.active=false;bool rejected=false;try{bounceTakeIndices(s,2,{1,2},3,clips,48000,48000);}catch(const std::runtime_error&){rejected=true;}check(rejected,"Missing active take rejected");std::cout<<"Tape bounce source selection, reduction and provenance passed\n";}
+ {BounceMix m;validateBounceMix(m);float l[2]{},r[2]{},a[]={.8f,-.4f},b[]={.2f,.6f};BounceStrip strip;strip.pan=1;mixBounceBlock(l,r,a,b,2,2,false,strip,0);check(l[0]==0&&std::abs(r[0]-.1f)<1e-6,"Stereo balance attenuation");strip.mute=true;mixBounceBlock(l,r,a,b,2,2,false,strip,0);check(std::abs(r[0]-.1f)<1e-6,"Muted reduction source");strip.mute=false;strip.invert=true;l[0]=r[0]=0;mixBounceBlock(l,r,a,b,1,2,true,strip,0);check(std::abs(l[0]+.25f)<1e-6&&l[0]==r[0],"Mono ignores balance, honors polarity");
+ strip={12,0,false,false};l[0]=r[0]=0;mixBounceBlock(l,r,a,b,1,2,false,strip,0);check(bouncePeak(l,r,1)>1,"Detect clipping before integer output");l[0]=r[0]=0;mixBounceBlock(l,r,a,b,1,2,false,strip,-12);check(std::abs(l[0]-.4f)<1e-6,"Master trim compensates source gain");m.strips[0].pan=2;bool invalid=false;try{validateBounceMix(m);}catch(...){invalid=true;}check(invalid,"Reject invalid reduction strip");std::cout<<"Reduction console mixing and peak safety passed\n";}
+
 
 
 
