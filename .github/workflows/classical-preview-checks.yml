@@ -847,7 +847,6 @@ jobs:
                   envelope=json.loads(backup)
                   baseline=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)
                   assert envelope['format']=='athenaeum-classical-preview' and envelope['backupVersion']==1 and envelope['archive']==baseline
-                  # Pins must not alter any populated research notes, due dates or review history.
                   btn('Reading dossiers').click()
                   btn('Pin for offline study').click()
                   with_pin=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)
@@ -856,7 +855,6 @@ jobs:
                   without_pin=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)
                   assert {k:v for k,v in without_pin.items() if k!='offlineStudyPins'}==baseline
                   btn('Archive and preferences').click()
-                  # Restore exact original fixture before existing archive checks.
                   page.get_by_label('Backup JSON',exact=True).fill(backup)
                   btn('Validate backup').click()
                   page.get_by_role('checkbox',name='Replace the current Classical archive with this backup.').check()
