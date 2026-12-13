@@ -135,3 +135,58 @@ export function decodeBoundaries(text,model,counts,terms,{bias=0,lexicalWeight=0
  }
  return spans;
 }
+
+// v30: joint semi-Markov segmentation + observed UPOS hypotheses.
+// The state is (end offset, final tag), not just end offset. Unknown tags reset context.
+// All scores are bounded heuristic evidence, not calibrated confidence.
+const jointTags=['ADJ','ADP','ADV','AUX','CCONJ','DET','INTJ','NOUN','NUM','PART','PRON','PROPN','SCONJ','SYM','VERB','X'];
+const positive=(row,k)=>row&&Object.hasOwn(row,k)&&Number.isSafeInteger(row[k])&&row[k]>0?row[k]:0;
+export function decodeJoint(text,model,counts,terms,posModel,{bias=-2,lexicalWeight=2,maxSpan=24,tagWeight=.5}={}){
+ if(model?.format!=='athenaeum-character-boundary-research'||model.schema!==1||model.language!=='zh-Hans'||!model.weights)throw Error('Invalid boundary model');
+ if(posModel?.format!=='athenaeum-upos-model'||posModel.schema!==1||posModel.language!=='zh-Hans'||!posModel.forms||!posModel.transitions||!posModel.totals)throw Error('Invalid UPOS model');
+ if(!Number.isFinite(bias)||Math.abs(bias)>4||!Number.isFinite(lexicalWeight)||lexicalWeight<0||lexicalWeight>2||!Number.isInteger(maxSpan)||maxSpan<2||maxSpan>64||!Number.isFinite(tagWeight)||tagWeight<0||tagWeight>2)throw Error('Invalid joint configuration');
+ const spans=[],global=Object.create(null);let total=0;
+ for(const a of jointTags)for(const b of jointTags){const n=positive(posModel.transitions[a],b);global[b]=(global[b]||0)+n;total+=n;}
+ const choices=word=>{
+  const row=Object.hasOwn(posModel.forms,word)?posModel.forms[word]:null;
+  const obs=jointTags.reduce((s,t)=>s+positive(row,t),0);
+  if(obs<2)return [{tag:null,score:0,observations:0}];
+  return jointTags.filter(t=>positive(row,t)).map(tag=>{
+   const n=positive(row,tag);
+   return {tag,observations:n,score:Math.max(-2,Math.log(n/obs))*tagWeight};
+  });
+ };
+ const transition=(a,b)=>{
+  if(!a||!b||!total)return 0;
+  const n=positive(posModel.transitions[a],b),den=positive(posModel.totals,a);
+  if(!den||n>den)return 0;
+  // Shrink sparse transition estimates toward the global tag distribution.
+  const prior=((global[b]||0)+1)/(total+jointTags.length);
+  const p=(n+20*prior)/(den+20);
+  return tagWeight*Math.max(-1,Math.min(1,Math.log(p/prior)));
+ };
+ for(const {chars,offsets} of runs(text)){
+  const n=chars.length,margins=new Float64Array(n+1);
+  for(let i=1;i<n;i++){
+   let score=0;for(const f of features(chars,i,counts,terms,model.productivity)){const v=Object.hasOwn(model.weights,f)?model.weights[f]:0;if(Number.isFinite(v))score+=v;}
+   margins[i]=score+bias;
+  }
+  const states=Array.from({length:n+1},()=>new Map());
+  states[0].set(null,{score:0,tag:null,start:0,prev:null});
+  for(let end=1;end<=n;end++){
+   for(let start=Math.max(0,end-maxSpan);start<end;start++){
+    const word=normalize(chars.slice(start,end).join('')),count=Object.hasOwn(counts,word)?counts[word]:0;
+    const reward=end-start>1?lexicalWeight*((Number.isFinite(count)&&count>0?Math.min(1,Math.log1p(count)/Math.log(21)):0)+(terms.has(word)?.25:0)):0;
+    const local=(end<n?margins[end]:0)+reward;
+    for(const c of choices(word))for(const prev of states[start].values()){
+     const score=prev.score+local+c.score+transition(prev.tag,c.tag),old=states[end].get(c.tag);
+     if(!old||score>old.score||score===old.score&&start>old.start)states[end].set(c.tag,{score,tag:c.tag,observations:c.observations,start,end,prev});
+    }
+   }
+  }
+  const best=[...states[n].values()].sort((a,b)=>b.score-a.score||b.start-a.start||String(a.tag).localeCompare(String(b.tag)))[0],local=[];
+  for(let p=best;p?.prev;p=p.prev)local.push({start:offsets[p.start],end:offsets[p.end],text:text.slice(offsets[p.start],offsets[p.end]),kind:'boundary-hypothesis',ids:[],tag:p.tag,observations:p.observations});
+  spans.push(...local.reverse());
+ }
+ return spans;
+}
