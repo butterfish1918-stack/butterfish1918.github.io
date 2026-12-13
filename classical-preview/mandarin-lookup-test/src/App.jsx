@@ -1644,7 +1644,8 @@ const LookupStudyActions=({packId,source,range,documentId,entries,data,persist,r
  const ctx=React.useContext(OfflineStudyContext),store=useLookupArchive(data,persist);
  const [draft,setDraft]=useState(''),[gap,setGap]=useState(''),[status,setStatus]=useState('');
  const state=store.state,key=range?lookupOccurrenceKey(packId,documentId,source,range):'',existing=state.notes[key];
- useEffect(()=>{setDraft(existing?.note||'');setGap('');setStatus('');},[key,existing?.note]);
+ useEffect(()=>{setDraft(existing?.note||'');},[key,existing?.note]);
+ useEffect(()=>{setGap('');setStatus('');},[key]);
  const canSave=!store.error&&(!data||ctx?.saved),context=range?source.slice(Math.max(0,range.start-24),Math.min(source.length,range.end+24)):'';
  const noteRecord=()=>({packId,documentId,start:range.start,end:range.end,quote:range.text,context,note:draft,preferred:existing?.preferred||'',sourceFingerprint:cnSenseSuffix(source)});
  const saveNote=(preferred)=>{if(!range||!canSave)return;const item={...noteRecord(),...(preferred?{preferred}:{})};if(store.write({...state,notes:{...state.notes,[key]:item}}))setStatus(preferred?'Source preference saved for this occurrence.':'Occurrence note and example saved.');};
