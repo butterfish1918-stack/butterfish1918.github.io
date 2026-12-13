@@ -48,3 +48,16 @@ CI packaging does not execute these GUI/hardware tests. Do not mark them passed 
 | U12 | During Save and continue, move a mapped external MIDI fader and send MIDI Start; cancel or finish the save | No held external fader/transport changes alter the save snapshot or replay into the next project; fresh input works after cancellation |
 
 Automated fixtures cover stable slot mapping, transition-choice/failed-save gating and synthetic component cache identities. They do not execute the full GUI interactions above. Record real Windows results separately. Native-only mode cannot save a complete composition project; it must not represent a rack export as a full save. Scan runs in the native host one bundle at a time; cancel takes effect between probes, and native plugin crashes can still terminate the process. Legacy bundle-level quarantine and favourites remain shared across components. Recoverable component load failures are cached separately and do not block sibling components; a crash or unknown bundle-probe failure still conservatively quarantines the bundle. Enumeration is cancellable; cancel during a third-party probe takes effect when it returns. No ASIO/device routing or audio rendering changes are in scope.
+
+## Slice 2 — experimental ASIO build gate (not a release)
+
+`-DORION_ASIO=ON` enables JUCE's bundled ASIO SDK for Windows desktop builds only; OFF remains the default. WASAPI and DirectSound are unchanged. The experimental branch compiles the integrated desktop without uploading an ASIO executable or publishing a release. Review the JUCE and Steinberg ASIO SDK distribution terms and establish the project's applicable license before distributing an ASIO-enabled binary. Device drivers are installed separately by the user.
+
+| ID | Procedure | Pass criterion |
+|---|---|---|
+| D01 | Compile Windows integrated desktop with ORION_ASIO=ON | Build and desktop fixtures succeed; does not establish hardware compatibility |
+| D02 | On a licensed test build, choose MiniFuse ASIO with the native driver installed | Driver and physical channels identified, playback and disposable capture work |
+| D03 | Separately select ASIO4ALL and its configured device | Correct input/output, playback and disposable capture; no assumed equivalence to D02 |
+| D04 | Switch back to Windows Audio, disconnect/reconnect interface | Explicit status; no unnoticed input substitution or resumed capture |
+
+Device recall, mono capture, meters and take naming are not implemented by this build flag. Hardware tests remain blocked until a suitable test executable and Windows hardware session are available.

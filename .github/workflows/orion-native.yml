@@ -37,6 +37,7 @@ jobs:
             orion-studio/native/demo.orion-render
           if-no-files-found: error
   desktop-windows:
+    if: github.ref != 'refs/heads/orion/windows-audio-slice2'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,6 +50,7 @@ jobs:
           path: build/OrionDesktop_artefacts/Release/*.exe
           if-no-files-found: error
   desktop-integrated-windows:
+    if: github.ref != 'refs/heads/orion/windows-audio-slice2'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,6 +64,22 @@ jobs:
           name: ORION-Integrated-Desktop-Windows
           path: build/OrionDesktop_artefacts/Release/*.exe
           if-no-files-found: error
+
+  # Compile-only experiment: no ASIO executable artifacts or release publication.
+  windows-asio-experiment:
+    if: github.ref == 'refs/heads/orion/windows-audio-slice2'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install WebView2 SDK
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory webview-sdk -NonInteractive
+      - name: Configure integrated Windows ASIO experiment
+        run: cmake -S orion-studio/native -B build -DORION_DESKTOP=ON -DORION_EMBEDDED=ON -DORION_ASIO=ON "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=${{ github.workspace }}/webview-sdk"
+      - name: Compile ASIO backend and desktop
+        run: cmake --build build --config Release --target OrionDesktop --parallel 2
+      - name: Build and run desktop regression fixtures
+        run: cmake --build build --config Release --target orion-update-test orion-usability-test --parallel 2
+      - run: ctest --test-dir build -C Release -R "orion-update-transfer|orion-usability-fixtures" --output-on-failure --verbose
 
   windows-preview-package:
     needs: [core, desktop-windows, desktop-integrated-windows]
