@@ -1,0 +1,149 @@
+{
+  "sourceStatus": "Constructed engineering regressions; used during tuning, not independent linguistic evaluation.",
+  "cases": [
+    {
+      "id": "cue-1",
+      "text": "他开车门。",
+      "range": {
+        "start": 1,
+        "end": 2
+      },
+      "expected": null
+    },
+    {
+      "id": "cue-2",
+      "text": "她开汽车窗。",
+      "range": {
+        "start": 1,
+        "end": 2
+      },
+      "expected": null
+    },
+    {
+      "id": "cue-3",
+      "text": "他们开会议室的门。",
+      "range": {
+        "start": 2,
+        "end": 3
+      },
+      "expected": null
+    },
+    {
+      "id": "cue-4",
+      "text": "他们开会计师事务所。",
+      "range": {
+        "start": 2,
+        "end": 3
+      },
+      "expected": null
+    },
+    {
+      "id": "cue-5",
+      "text": "她看书架上的灰尘。",
+      "range": {
+        "start": 1,
+        "end": 2
+      },
+      "expected": null
+    },
+    {
+      "id": "cue-6",
+      "text": "他看电影票上的日期。",
+      "range": {
+        "start": 1,
+        "end": 2
+      },
+      "expected": null
+    },
+    {
+      "id": "cue-7",
+      "text": "护士看病历。",
+      "range": {
+        "start": 2,
+        "end": 3
+      },
+      "expected": null
+    },
+    {
+      "id": "cue-8",
+      "text": "他放鸟笼到地上。",
+      "range": {
+        "start": 1,
+        "end": 2
+      },
+      "expected": null
+    },
+    {
+      "id": "cue-9",
+      "text": "这台打字机坏了。",
+      "range": {
+        "start": 2,
+        "end": 3
+      },
+      "expected": null
+    },
+    {
+      "id": "cue-10",
+      "text": "他开车去车站。",
+      "range": {
+        "start": 1,
+        "end": 2
+      },
+      "expected": "cn-15276"
+    },
+    {
+      "id": "cue-11",
+      "text": "他们开会讨论。",
+      "range": {
+        "start": 2,
+        "end": 3
+      },
+      "expected": "cn-15275"
+    },
+    {
+      "id": "cue-12",
+      "text": "她看书。",
+      "range": {
+        "start": 1,
+        "end": 2
+      },
+      "expected": "cn-537"
+    },
+    {
+      "id": "cue-13",
+      "text": "他去医院看病。",
+      "range": {
+        "start": 4,
+        "end": 5
+      },
+      "expected": "cn-12707"
+    },
+    {
+      "id": "cue-14",
+      "text": "她看电影。",
+      "range": {
+        "start": 1,
+        "end": 2
+      },
+      "expected": "cn-537"
+    },
+    {
+      "id": "cue-15",
+      "text": "他放了那只鸟。",
+      "range": {
+        "start": 1,
+        "end": 2
+      },
+      "expected": "cn-12013"
+    },
+    {
+      "id": "cue-16",
+      "text": "他打字。",
+      "range": {
+        "start": 1,
+        "end": 2
+      },
+      "expected": "cn-11755"
+    }
+  ]
+}

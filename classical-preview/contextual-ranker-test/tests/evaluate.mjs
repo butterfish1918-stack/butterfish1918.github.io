@@ -17,7 +17,7 @@ function summarize(rows){const out={};for(const {c,r} of rows){const k=c.type;co
 for(const x of Object.values(out)){x.ms.sort((a,b)=>a-b);x.medianMs=+x.ms[Math.floor(x.ms.length/2)].toFixed(2);delete x.ms;}return out;}
 
 await import('../context-ranker.js');
-const pack=JSON.parse(fs.readFileSync(root+'packs/modern-context-evidence-1.0.0.json','utf8'));
+const pack=JSON.parse(fs.readFileSync(root+'packs/modern-context-evidence-1.0.1.json','utf8'));
 for(const p of pack.profiles)assert(allIds.has(p.id),'profile id absent '+p.id);
 let t=performance.now();const index=globalThis.AthenaRanker.indexEntries(entries);const indexMs=performance.now()-t;
 const run=(c,opts={})=>{const t=performance.now();const result=globalThis.AthenaRanker.rank(index,pack,c.text,c.range,{whole:!!c.whole,...opts});const ms=performance.now()-t;
@@ -66,3 +66,15 @@ const clCases=[
 ];
 const clReport=clCases.map(c=>{let start=-1;for(let i=0;i<(c.n||1);i++)start=c.text.indexOf(c.term,start+1);const range={start,end:start+c.term.length};const r=AthenaRanker.rank(clIndex,clPack,c.text,range);if(c.sense)assert.equal(r.top?.id,c.sense,c.id);if(c.grammar)assert(r.grammar.some(m=>m.use.id===c.grammar),c.id);if(c.boundary){assert(r.boundaries.some(b=>b.text===c.boundary),c.id);assert.equal(r.fixedRange.start,start);}if(c.unresolved)assert(r.unresolvedActor&&!r.top,c.id);if(c.abstain)assert(!r.top&&!r.grammar.length,c.id);for(const s of [...(r.top?.evidence||[]),...r.grammar.flatMap(m=>m.spans)])assert.equal(c.text.slice(s.start,s.end),s.text,c.id);assert(!r.grammar.some(m=>m.use.id.startsWith('use-')),'Mandarin grammar leaked');return {id:c.id,source:c.source,top:r.top?.id||null,grammar:r.grammar.map(x=>x.use.id),unresolved:!!r.unresolvedActor,boundaries:r.boundaries.slice(0,3).map(b=>b.text)};});
 console.log('CLASSICAL_PILOT '+JSON.stringify({cases:clReport,passed:clReport.length,sourceStatus:'Original labels on existing source-linked excerpts; independent linguistic review pending.'}));
+
+// Constructed compound-cue regression; separate from the original frozen benchmark.
+// Null means no asserted interpretation, not that the passage lacks a correct reading.
+const cueCases=JSON.parse(fs.readFileSync(root+'tests/cue-guardrails.json','utf8'));
+for(const c of cueCases.cases){
+ const result=AthenaRanker.rank(index,pack,c.text,c.range);
+ assert.equal(result.top?.id||null,c.expected,c.id+' '+c.text);
+ assert.deepEqual(result.fixedRange,c.range,c.id+' selected range changed');
+ assert(result.candidateIds.length>0,c.id+' ordinary dictionary candidates lost');
+ for(const span of result.top?.evidence||[])assert.equal(c.text.slice(span.start,span.end),span.text,c.id+' evidence offset');
+}
+console.log('COMPOUND_CUE_REGRESSION '+JSON.stringify({passed:cueCases.cases.length,negative:cueCases.cases.filter(c=>!c.expected).length,positive:cueCases.cases.filter(c=>c.expected).length,sourceStatus:cueCases.sourceStatus}));

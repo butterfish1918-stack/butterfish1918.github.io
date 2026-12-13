@@ -1,7 +1,7 @@
 {
   "format": "athenaeum-context-evidence",
   "schema": 1,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "packId": "modern-mandarin-reference",
   "dictionaryVersion": "1.1.0",
   "prior": "No corpus frequency data available; only a weak exact-script preference, not a frequency estimate.",
@@ -44,33 +44,33 @@
       "term": "打",
       "id": "cn-11755",
       "left": null,
-      "right": "^(?:字|印|在纸上|在电脑上)",
+      "right": "^(?!字机)(?:字|印|在纸上|在电脑上)",
       "clue": "right",
       "weight": 3,
       "kind": "reviewed editorial slot/collocation",
-      "source": "Chinese Notes pinned sense cn-11755; original editorial context rule"
+      "source": "Chinese Notes pinned sense cn-11755; original editorial context rule; v1.0.1 compound-cue exclusion (constructed regression, not independent evaluation)"
     },
     {
       "key": "m-e5",
       "term": "开",
       "id": "cn-15276",
       "left": null,
-      "right": "^(?:货车|汽车|卡车|车|出租车|公交车)",
+      "right": "^(?!(?:货车|汽车|卡车|车|出租车|公交车)(?:门|窗|轮|灯|牌|钥匙|后备箱))(?:货车|汽车|卡车|车|出租车|公交车)",
       "clue": "right",
       "weight": 3,
       "kind": "reviewed editorial slot/collocation",
-      "source": "Chinese Notes pinned sense cn-15276; original editorial context rule"
+      "source": "Chinese Notes pinned sense cn-15276; original editorial context rule; v1.0.1 compound-cue exclusion (constructed regression, not independent evaluation)"
     },
     {
       "key": "m-e6",
       "term": "开",
       "id": "cn-15275",
       "left": null,
-      "right": "^(?:个(?:短|小)?会|会|会议|大会|研讨会)",
+      "right": "^(?!(?:会计|会议室|会议厅|大会堂|研讨会场))(?:个(?:短|小)?会|会|会议|大会|研讨会)",
       "clue": "right",
       "weight": 3,
       "kind": "reviewed editorial slot/collocation",
-      "source": "Chinese Notes pinned sense cn-15275; original editorial context rule"
+      "source": "Chinese Notes pinned sense cn-15275; original editorial context rule; v1.0.1 compound-cue exclusion (constructed regression, not independent evaluation)"
     },
     {
       "key": "m-e7",
@@ -352,11 +352,11 @@
       "term": "看",
       "id": "cn-12707",
       "left": null,
-      "right": "^(?:病|医生|牙医)",
+      "right": "^(?!病历)(?:病|医生|牙医)",
       "clue": "right",
       "weight": 3,
       "kind": "reviewed editorial slot/collocation",
-      "source": "Chinese Notes pinned sense cn-12707; original editorial context rule"
+      "source": "Chinese Notes pinned sense cn-12707; original editorial context rule; v1.0.1 compound-cue exclusion (constructed regression, not independent evaluation)"
     },
     {
       "key": "m-e33",
@@ -374,11 +374,11 @@
       "term": "看",
       "id": "cn-537",
       "left": null,
-      "right": "^(?:书|报纸|电影|电视)",
+      "right": "^(?!(?:书架|书柜|书包|书店|电影票|电影海报|电视机|电视柜))(?:书|报纸|电影|电视)",
       "clue": "right",
       "weight": 3,
       "kind": "reviewed editorial slot/collocation",
-      "source": "Chinese Notes pinned sense cn-537; original editorial context rule"
+      "source": "Chinese Notes pinned sense cn-537; original editorial context rule; v1.0.1 compound-cue exclusion (constructed regression, not independent evaluation)"
     },
     {
       "key": "m-e35",
@@ -594,11 +594,11 @@
       "term": "放",
       "id": "cn-12013",
       "left": null,
-      "right": "^(?:了)?(?:那只|这只|一只)?(?:鸟|鱼|动物|囚犯)",
+      "right": "^(?:了)?(?:那只|这只|一只)?(?!(?:鸟笼|鱼缸|动物园|囚犯名单))(?:鸟|鱼|动物|囚犯)",
       "clue": "right",
       "weight": 3,
       "kind": "reviewed editorial slot/collocation",
-      "source": "Chinese Notes pinned sense cn-12013; original editorial context rule"
+      "source": "Chinese Notes pinned sense cn-12013; original editorial context rule; v1.0.1 compound-cue exclusion (constructed regression, not independent evaluation)"
     },
     {
       "key": "m-e55",

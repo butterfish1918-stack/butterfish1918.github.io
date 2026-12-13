@@ -2186,9 +2186,9 @@ const ArchiveDesk=({data,persist,onRestore})=>{
 
 /* Offline installation is opt-in and scoped to the preview. Static resources
    only; the research archive remains in localStorage, never in Cache Storage. */
-const OFFLINE_CACHE='contextual-ranker-test-shell-v17-contextual-ranker';
+const OFFLINE_CACHE='contextual-ranker-test-shell-v18-contextual-ranker';
 const offlineScope=()=>new URL('./',window.location.href).href;
-const offlineAssets=()=>['./index.html','./src/App.jsx','./vendor/react.development.js','./vendor/react-dom.development.js','./vendor/babel.min.js','./vendor/lucide.js','./icons/pain-icon.svg','./context-worker.js','./context-ranker.js','./packs/modern-context-evidence-1.0.0.json','./packs/classical-context-evidence-1.0.0.json'].map(p=>new URL(p,offlineScope()).href);
+const offlineAssets=()=>['./index.html','./src/App.jsx','./vendor/react.development.js','./vendor/react-dom.development.js','./vendor/babel.min.js','./vendor/lucide.js','./icons/pain-icon.svg','./context-worker.js','./context-ranker.js','./packs/modern-context-evidence-1.0.1.json','./packs/classical-context-evidence-1.0.0.json'].map(p=>new URL(p,offlineScope()).href);
 const offlineSupported=()=>window.isSecureContext&&'serviceWorker' in navigator&&'caches' in window;
 // Read-only inspection of the existing shell. No external requests or cache writes.
 const inspectOfflineShell=async()=>{
