@@ -7,6 +7,9 @@ on:
       - 'classical-preview/contextual-ranker-test/training/sense_fusion.py'
       - 'classical-preview/contextual-ranker-test/training/test_sense_fusion.py'
       - 'classical-preview/contextual-ranker-test/training/static_compress.py'
+      - 'classical-preview/contextual-ranker-test/training/fusion-sidecar.mjs'
+      - 'classical-preview/contextual-ranker-test/training/fusion-grammar.mjs'
+      - 'classical-preview/contextual-ranker-test/training/test-fusion-sidecar.mjs'
       - 'classical-preview/contextual-ranker-test/training/test_static_compress.py'
   workflow_dispatch:
 permissions:
@@ -34,6 +37,8 @@ jobs:
           python -m unittest -v test_sequence_boundaries.py test_joint_sequence.py test_sense_grammar.py test_sense_fusion.py test_sense_static.py test_sense_distill.py test_static_compress.py
           node test-sequence-sidecar.mjs
           node test-joint-sidecar.mjs
+          node test-static-sidecar.mjs
+          node test-fusion-sidecar.mjs
       - name: Acquire pinned corpus
         run: |
           base='https://raw.githubusercontent.com/UniversalDependencies/UD_Chinese-GSDSimp/r2.18'
@@ -55,6 +60,10 @@ jobs:
           OPENBLAS_NUM_THREADS: '1'
           OMP_NUM_THREADS: '1'
         run: python classical-preview/contextual-ranker-test/training/sense_fusion.py --cwn /tmp/cwn-train.parquet --ud-train /tmp/ud-train.conllu --model /tmp/joint-export/model.json --report sense-fusion-report.json --export-dir /tmp/fusion-export
+      - name: Validate portable fused predictions
+        run: |
+          python classical-preview/contextual-ranker-test/training/export_normalization.py --export-dir /tmp/fusion-normalization
+          node classical-preview/contextual-ranker-test/training/test-fusion-sidecar.mjs /tmp/fusion-export/model.json /tmp/joint-export/model.json /tmp/fusion-normalization/normalization.json /tmp/fusion-export/fixtures.json fusion-parity-report.json
       - uses: actions/upload-artifact@v4
         with:
           name: fused-compression-reports
@@ -63,4 +72,5 @@ jobs:
             joint-training-report.json
             joint-parity-report.json
             sense-fusion-report.json
+            fusion-parity-report.json
           if-no-files-found: error
