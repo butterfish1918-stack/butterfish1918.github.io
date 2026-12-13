@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library"]
 permissions:
   contents: read
 jobs:
@@ -174,6 +174,75 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
                   assert not errors, errors
                   print('v0.2 selection, foundations, notebook export, cold practice and revisions passed',size,flush=True)
+                  btn('Scheduled reviews').click()
+                  expect(page.get_by_text('3 due · 0 scheduled for later',exact=True)).to_be_visible()
+                  btn('Historical review 1 · New').click()
+                  expect(page.get_by_text('貴國若不得此則無以為命',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Trade and dependence',exact=True)).to_have_count(0)
+                  expect(btn('Record historical reading')).to_be_disabled()
+                  expect(btn('Reveal Editorial punctuation')).to_have_count(0)
+                  page.get_by_label('Historical reading attempt',exact=True).fill('If Britain cannot get the goods, it cannot sustain itself.')
+                  btn('Record historical reading').click()
+                  expect(btn('Understood independently · 7d')).to_be_disabled()
+                  btn('Reveal Editorial punctuation').click()
+                  btn('Hide Editorial punctuation').click()
+                  btn('Reveal Modern paraphrase and translation').click()
+                  page.get_by_role('checkbox',name='I used outside help or needed the annotations to understand the passage.').check()
+                  expect(btn('Understood independently · 7d')).to_be_disabled()
+                  page.get_by_label('Historical review reflection',exact=True).fill('Recognised the conditional but not 無以.')
+                  btn('Understood with assistance · 3d').click()
+                  expect(page.get_by_text('2 due · 1 scheduled for later',exact=True)).to_be_visible()
+                  expect(btn('Begin next review')).to_be_disabled()
+                  h=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).libraryStudy['lin-1839-trade']",KEY)
+                  assert h['history'][0]['rating']=='assisted' and h['history'][0]['hintsSeen']==[0,2] and h['history'][0]['firstExposure']
+                  assert 259190000 < h['dueAt']-page.evaluate('Date.now()') <= 259200000
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Historical library').click()
+                  expect(page.get_by_role('button',name='Personal responsibility in a memorial · New')).to_be_visible()
+                  btn('Personal responsibility in a memorial · New').click()
+                  expect(page.get_by_text('但以微〈臣〉之故致於上費天心煩勞聖慮',exact=True)).to_be_visible()
+                  page.get_by_label('Historical reading attempt',exact=True).fill('The official caused the emperor trouble.')
+                  btn('Record historical reading').click()
+                  btn('Reveal Modern paraphrase and translation').click()
+                  btn('Understood independently · 7d').click()
+                  btn('Open Classical review in PAIN').click()
+                  btn('Scheduled reviews').click()
+                  expect(page.get_by_text('1 due · 2 scheduled for later',exact=True)).to_be_visible()
+                  btn('Historical review 3 · New').click()
+                  expect(page.get_by_text('〈臣〉立即行司委員運穀前往各該縣按口賑恤俟来春一體咨送回籍',exact=True)).to_be_visible()
+                  page.get_by_label('Historical reading attempt',exact=True).fill('Not certain who acts.')
+                  btn('Record historical reading').click()
+                  btn('Reveal Modern paraphrase and translation').click()
+                  btn('Not understood yet · 1d').click()
+                  expect(page.get_by_text('0 due · 3 scheduled for later',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export historical review history (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Recognised the conditional but not 無以.' in exported and 'assisted' in exported and 'independent' in exported and 'again' in exported
+                  check_width(page)
+                  page.evaluate("""(key)=>{const x=JSON.parse(localStorage.getItem(key));x.libraryStudy['lin-1839-trade'].dueAt=Date.now()-1000;localStorage.setItem(key,JSON.stringify(x));}""",KEY)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Open Classical review in PAIN').click()
+                  btn('Scheduled reviews').click()
+                  expect(page.get_by_text('1 due · 2 scheduled for later',exact=True)).to_be_visible()
+                  btn('Historical review 1 · Due now').click()
+                  btn('Begin next review').click()
+                  expect(page.get_by_text('Repeat encounter — this passage is no longer unseen.',exact=True)).to_be_visible()
+                  expect(page.get_by_label('Historical reading attempt',exact=True)).to_have_value('')
+                  expect(btn('Reveal Modern paraphrase and translation')).to_have_count(0)
+                  page.get_by_label('Historical reading attempt',exact=True).fill('Conditional and consequence.')
+                  btn('Record historical reading').click()
+                  btn('Reveal Modern paraphrase and translation').click()
+                  btn('Understood independently · 7d').click()
+                  h=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).libraryStudy['lin-1839-trade'].history",KEY)
+                  assert len(h)==2 and h[0]['rating']=='assisted' and not h[1]['firstExposure']
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.2.1 historical library, ratings, due dates, repeat history and isolation passed',size,flush=True)
                   context.close()
               browser.close()
           PY
