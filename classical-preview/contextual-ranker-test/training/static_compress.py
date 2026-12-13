@@ -6,8 +6,8 @@ import collections
 from sense_compress import probabilities,new_stats,add_constant
 
 class FeatureIndex:
-    def __init__(self,vectorizer,dense_count):
-        self.names=list(vectorizer.get_feature_names_out())+[f"@static:{i}" for i in range(dense_count)]
+    def __init__(self,vectorizer,dense_count,grammar_count=0):
+        self.names=list(vectorizer.get_feature_names_out())+[f"@static:{i}" for i in range(dense_count)]+[f"@grammar:{i}" for i in range(grammar_count)]
         self.vocabulary_={name:i for i,name in enumerate(self.names)}
         if len(self.names)!=len(self.vocabulary_):raise ValueError("Duplicate feature name")
         self.lexical_count=len(vectorizer.vocabulary_)
@@ -50,12 +50,14 @@ def add_static(stats,word,index,clf,z,examples,reference,np,fixtures=None):
             for m,g in s["gates"].items():
                 if margin>=float(m):g["asserted"]+=1;g["correct"]+=int(ok)
 
-def finalize_static(stats,n,chars,q,scale,export_dir=None):
+def finalize_static(stats,n,chars,q,scale,export_dir=None,fusion=None):
     table={"characters":chars,"dimensions":int(q.shape[1]),"scale":scale,"int8Base64":base64.b64encode(q.tobytes()).decode("ascii")}
     for s in stats:
         words=s.pop("words")
         artifact={"format":"athenaeum-static-student-research","schema":1,"inventory":"CWN 2.0","assertionsEnabled":False,
                   "lexicalCap":s["cap"],"teacherMix":.25,"denseScale":1.,"windows":[3,8,24],"table":table,"words":words}
+        if fusion is not None:
+            artifact.update({"format":"athenaeum-fusion-student-research",**fusion})
         raw=json.dumps(artifact,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode()
         if export_dir is not None and s["cap"]==1024:
             from pathlib import Path
@@ -65,6 +67,8 @@ def finalize_static(stats,n,chars,q,scale,export_dir=None):
         s["tableBytes"]=q.nbytes
         s["nonzeroWeights"]=sum(len(row["weights"]) for w in words for row in w["rows"])
         s["denseNonzeroWeights"]=sum(sum(w["features"][i].startswith("@static:") for i,_ in row["weights"]) for w in words for row in w["rows"])
+        if fusion is not None:
+            s["grammarNonzeroWeights"]=sum(sum(w["features"][i].startswith("@grammar:") for i,_ in row["weights"]) for w in words for row in w["rows"])
         s["accuracy"]=s["correct"]/n;s["referenceAccuracy"]=s["referenceCorrect"]/n
         s["referenceAgreementRate"]=s["referenceAgreement"]/s["covered"] if s["covered"] else None
         for g in s["gates"].values():
