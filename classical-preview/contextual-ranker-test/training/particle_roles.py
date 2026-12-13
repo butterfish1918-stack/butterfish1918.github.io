@@ -89,7 +89,7 @@ def experiment(train,dev):
             results[name]={"correct":sum(p==r["label"] for p,r in zip(pred,examples)),"macroRoleRecall":sum(v["correct"]/v["n"] for v in by_label.values())/len(by_label),"roles":by_label}
         per.append({"word":word,"train":len(rows),"dev":len(examples),"trainRoles":dict(counts),"devRoles":dict(labels),"unseenRole":sum(n for k,n in labels.items() if k not in counts),"results":results})
     n=len(dev)
-    return {"n":n,"words":per,"microAccuracy":{name:sum(w["results"][name]["correct"] for w in per)/n for name in ("majority","lexical","balanced")},"macroHeadwordAccuracy":{name:sum(w["results"][name]["correct"]/w["dev"] for w in per)/len(per) for name in ("majority","lexical","balanced")}}
+    return {"n":n,"words":per,"microAccuracy":{name:sum(w["results"][name]["correct"] for w in per)/n for name in METHODS},"macroHeadwordAccuracy":{name:sum(w["results"][name]["correct"]/w["dev"] for w in per)/len(per) for name in METHODS}}
 
 def main():
     p=argparse.ArgumentParser()
