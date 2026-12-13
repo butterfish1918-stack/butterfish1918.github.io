@@ -2950,12 +2950,12 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
  void showArchiveRestoration(const ArchiveEntry& entry){
   if(!archiveIdle()||vinylDeskOpen)throw std::runtime_error("Stop transport and close vinyl desk first");
   auto a=entry.original;orion::verifyArchiveOriginal(fsPath(entry.folder),a);auto safe=juce::Component::SafePointer<Player>(this);auto token=++archiveReviewSerial;
-  auto play=[safe,a,token](const juce::File& folder,const std::string& asset,uint32_t bits,uint64_t first,uint64_t last){
-   if(!safe||first>=last||last>a.frames)throw std::runtime_error("Invalid audition range");{const juce::ScopedLock l(safe->lock);if(safe->archiveReviewToken==token)safe->resetLocked();}
+  auto play=[safe,a,token](const juce::File& folder,const std::string& asset,uint32_t bits,uint64_t first,uint64_t last,float gain){
+   if(!safe||first>=last||last>a.frames||!std::isfinite(gain)||gain<0||gain>1)throw std::runtime_error("Invalid audition range");{const juce::ScopedLock l(safe->lock);if(safe->archiveReviewToken==token)safe->resetLocked();}
    if(!safe->archiveIdle()||safe->vinylDeskOpen||!safe->deviceManager.getCurrentAudioDevice()||safe->sampleRate!=a.rate)throw std::runtime_error("Stop other transport and match device sample rate");
    auto p=orion::resolveManagedAsset(fsPath(folder),asset);auto reader=archiveWaveReader(juce::File(juce::String(p.u8string())));if(reader->sampleRate!=a.rate||reader->bitsPerSample!=bits||reader->numChannels!=a.channels||uint64_t(reader->lengthInSamples)!=a.frames)throw std::runtime_error("Audition WAV metadata mismatch");
    orion::ClipSpec spec;spec.offset=std::nextafter(double(first)/a.rate,0.);spec.length=double(last-first)/a.rate;auto staged=std::make_unique<WaveReadAhead>(safe->readThread,std::move(reader),spec);
-   const juce::ScopedLock l(safe->lock);if(safe->sampleRate!=a.rate||safe->transport||safe->printing||safe->captureActive.load())throw std::runtime_error("Transport or device changed");safe->resetLocked();safe->reviewReaders.push_back(std::move(staged));safe->reviewFirst=safe->reviewFrame=first;safe->reviewEnd=last;safe->reviewGain=1.f;safe->archiveReviewToken=token;safe->reviewPlaying=true;
+   const juce::ScopedLock l(safe->lock);if(safe->sampleRate!=a.rate||safe->transport||safe->printing||safe->captureActive.load())throw std::runtime_error("Transport or device changed");safe->resetLocked();safe->reviewReaders.push_back(std::move(staged));safe->reviewFirst=safe->reviewFrame=first;safe->reviewEnd=last;safe->reviewGain=gain;safe->archiveReviewToken=token;safe->reviewPlaying=true;
   };
   auto stop=[safe,token]{if(safe){const juce::ScopedLock l(safe->lock);if(safe->archiveReviewToken==token)safe->resetLocked();}};
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(new orion::ArchiveRestorationPanel(entry.folder,a,play,stop));o.dialogTitle="ORION / Non-destructive restoration";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();
