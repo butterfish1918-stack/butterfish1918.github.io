@@ -2,6 +2,7 @@
 #include "tape_sheet.hpp"
 #include "take_comp.hpp"
 #include <set>
+#include "latency.hpp"
 namespace orion {
 inline std::vector<size_t> bounceTakeIndices(const TapeSheet& sheet,size_t channels,const std::vector<int>& positions,int destination,const std::vector<AudioClip>& clips,double rate,uint64_t frames){
  auto sources=tapeBounceSources(sheet,channels,positions,destination);
@@ -27,8 +28,10 @@ inline void addBounceBlock(float* l,float* r,const float* a,const float* b,int n
  }
 }
 struct BounceStrip {float db=0,pan=0;bool mute=false,invert=false;};
-struct BounceMix {std::array<BounceStrip,16> strips{};float masterDb=0;int recordingChain=-1;};
+struct BounceMix {std::array<BounceStrip,16> strips{};float masterDb=0,outputDb=0;int recordingChain=-1;std::array<float,4> insertMix{1,1,1,1};};
 inline void validateBounceMix(const BounceMix& mix){
+ if(!std::isfinite(mix.outputDb)||mix.outputDb< -48||mix.outputDb>0)throw std::runtime_error("Invalid reduction output trim");
+ for(float wet:mix.insertMix)if(!std::isfinite(wet)||wet<0||wet>1)throw std::runtime_error("Invalid reduction insert mix");
  if(mix.recordingChain< -1||mix.recordingChain>=16)throw std::runtime_error("Invalid reduction recording chain");
  if(!std::isfinite(mix.masterDb)||mix.masterDb< -48||mix.masterDb>0)throw std::runtime_error("Invalid reduction master trim");
  for(auto& s:mix.strips)if(!std::isfinite(s.db)||s.db< -48||s.db>12||!std::isfinite(s.pan)||s.pan< -1||s.pan>1)throw std::runtime_error("Invalid reduction strip");
@@ -44,14 +47,28 @@ inline void mixBounceBlock(float* l,float* r,const float* a,const float* b,int n
  }
 }
 inline void validateBounceInsert(int inputs,int outputs,int latency,float wet,bool automation){
- if(inputs!=2||outputs!=2||latency!=0||wet!=1.f||automation)throw std::runtime_error("Reduction inserts require stereo I/O, zero reported latency, fully wet processing and no host automation");
+ if(inputs!=2||outputs!=2||latency<0||latency>maxCompensation||!std::isfinite(wet)||wet<0||wet>1||automation)throw std::runtime_error("Reduction inserts require stereo I/O, bounded latency, valid wet mix and no host automation");
+}
+inline int appendBounceLatency(int total,int next){
+ if(total<0||next<0||total>maxCompensation||next>maxCompensation-total)throw std::runtime_error("Reduction chain latency exceeds supported bounds");
+ return total+next;
+}
+struct BounceWindow {int offset=0,count=0;};
+inline BounceWindow bounceOutputWindow(uint64_t pos,int n,uint64_t frames,int latency){
+ if(n<0||latency<0||latency>maxCompensation||frames>UINT64_MAX-uint64_t(latency)||pos>UINT64_MAX-uint64_t(n))throw std::runtime_error("Invalid reduction output window");
+ auto first=std::max(pos,uint64_t(latency)),last=std::min(pos+uint64_t(n),frames+uint64_t(latency));
+ if(last<=first)return {};
+ return {int(first-pos),int(last-first)};
+}
+inline void blendBounceInsert(float* l,float* r,const float* dryL,const float* dryR,int n,float wet){
+ for(int i=0;i<n;i++){l[i]=wet==0?dryL[i]:wet==1?l[i]:dryL[i]*(1-wet)+l[i]*wet;r[i]=wet==0?dryR[i]:wet==1?r[i]:dryR[i]*(1-wet)+r[i]*wet;}
 }
 inline float bouncePeak(const float* l,const float* r,int n){
  float peak=0;for(int i=0;i<n;i++){if(!std::isfinite(l[i])||!std::isfinite(r[i]))throw std::runtime_error("Invalid reduction sample");peak=std::max({peak,std::abs(l[i]),std::abs(r[i])});}return peak;
 }
 inline std::string bounceMixManifest(const std::vector<AudioClip>& clips,const std::vector<size_t>& indices,const TapeSheet& sheet,int dest,double rate,uint64_t frames,bool mono,const BounceMix& mix,float peak){
  validateBounceMix(mix);std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(9);
- s<<"ORION_BOUNCE 2\n"<<"Destination tape position "<<dest<<" / "<<sheet.capacity<<"\n"<<rate<<" Hz / "<<frames<<" frames\n"<<(mono?"Dual mono; pan ignored":"Stereo balance")<<" / fixed 1/N source scale / 24-bit PCM\nMaster trim "<<mix.masterDb<<" dB / sample peak "<<peak<<" linear\n"<<"Recording chain source "<<mix.recordingChain+1<<" (0 = none)\n";
+ s<<"ORION_BOUNCE 3\n"<<"Destination tape position "<<dest<<" / "<<sheet.capacity<<"\n"<<rate<<" Hz / "<<frames<<" frames\n"<<(mono?"Dual mono; pan ignored":"Stereo balance")<<" / fixed 1/N source scale / 24-bit PCM\nMaster trim "<<mix.masterDb<<" dB / output trim "<<mix.outputDb<<" dB / sample peak "<<peak<<" linear\n"<<"Recording chain source "<<mix.recordingChain+1<<" (0 = none)\n";
  for(auto i:indices){auto& c=clips.at(i).spec;auto& strip=mix.strips.at(size_t(c.track));s<<"Source channel "<<c.track+1<<" / tape "<<sheet.allocation.at(size_t(c.track))<<" / "<<std::quoted(c.path)<<" / trim "<<strip.db<<" dB / balance "<<strip.pan<<" / mute "<<strip.mute<<" / invert "<<strip.invert<<" / provenance "<<std::quoted(c.provenance)<<"\n";}
  return s.str();
 }
