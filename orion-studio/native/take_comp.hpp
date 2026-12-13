@@ -55,9 +55,16 @@ inline CompDocument readCompDocument(const std::string& bytes,const std::vector<
 inline bool fullCompTake(const AudioClip& c,double rate,uint64_t frames){
  return c.spec.take&&c.spec.step==0&&c.spec.offset==0&&c.spec.fadeIn==0&&c.spec.fadeOut==0&&c.spec.gain==1&&c.diskRate==rate&&c.diskFrames==frames&&std::abs(c.spec.length-frames/rate)<1e-8;
 }
+inline void validateCompRange(PunchRange range,int steps,double bpm){
+ if(range.firstStep<0||range.lastStep<=range.firstStep||range.lastStep>steps||!std::isfinite(bpm)||bpm<30||bpm>300||!std::isfinite(range.fade)||range.fade<0||range.fade>.5||2*range.fade>(range.lastStep-range.firstStep)*15./bpm+1e-8)throw std::runtime_error("Invalid passage or crossfade too long");
+}
+inline int compCoverage(const std::vector<CompPassage>& recipe,int steps){
+ int covered=0,end=0;for(auto& p:recipe){if(p.range.firstStep<end||p.range.lastStep<=p.range.firstStep||p.range.lastStep>steps)throw std::runtime_error("Invalid comp coverage");covered+=p.range.lastStep-p.range.firstStep;end=p.range.lastStep;}return covered;
+}
 inline void insertCompPassage(std::vector<CompPassage>& recipe,CompPassage p,int steps){
  if(recipe.size()>=compPassageLimit||p.range.firstStep<0||p.range.lastStep<=p.range.firstStep||p.range.lastStep>steps||!std::isfinite(p.range.fade)||p.range.fade<0||p.range.fade>.5)throw std::runtime_error("Invalid replacement passage");
  auto next=recipe;next.push_back(p);std::sort(next.begin(),next.end(),[](auto& a,auto& b){return a.range.firstStep<b.range.firstStep;});
  for(size_t i=1;i<next.size();i++)if(next[i].range.firstStep<next[i-1].range.lastStep)throw std::runtime_error("Replacement passages cannot overlap");recipe.swap(next);
 }
+inline void replaceCompPassage(std::vector<CompPassage>& recipe,size_t index,CompPassage p,int steps,double bpm){if(index>=recipe.size())throw std::runtime_error("Select a replacement passage");validateCompRange(p.range,steps,bpm);auto next=recipe;next.erase(next.begin()+index);insertCompPassage(next,p,steps);recipe.swap(next);}
 }

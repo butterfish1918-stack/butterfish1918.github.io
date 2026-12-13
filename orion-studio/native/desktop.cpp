@@ -2655,7 +2655,15 @@ class Player final : public juce::Component, public juce::AudioSource, private j
    if(!valid())throw std::runtime_error("Session changed; reopen comp editor");auto& c=safe->audioClips.at(base);orion::validateCompRecipe(recipe,safe->clipSpecs(),base,safe->session.bars*16,safe->session.bpm,c.diskRate,c.diskFrames);
    safe->chooser=std::make_unique<juce::FileChooser>("Choose folder for new comp take(s)",juce::File::getSpecialLocation(juce::File::userMusicDirectory),"");
    safe->chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectDirectories,[safe,valid,base,recipe,dry](const juce::FileChooser& f){if(!safe||f.getResult()==juce::File())return;try{if(!valid())throw std::runtime_error("Session changed; reopen comp editor");safe->renderCompRecipe(base,recipe,f.getResult(),dry);}catch(const std::exception& e){safe->setInfo("Comp not added; original takes unchanged. Any output files remain in the comp folder. "+juce::String(e.what()));}});
-  },valid,[safe,valid](int mode,size_t source,int first,int last,bool dry){if(!valid())throw std::runtime_error("Session changed");if(mode==0){const juce::ScopedLock l(safe->lock);safe->resetLocked();}else safe->startTakeReview(source,first,last,dry);});
+  },valid,[safe,valid](int mode,size_t a,size_t b,int first,int last,bool dry,bool batch,bool match)->juce::String{
+   if(!valid())throw std::runtime_error("Session changed");
+   if(mode==0){const juce::ScopedLock l(safe->lock);if(safe->reviewPlaying)safe->resetLocked();return "Review stopped.";}
+   if(!batch&&!match){safe->startTakeReview(mode==1?a:b,first,last,dry);return "Direct selected-channel WAV review; recipe unchanged.";}
+   auto plan=[&](size_t i){auto p=safe->planBatchReview(i,first,last,dry);if(!batch){auto track=safe->audioClips.at(i).spec.track;auto it=p.members.find(track);auto ordinal=size_t(std::distance(p.members.begin(),it));auto path=p.paths.at(ordinal);p.paths={path};p.members={{track,i}};}return p;};
+   auto chosen=plan(mode==1?a:b);float gain=1;juce::String message=batch?"Linked-channel direct monitor average":"Selected-channel direct WAV review";
+   if(match){auto pa=plan(a),pb=plan(b);if(!orion::sameTakeTracks(pa.members,pb.members))throw std::runtime_error("Review sources require identical channels");auto levels=orion::matchReview(safe->measureReview(pa),safe->measureReview(pb));gain=mode==1?levels.a:levels.b;message<<" | A "<<juce::String(orion::levelDb(levels.a),1)<<" dB / B "<<juce::String(orion::levelDb(levels.b),1)<<" dB";}
+   safe->startBatchReview(chosen,gain);return message;
+  });
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION graphical take comping";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();
  }
  void showTakes(){

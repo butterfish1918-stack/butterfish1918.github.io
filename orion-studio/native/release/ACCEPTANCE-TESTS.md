@@ -190,3 +190,10 @@ Crossfades are complementary linear ramps, not equal-power curves or destructive
 | E17 | Apply precision fades, trim, undo twice, redo, then make new edit | Named undo/redo buttons track successful edits; new edit clears redo; original WAV unchanged |
 
 The three clip curves are linear, smooth S (smoothstep), and equal-power (sine). The overlap command still creates complementary linear fades; numerical editing permits independent curves and durations. Both resident and disk-streaming playback use the same envelope. Rack v31 is needed only when nonlinear curve metadata is present; older software cannot open those files. History remains local to the open timeline and limited to 32 edits. Windows GUI and listening tests pending.
+
+| E18 | Drag a donor range, Hear base and Hear donor before Add range | Blue draft range, no recipe mutation or active take changes |
+| E19 | Enable linked-channel and level-matched review | Same passage, equal-weight monitor average, attenuation-only RMS match; no effects or take activation |
+| E20 | Add range, select a passage from dropdown, adjust boundaries/fade/donor, Replace selected | Recipe coverage updates, overlaps and excessive fades rejected, undo restores prior recipe |
+| E21 | Zoom range, scroll, fit all | Aligned take waveforms and visible range; active/archived and rating labels |
+
+Audition is direct WAV playback, not a real-time assembled comp or a production mix. Level matching scans the selected range synchronously and can take longer on large batches. Existing render-inactive and source-recipe persistence remain unchanged. Windows interaction and listening acceptance pending.
