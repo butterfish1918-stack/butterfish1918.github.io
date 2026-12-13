@@ -794,6 +794,7 @@ jobs:
                   page.get_by_role('button',name=re.compile(r'Look up 盤費 at ')).click()
                   expect(page.get_by_text('1 exact occurrence in this transcription',exact=True)).to_be_visible()
                   expect(page.get_by_text('Travel expenses.',exact=True).last).to_be_visible()
+                  page.get_by_role('button',name='Close lookup card',exact=True).click()
                   page.get_by_label('Exact phrase lookup',exact=True).fill('不存在')
                   expect(page.get_by_text('0 exact occurrences in this transcription',exact=True)).to_be_visible()
                   expect(page.get_by_text('No curated contextual entry for this phrase. Exact occurrence counts are not dictionary definitions.',exact=True)).to_be_visible()

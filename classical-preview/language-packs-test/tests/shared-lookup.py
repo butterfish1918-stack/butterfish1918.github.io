@@ -38,8 +38,8 @@ with sync_playwright() as p:
         sb=lambda n:shared().get_by_role('button',name=n,exact=True)
         card=lambda:page.get_by_role('region',name='Contextual reader lookup')
         def advanced():
-            card().get_by_text('More',exact=True).click()
-            card().get_by_text('Advanced reference and research tools',exact=True).click()
+            if not card().get_by_text('More',exact=True).evaluate('(e)=>e.parentElement.open'): card().get_by_text('More',exact=True).click()
+            if not card().get_by_text('Advanced reference and research tools',exact=True).evaluate('(e)=>e.parentElement.open'): card().get_by_text('Advanced reference and research tools',exact=True).click()
             expect(shared()).to_be_visible()
         archive=lambda:page.evaluate("(k)=>JSON.parse(localStorage.getItem(k))",KEY)
         page.goto(URL)
