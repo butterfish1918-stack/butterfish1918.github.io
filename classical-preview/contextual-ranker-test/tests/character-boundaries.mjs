@@ -101,7 +101,7 @@ function runs(text){
  const flush=()=>{if(chars.length)out.push({chars,offsets:[...offsets,at]});chars=[];offsets=[];};
  for(const c of text){if(sep.test(c)){flush();at+=c.length;continue;}offsets.push(at);chars.push(c);at+=c.length;}flush();return out;
 }
-export function trainBoundaries(sentences,counts,terms,{epochs=8,productivity=false,rawStatistics=null}={}){
+export function trainBoundaries(sentences,counts,terms,{epochs=8,productivity=false,rawStatistics=null,partialRows=[]}={}){
  const roleStats=productivity?buildProductivity(counts,terms):undefined;
  const raw=rawStatistics?validateRawStatistics(rawStatistics):undefined;
  const vocab=new Map(),samples=[];
@@ -116,6 +116,25 @@ export function trainBoundaries(sentences,counts,terms,{epochs=8,productivity=fa
    samples.push({ids:Int32Array.from(ids),y:ends.has(offsets[i])?1:-1});
   }
  }
+ // v41: partial rows retain full context but update only explicitly agreed gaps.
+ const fullTrainingGaps=samples.length;
+ for(const row of partialRows){
+  if(typeof row.text!=='string'||!Array.isArray(row.labels)||[...row.text].length>256)throw Error('Invalid partial row');
+  const offsets=[0];for(const ch of row.text)offsets.push(offsets.at(-1)+ch.length);
+  const labels=new Map();
+  for(const [i,y] of row.labels){
+   if(!Number.isInteger(i)||i<=0||i>=offsets.length-1||![-1,1].includes(y)||labels.has(offsets[i]))throw Error('Invalid partial gap');
+   labels.set(offsets[i],y);
+  }
+  let consumed=0;
+  for(const {chars,offsets} of runs(row.text))for(let i=1;i<chars.length;i++){
+   const y=labels.get(offsets[i]);if(y===undefined)continue;
+   if(!han.test(chars[i-1])||!han.test(chars[i]))throw Error('Partial label crosses non-Han boundary');
+   const ids=features(chars,i,counts,terms,roleStats,raw).map(k=>{if(!vocab.has(k))vocab.set(k,vocab.size);return vocab.get(k);});
+   samples.push({ids:Int32Array.from(ids),y});consumed++;
+  }
+  if(consumed!==labels.size)throw Error('Unusable partial label');
+ }
  if(!samples.length)throw Error('No training gaps');
  const w=new Float64Array(vocab.size),total=new Float64Array(vocab.size),last=new Float64Array(vocab.size);
  let step=0,seed=20261213;
@@ -129,7 +148,7 @@ export function trainBoundaries(sentences,counts,terms,{epochs=8,productivity=fa
  }
  const weights=Object.create(null);
  for(const [key,id] of vocab){const value=(total[id]+(step+1-last[id])*w[id])/(step+1);if(value!==0)weights[key]=value;}
- return {format:'athenaeum-character-boundary-research',schema:1,language:'zh-Hans',epochs,trainingGaps:samples.length,weights,...(roleStats?{productivity:roleStats}:{}),...(raw?{rawStatistics:raw}:{})};
+ return {format:'athenaeum-character-boundary-research',schema:1,language:'zh-Hans',epochs,trainingGaps:samples.length,...(partialRows.length?{fullTrainingGaps,partialTrainingGaps:samples.length-fullTrainingGaps}:{}),weights,...(roleStats?{productivity:roleStats}:{}),...(raw?{rawStatistics:raw}:{})};
 }
 export function characterBoundaries(text,model,counts,terms){
  if(model?.format!=='athenaeum-character-boundary-research'||model.schema!==1||model.language!=='zh-Hans'||!model.weights)throw Error('Invalid boundary model');
