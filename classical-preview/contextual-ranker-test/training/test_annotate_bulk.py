@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from collections import Counter
 from types import SimpleNamespace
-from annotate_bulk import eligible, agreement, annotation
+from annotate_bulk import eligible, agreement, annotation, partial_labels
 from bulk_learn import signature
 
 class AnnotationTests(unittest.TestCase):
@@ -13,6 +13,11 @@ class AnnotationTests(unittest.TestCase):
         self.assertNotEqual(*agreement("研究历史",["研究","历史"],["研","究历史"]))
         self.assertIsNone(agreement("研究历史",["研究"],["研究","历史"]))
         self.assertIsNone(agreement("研究 历史",["研究","历史"],["研究","历史"]))
+    def test_partial_labels(self):
+        self.assertEqual(partial_labels("研究历史问题",["研究","历史","问题"],["研究","历","史","问题"]),[[1,-1],[5,-1]])
+        self.assertEqual(partial_labels("研究历史问题答案",["研究","历史","问题","答案"],["研究","历","史","问题","答案"]),[[1,-1],[5,-1],[6,1],[7,-1]])
+        self.assertEqual(partial_labels("研究历史",["研究","历史"],["研究","历史"]),[])
+        self.assertEqual(partial_labels("研究历史",["研究"],["研究","历史"]),[])
     def test_sampling(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/"source.bz2"
