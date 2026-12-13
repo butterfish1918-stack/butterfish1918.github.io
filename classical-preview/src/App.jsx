@@ -647,9 +647,9 @@ const SOURCE_AUDIT={
  'mencius-1a7':['Transcription reread','Wikisource traditional display, 梁惠王上 7; wording matches.'],
  'xunzi-learning':['Transcription reread','Current Wikisource page agrees with the stored main text and variant 至. Pinned historical revision was not reopened.'],
  'shiji-chen-she':['Transcription reread','Wikisource traditional display, 卷48 opening biography; wording matches.'],
- 'yongzheng-personal-responsibility':['Recheck outstanding','Earlier transcription record retained; source was not reopened successfully in this audit.'],
- 'maizhu-relief':['Recheck outstanding','Earlier transcription record retained; source was not reopened successfully in this audit.'],
- 'maizhu-1730-extended':['Recheck outstanding','Earlier mirror-based transcription retained; mirror and comparison edition were not reopened successfully in this audit.']
+ 'yongzheng-personal-responsibility':['Recheck outstanding','Indexed text of 卷174之06 corroborates the salt-administration memorial and the reference to 張復, but the complete stored quotation has not been independently reread in this audit.'],
+ 'maizhu-relief':['Search extract checked','Unconverted transcription mirror matches the stored excerpt, including 来 and brackets around 臣. The facsimile page transcription and Shidian Guji also corroborate the passage; original scan not collated.'],
+ 'maizhu-1730-extended':['Search extract checked','Unconverted Wikisource mirror extract matches the full stored passage. Traditional conversion changes 来 to 來; the stored characters are retained to preserve quotation offsets.']
 };
 const sourceAuditText=entry=>SOURCE_AUDIT[entry.id]||['Earlier source record','This source was not rechecked in the current audit.'];
 const exposureMap=data=>data.readingExposure&&typeof data.readingExposure==='object'&&!Array.isArray(data.readingExposure)?data.readingExposure:{};
@@ -1732,7 +1732,7 @@ const ArchiveDesk=({data,persist,onRestore})=>{
 
 /* Offline installation is opt-in and scoped to the preview. Static resources
    only; the research archive remains in localStorage, never in Cache Storage. */
-const OFFLINE_CACHE='classical-preview-shell-v092';
+const OFFLINE_CACHE='classical-preview-shell-v10rc1';
 const offlineScope=()=>new URL('./',window.location.href).href;
 const offlineAssets=()=>['./index.html','./src/App.jsx','../vendor/react.development.js','../vendor/react-dom.development.js','../vendor/babel.min.js','../vendor/lucide.js','../icons/pain-icon.svg'].map(p=>new URL(p,offlineScope()).href);
 const offlineSupported=()=>window.isSecureContext&&'serviceWorker' in navigator&&'caches' in window;
@@ -1746,6 +1746,7 @@ const OfflineControls=()=>{
    const cache=await caches.has(OFFLINE_CACHE)?await caches.open(OFFLINE_CACHE):null;
    const complete=cache&&(await Promise.all(offlineAssets().map(u=>cache.match(u)))).every(Boolean);
    setInstalled(!!own);
+   if(reg?.scope===offlineScope()&&reg.waiting){setStatus('Update cached. Close all Classical preview tabs and reopen to activate the new release.');return;}
    setStatus(own&&complete?(navigator.serviceWorker.controller?.scriptURL===reg.active.scriptURL?'Offline shell ready.':'Offline shell cached; reload this preview to activate it.'):'Offline shell not ready. Install while connected.');
   }catch{setStatus('Could not check offline availability.');}
  };
@@ -1753,23 +1754,35 @@ const OfflineControls=()=>{
  const enable=async()=>{
   if(!offlineSupported()||busy)return;setBusy(true);setStatus('Installing local application shell…');
   try{
-   const reg=await navigator.serviceWorker.register('./offline-worker.js',{scope:'./'});
+   const reg=await navigator.serviceWorker.register('./offline-worker.js',{scope:'./',updateViaCache:'none'});
    const worker=reg.installing||reg.waiting||reg.active;
    if(worker&&worker.state!=='activated'&&worker.state!=='installed')await new Promise((resolve,reject)=>{
     const check=()=>{if(['activated','installed'].includes(worker.state)){worker.removeEventListener('statechange',check);resolve();}else if(worker.state==='redundant'){worker.removeEventListener('statechange',check);reject(Error('Offline installation failed'));}};
     worker.addEventListener('statechange',check);check();
    });
    if(reg.waiting){setStatus('Updated shell waiting. Close other preview tabs and reopen to activate.');setInstalled(true);return;}
-   if(!(await caches.has(OFFLINE_CACHE))){throw Error('Offline shell missing');}
+   if(!(await caches.has(OFFLINE_CACHE))){setStatus('Shell version differs or cache is missing. Remove the offline shell, close all preview tabs, reopen online and install again.');return;}
    const cache=await caches.open(OFFLINE_CACHE);
-   if(!(await Promise.all(offlineAssets().map(u=>cache.match(u)))).every(Boolean))await cache.addAll(offlineAssets().map(u=>new Request(u,{cache:'reload'})));
+   if(!(await Promise.all(offlineAssets().map(u=>cache.match(u)))).every(Boolean)){setStatus('Offline shell incomplete. Remove it, close all preview tabs, reopen online and install again.');return;}
    await refresh();
   }catch{setStatus('Offline installation failed. Reconnect and try again.');}finally{setBusy(false);}
+ };
+ const checkUpdate=async()=>{
+  if(!offlineSupported()||busy)return;setBusy(true);
+  try{
+   const reg=await navigator.serviceWorker.getRegistration(offlineScope());
+   if(reg?.scope!==offlineScope()){setStatus('No Classical offline worker installed. Install while connected.');return;}
+   await reg.update();
+   const worker=reg.installing;
+   if(worker)await new Promise((resolve,reject)=>{const check=()=>{if(['installed','activated'].includes(worker.state)){worker.removeEventListener('statechange',check);resolve();}else if(worker.state==='redundant'){worker.removeEventListener('statechange',check);reject(Error('Update failed'));}};worker.addEventListener('statechange',check);check();});
+   if(reg.waiting){setStatus('Update cached. Close all Classical preview tabs and reopen to activate the new release.');return;}
+   await refresh();
+  }catch{setStatus('Update check failed. Existing cached release retained where available.');}finally{setBusy(false);}
  };
  const remove=async()=>{
   setBusy(true);try{const reg=await navigator.serviceWorker.getRegistration(offlineScope());if(reg?.scope===offlineScope())await reg.unregister();for(const key of await caches.keys())if(key.startsWith('classical-preview-shell-'))await caches.delete(key);setInstalled(false);setStatus('Offline shell removed. Reload while online. Research data has not been changed.');}catch{setStatus('Could not remove offline shell.');}finally{setBusy(false);}
  };
- return <section><h3>Offline application shell</h3><p>Install while connected to retain the preview interface and built-in readings for offline reload. External dictionaries, source links, remote fonts and cloud services are not cached. The browser or another application on this origin may evict cached files; keep separate research backups.</p><p role="status">{status}</p><div style={{display:'flex',flexWrap:'wrap',gap:8}}><ClassicalButton disabled={busy||!offlineSupported()} onClick={enable}>Install or repair offline shell</ClassicalButton><ClassicalButton disabled={busy||!installed} onClick={remove}>Remove offline shell</ClassicalButton><ClassicalButton disabled={busy} onClick={refresh}>Check offline status</ClassicalButton></div></section>;
+ return <section><h3>Offline application shell</h3><p>Install while connected to retain the preview interface and built-in readings for offline reload. External dictionaries, source links, remote fonts and cloud services are not cached. The browser or another application on this origin may evict cached files; keep separate research backups.</p><p role="status">{status}</p><div style={{display:'flex',flexWrap:'wrap',gap:8}}><ClassicalButton disabled={busy||!offlineSupported()} onClick={enable}>Install or repair offline shell</ClassicalButton><ClassicalButton disabled={busy||!installed} onClick={remove}>Remove offline shell</ClassicalButton><ClassicalButton disabled={busy} onClick={refresh}>Check offline status</ClassicalButton><ClassicalButton disabled={busy||!installed} onClick={checkUpdate}>Check for offline update</ClassicalButton></div></section>;
 };
 const LANGUAGE_MODULES=[
  {id:'mandarin',label:'Mandarin',status:'Existing separate preview',storage:'classical-preview-mandarin-v2',languageTag:'zh-Hans'},
@@ -1779,6 +1792,15 @@ const LANGUAGE_MODULES=[
  {id:'ancient-greek',label:'Ancient Greek',status:'Planned; not implemented',storage:'athenaeum-ancient-greek-v1',languageTag:'grc'}
 ];
 const LanguageRoadmap=()=> <section style={classicalCard}><h2>Language modules</h2><p>Registry for future isolated language archives. This does not create any new archive or enable unfinished modules.</p>{LANGUAGE_MODULES.map(m=><article key={m.id}><h3>{m.label}</h3><p>{m.status}</p><p>Language tag: {m.languageTag}</p></article>)}</section>;
+const RELEASE_CHECKLIST=[
+ ['Learning','Six curriculum cycles, 26 constructed grammar drills, contextual reviews and independent reading records.'],
+ ['Research','Eleven reader excerpts, source-linked notes, concordance, dossiers, manually aligned witnesses and translations.'],
+ ['Archive','Version 1 Classical archive; backups and explicit replacement remain compatible with previous preview releases.'],
+ ['Source provenance','Four transcriptions reread, six checked against search extracts, one exact-text recheck outstanding. No manuscript collation is claimed.'],
+ ['Offline upgrades','Check for offline update while online. When an update is waiting, finish and back up research, close every Classical preview tab and reopen. No forced activation; no partial in-place shell repair.'],
+ ['Limitations','Chromium desktop and mobile viewport checks are automated. Native mobile Safari, Firefox, screen readers and audible speech still need independent acceptance checks. The root application or browser may evict offline caches.']
+];
+const ClassicalRelease=()=> <section style={classicalCard}><h2>Classical Desk v1.0 release candidate</h2><p>RC1 · 13 December 2026 · Separate local preview. This is not yet a stable-release certification.</p>{RELEASE_CHECKLIST.map(([title,body])=><article key={title}><h3>{title}</h3><p>{body}</p></article>)}<h3>Historical source audit</h3>{Object.entries(SOURCE_AUDIT).map(([id,[status,detail]])=>{const p=SCHOLAR_DOCUMENTS.find(x=>x.id===id);return <article key={id}><h4>{p?.title||id}</h4><p>{status} — {detail}</p>{p&&<a href={p.url} target="_blank" rel="noreferrer">Source transcription</a>}</article>;})}<ClassicalButton onClick={()=>classicalDownload(['CLASSICAL DESK v1.0 RC1','13 December 2026',...RELEASE_CHECKLIST.flatMap(([title,body])=>['',title,body]),'',...Object.entries(SOURCE_AUDIT).map(([id,[status,detail]])=>id+' | '+status+' | '+detail)].join('\n'),'classical-desk-v1-rc1-release-notes.txt')}>Download release notes (.txt)</ClassicalButton></section>;
 const CLASSICAL_GUIDE=[
  ['Start learning','Use Guided reading to record a first interpretation, reveal optional assistance and save a construction. PAIN offers transfer practice, historical review and contextual vocabulary.'],
  ['Study progressively','Curriculum provides six learning cycles. Adaptive study uses selected-answer grammar drills and self-assessments to suggest practice. A completed cycle or correct drill is not proof of mastery.'],
@@ -1794,11 +1816,11 @@ const CLASSICAL_NAV_GROUPS=[
  ['Read',[['main','Guided reading'],['scholar','Scholarly reader'],['library','Historical library'],['corpus','Extended reading']]],
  ['Research',[['research','Advanced research'],['historicalReference','Historical reference'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study']]],
  ['Learn',[['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]],
- ['Manage',[['archive','Archive and preferences'],['help','User guide'],['languages','Language modules']]]
+ ['Manage',[['archive','Archive and preferences'],['help','User guide'],['release','Release notes'],['languages','Language modules']]]
 ];
 const CLASSICAL_REVIEW_GROUPS=[
  ['Review',[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['vocabReview','Historical vocabulary review'],['adaptive','Adaptive study'],['notebook','Construction notebook']]],
- ['Manage',[['archive','Archive and preferences'],['help','User guide'],['languages','Language modules']]]
+ ['Manage',[['archive','Archive and preferences'],['help','User guide'],['release','Release notes'],['languages','Language modules']]]
 ];
 const ClassicalNav=({review,panel,compact,onSelect})=>{
  const groups=review?CLASSICAL_REVIEW_GROUPS:CLASSICAL_NAV_GROUPS;
@@ -1892,7 +1914,7 @@ const ClassicalDesk = ({view,navigate}) => {
         <ClassicalNav review={review} panel={panel} compact={readingPrefs(data).compact} onSelect={id=>{setLibraryTarget('');setPanel(id);}}/>
         <div ref={workspaceContent} tabIndex={-1} role="region" aria-label="Selected workspace content" className="classical-content">
 
-        {panel==='languages'?<LanguageRoadmap/>:panel==='help'?<ClassicalHelp/>:panel==='archive'?<ArchiveDesk data={data} persist={persist} onRestore={restoreArchive}/>:panel==='scholar'?<ScholarReader data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='release'?<ClassicalRelease/>:panel==='languages'?<LanguageRoadmap/>:panel==='help'?<ClassicalHelp/>:panel==='archive'?<ArchiveDesk data={data} persist={persist} onRestore={restoreArchive}/>:panel==='scholar'?<ScholarReader data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -4065,7 +4087,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.9.2 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v1.0 RC1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
