@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const root=new URL('../',import.meta.url);
+const app=fs.readFileSync(new URL('src/App.jsx',root),'utf8');
+const a=app.indexOf('const cnSenseSuffix='),b=app.indexOf('const packDownload=',a);
+assert(a>=0&&b>a);
+const parser=new Function(app.slice(a,b).replace(/CN_ATTRIBUTION/g,'"Chinese Notes"')+';return cnDictionaryEntries;')();
+const base=JSON.parse(fs.readFileSync(new URL('packs/modern-mandarin-reference-1.0.0.json',root),'utf8'));
+const entries=[...base.entries,...parser(fs.readFileSync(process.argv[2],'utf8'),true)];
+const dictionary=entries.filter(e=>e.kind==='dictionary').map(({id,kind,term,aliases})=>({id,kind,term,aliases}));
+assert.equal(new Set(dictionary.map(e=>e.id)).size,dictionary.length);
+fs.writeFileSync(process.argv[3],JSON.stringify(dictionary));
+console.log('DICTIONARY_AUDIT_ENTRIES '+dictionary.length);
