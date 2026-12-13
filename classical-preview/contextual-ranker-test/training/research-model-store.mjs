@@ -40,11 +40,13 @@ async function verify(kind,bytes,sha256){
 }
 export async function installResearchModel(kind,bytes,manifest,{signal}={}){
  validKind(kind);
+ if(!(bytes instanceof ArrayBuffer)||!bytes.byteLength||bytes.byteLength>MAX_BYTES)throw Error('Invalid model bytes');
  if(!manifest||typeof manifest.version!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(manifest.version)||manifest.bytes!==bytes?.byteLength)throw Error('Invalid version or byte count');
  if(signal?.aborted)throw Error('Model installation cancelled');
  // Snapshot the input before asynchronous validation. Do not expose the stored buffer.
+ const {version,sha256}=manifest;
  const copy=bytes.slice(0);
- const model=await verify(kind,copy,manifest.sha256);
+ const model=await verify(kind,copy,sha256);
  if(signal?.aborted)throw Error('Model installation cancelled');
  // Atomic replacement: a failed validation never touches the active record.
  // Abort is supported until the committing transaction has completed.
@@ -60,11 +62,11 @@ export async function installResearchModel(kind,bytes,manifest,{signal}={}){
    tx.onabort=()=>{done();reject(tx.error||Error('Model installation cancelled'));};
    signal?.addEventListener('abort',abort,{once:true});
    if(signal?.aborted){abort();return;}
-   try{tx.objectStore(STORE).put({kind,version:manifest.version,sha256:manifest.sha256,byteLength:copy.byteLength,bytes:copy});}
+   try{tx.objectStore(STORE).put({kind,version,sha256,byteLength:copy.byteLength,bytes:copy});}
    catch(e){abort();done();reject(e);}
   });
  }finally{db.close();}
- return {kind,version:manifest.version,model,assertionsEnabled:false};
+ return {kind,version,model,assertionsEnabled:false};
 }
 export async function readResearchModel(kind){
  validKind(kind);
