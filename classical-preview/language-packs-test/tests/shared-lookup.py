@@ -26,6 +26,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch()
     for size in [{'width':1280,'height':900},{'width':390,'height':844}]:
         ctx=browser.new_context(viewport=size,service_workers='allow',has_touch=size['width']<500,is_mobile=size['width']<500)
+        ctx.add_init_script("localStorage.setItem('classical-packs-test-language-packs-v1-automatic','off')")
         ctx.add_init_script("""if(!localStorage.getItem(%s)){localStorage.setItem(%s,%s);localStorage.setItem(%s,'true');}"""%(json.dumps(OLD),json.dumps(OLD),json.dumps(json.dumps(fixture,ensure_ascii=False)),json.dumps(OLD+'-onboarded')))
         ctx.route('https://raw.githubusercontent.com/alexamies/chinesenotes.com/**/data/cnotes_zh_en_dict.tsv',lambda route:route.fulfill(status=302,headers={'location':'http://127.0.0.1:8768/dictionary.tsv','access-control-allow-origin':'*'}))
         page=ctx.new_page();page.set_default_timeout(30000)

@@ -7,6 +7,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch()
     for size in [{'width':1280,'height':900},{'width':390,'height':844}]:
         ctx=browser.new_context(viewport=size,service_workers='allow')
+        ctx.add_init_script("localStorage.setItem('classical-packs-test-language-packs-v1-automatic','off')")
         page=ctx.new_page()
         requests=[]
         page.on('request',lambda r:requests.append(r.url))

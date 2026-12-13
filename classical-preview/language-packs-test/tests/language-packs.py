@@ -30,6 +30,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch()
     for size in [{'width':1280,'height':900},{'width':390,'height':844}]:
         ctx=browser.new_context(viewport=size,service_workers='allow')
+        ctx.add_init_script("localStorage.setItem('classical-packs-test-language-packs-v1-automatic','off')")
         ctx.route('https://raw.githubusercontent.com/alexamies/chinesenotes.com/**/data/cnotes_zh_en_dict.tsv',lambda route:route.fulfill(status=302,headers={'location':'http://127.0.0.1:8768/dictionary.tsv','access-control-allow-origin':'*'}))
         page=ctx.new_page()
         requests=[]

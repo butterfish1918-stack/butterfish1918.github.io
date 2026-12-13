@@ -32,6 +32,7 @@ jobs:
               browser = p.chromium.launch()
               for size in [{'width':1280,'height':900},{'width':390,'height':844}]:
                   context = browser.new_context(viewport=size, accept_downloads=True, service_workers='block')
+                  context.add_init_script("localStorage.setItem('classical-packs-test-language-packs-v1-automatic','off')")
                   page = context.new_page()
                   errors = []
                   page.on('pageerror', lambda err: errors.append(str(err)))
@@ -1003,6 +1004,7 @@ jobs:
                   context.close()
               # Dedicated context allows service workers; other regression tests remain isolated.
               offline_context=browser.new_context(viewport={'width':1280,'height':900},accept_downloads=True,service_workers='allow')
+              offline_context.add_init_script("localStorage.setItem('classical-packs-test-language-packs-v1-automatic','off')")
               offline_page=offline_context.new_page()
               offline_page.goto('http://127.0.0.1:8765/classical-preview/language-packs-test/')
               ob=lambda name: offline_page.get_by_role('button',name=name,exact=True)
@@ -1067,6 +1069,7 @@ jobs:
               print('v0.9.1 scoped offline installation, disconnected reload, research access, backup and removal passed',flush=True)
               # Verify startup without access to the parent runtime path.
               prefix_context=browser.new_context(service_workers='block')
+              prefix_context.add_init_script("localStorage.setItem('classical-packs-test-language-packs-v1-automatic','off')")
               prefix_page=prefix_context.new_page()
               pathlib.Path('butterfish1918.github.io').symlink_to('.',target_is_directory=True)
               prefix_page.route('**/butterfish1918.github.io/vendor/**',lambda route:route.abort())
@@ -1086,6 +1089,7 @@ jobs:
           python classical-preview/language-packs-test/tests/offline-study.py
           export CLASSICAL_DICTIONARY_TSV=/tmp/athenaeum-chinese-notes.tsv
           curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/alexamies/chinesenotes.com/165b261a2a42540b7b4aaec60859e75e6a9e72de/data/cnotes_zh_en_dict.tsv' --output "$CLASSICAL_DICTIONARY_TSV"
+          python classical-preview/language-packs-test/tests/default-packs.py
           python classical-preview/language-packs-test/tests/language-packs.py
           python classical-preview/language-packs-test/tests/private-reference.py
 
@@ -1132,6 +1136,7 @@ jobs:
                   browser=engine.launch()
                   for size in [{'width':1280,'height':900},{'width':390,'height':844}]:
                       context=browser.new_context(viewport=size,accept_downloads=True)
+                      context.add_init_script("localStorage.setItem('classical-packs-test-language-packs-v1-automatic','off')")
                       page=context.new_page()
                       errors=[]
                       page.on('pageerror',lambda err: errors.append(str(err)))
