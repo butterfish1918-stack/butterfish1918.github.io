@@ -1,10 +1,13 @@
 """Optional reference pack acceptance."""
 from playwright.sync_api import sync_playwright, expect
+import pathlib, os, re
+SOURCE=pathlib.Path(os.environ['CLASSICAL_DICTIONARY_TSV'])
 KEY='classical-preview-athenaeum-v1'
 with sync_playwright() as p:
     browser=p.chromium.launch()
     for size in [{'width':1280,'height':900},{'width':390,'height':844}]:
         ctx=browser.new_context(viewport=size,service_workers='allow')
+        ctx.route('https://raw.githubusercontent.com/alexamies/chinesenotes.com/**/data/cnotes_zh_en_dict.tsv',lambda route:route.fulfill(path=str(SOURCE),headers={'access-control-allow-origin':'*','content-type':'text/tab-separated-values; charset=utf-8'}))
         page=ctx.new_page()
         requests=[]
         page.on('request',lambda r:requests.append(r.url))
@@ -19,7 +22,7 @@ with sync_playwright() as p:
         b('Manage packs').click()
         expect(page.get_by_role('heading',name='Manage packs')).to_be_visible()
         expect(b('Install')).to_be_enabled()
-        assert not any('/packs/' in u for u in requests)
+        assert not any('/packs/' in u or 'cnotes_zh_en_dict.tsv' in u for u in requests)
         b('Install').click()
         expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible()
         expect(page.get_by_text('Available offline',exact=True)).to_be_visible()
@@ -31,6 +34,12 @@ with sync_playwright() as p:
         page.get_by_label('Search reference').fill('之')
         b('之 — zhī').click()
         expect(page.get_by_text('Object pronoun; linking particle; verb meaning go to. Determine its role from syntax.',exact=True)).to_be_visible()
+        page.get_by_label('Search reference').fill('訬婧')
+        b('訬婧 — chāojìng · Chinese Notes #12').click()
+        expect(page.get_by_text('slender (of a woman)',exact=True)).to_be_visible()
+        expect(page.get_by_text('Chinese Notes (Fo Guang Shan',exact=False).last).to_be_visible()
+        count=page.get_by_text(re.compile(r'[\d,]+ dictionary senses · 18 grammar constructions')).inner_text()
+        assert int(count.split(' dictionary')[0].replace(',',''))>1000
         page.get_by_label('Reference type').select_option('grammar')
         page.get_by_label('Search reference').fill('conditional')
         b('若…則… — Conditional consequence').click()
@@ -45,7 +54,7 @@ with sync_playwright() as p:
         expect(page.get_by_text('Review paused — pack unavailable. Progress retained.',exact=True)).to_be_visible()
         expect(b('Reveal reference answer')).to_have_count(0)
         assert saved()==before
-        assert page.evaluate("async()=>{const c=await caches.open('classical-preview-shell-v11-packs');return (await c.keys()).length}")==7
+        assert page.evaluate("async()=>{const c=await caches.open('classical-preview-shell-v12-dictionary');return (await c.keys()).length}")==7
         ctx.set_offline(False)
         b('Install').click()
         expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible()
@@ -61,7 +70,7 @@ with sync_playwright() as p:
         b('Reinstall').click()
         expect(page.get_by_text('Installation failed. Previous download retained.',exact=False)).to_be_visible()
         assert saved()==before
-        expect(page.get_by_text('Installed version: 1.0.0',exact=False)).to_be_visible()
+        expect(page.get_by_text('Installed version: 1.1.0',exact=False)).to_be_visible()
         page.unroute('**/packs/*.json')
         # Cancel a pending replacement and verify the old download is still usable.
         held=[]
@@ -84,5 +93,6 @@ with sync_playwright() as p:
         assert saved()==before
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
         ctx.close()
+        print(count,flush=True)
         print('Optional pack: lazy download, offline lookup, preservation, removal, reinstall and failed update passed',size,flush=True)
     browser.close()
