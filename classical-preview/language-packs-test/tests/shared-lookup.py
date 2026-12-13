@@ -54,7 +54,7 @@ with sync_playwright() as p:
         else: term.click()
         expect(shared().get_by_text(occ,exact=True)).to_be_visible()
         sb('Longer phrase').click()
-        assert shared().get_by_label('Reference query').input_value()!='盤費'
+        expect(shared().get_by_label('Reference query')).not_to_have_value('盤費')
         sb('Shorter phrase').click()
         expect(shared().get_by_label('Reference query')).to_have_value('盤費')
         sb('Grammar').click();sb('Examples').click();sb('Sense').click()
