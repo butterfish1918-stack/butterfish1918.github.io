@@ -278,3 +278,14 @@ Group mute is applied after its inserts; channel sends and sidechain taps intent
 | B15 | Start take review with unapproved or unavailable audio device | Explicit refusal |
 
 Generation history and long-file review have been inspected, but generation recall and actual audio listening still require further acceptance. No source WAV edits are introduced by this patch.
+
+## Stabilization: archive integrity
+
+| ID | Action | Expected |
+|---|---|---|
+| B16 | Tag FLAC export; simulate invalid FLAC or existing staging file | No pre-deletion of source; failed rewrite retains source and does not overwrite existing staging |
+| B17 | Extract CD, cancel or change disc at a track boundary | Abort before album publication; exact WAV byte length checked for each pass; repeated bytes compared |
+| B18 | Archive audit finds different bytes with matching fingerprint | Report failure, not successful verification |
+| B19 | Apply spectral restoration to invalid/nonfinite input | Refuse processing before FFT |
+
+Two matching CD reader passes are not AccurateRip, offset-corrected or secure-rip certification. Physical CD drive testing remains outstanding. FLAC exports retain their existing decoded PCM verification; tag replacement uses a same-directory rename and fails closed if unsupported. Archive fingerprints are noncryptographic; do not substitute these for independent backups. Restoration quality requires listening tests.

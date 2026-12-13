@@ -28,8 +28,9 @@ class CdArchivePanel final:public juce::Component,private juce::Timer {
    auto date=juce::Time::getCurrentTime().formatted("%Y-%m-%d %H:%M:%S").toStdString();
    uint64_t processed=0;
    auto pass=[&](CdTrack track,const juce::File& file){
+    if(stopping||!reader->isCDStillPresent()||toc(*reader)!=offsets)throw std::runtime_error("Cancelled or disc changed before track read");
     std::ofstream out(path(file),std::ios::binary|std::ios::trunc);if(!out)throw std::runtime_error("Cannot open extraction WAV");
-    writeCdTrack(out,track,[&](uint64_t first,int32_t* l,int32_t* r,int n){static_assert(sizeof(int32_t)==sizeof(int));int* channels[]={l,r};return reader->readSamples(channels,2,0,juce::int64(first),n);},[&]{return stopping.load();},[&](uint64_t n){processed+=n;percent=int(processed*100/(frames*2));});out.close();if(!out)throw std::runtime_error("Cannot finalize extraction WAV");
+    writeCdTrack(out,track,[&](uint64_t first,int32_t* l,int32_t* r,int n){static_assert(sizeof(int32_t)==sizeof(int));int* channels[]={l,r};return reader->readSamples(channels,2,0,juce::int64(first),n);},[&]{return stopping.load();},[&](uint64_t n){processed+=n;percent=int(processed*100/(frames*2));});out.close();if(!out||std::filesystem::file_size(path(file))!=cdWaveBytes(track))throw std::runtime_error("Incomplete extraction WAV");if(stopping||!reader->isCDStillPresent()||toc(*reader)!=offsets)throw std::runtime_error("Cancelled or disc changed after track read");
    };
    auto folderFor=[&](CdTrack t){return stage.getChildFile("Original "+juce::String(t.number).paddedLeft('0',2));};
    for(auto track:tracks){auto dir=folderFor(track);if(!dir.createDirectory().wasOk())throw std::runtime_error("Cannot create track folder");pass(track,dir.getChildFile("first.wav"));}

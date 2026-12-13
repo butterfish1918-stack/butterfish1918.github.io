@@ -20,7 +20,7 @@ struct NoiseProfile{
  void add(const float* samples){NoiseComplex a{};for(int i=0;i<noiseFFT;++i){if(!std::isfinite(samples[i])||std::abs(samples[i])>1)throw std::runtime_error("Invalid profile sample");a[i]=samples[i]*noiseWindow(i);}noiseTransform(a,false);for(int k=0;k<=noiseFFT/2;++k)power[k]+=std::norm(a[k]);++windows;}
  void apply(const float* samples,double db,std::array<double,noiseFFT>& out)const{
   if(windows<1||!std::isfinite(db)||db<0||db>18)throw std::runtime_error("Invalid spectral noise settings");
-  NoiseComplex a{};for(int i=0;i<noiseFFT;++i)a[i]=samples[i]*noiseWindow(i);noiseTransform(a,false);double floor=std::pow(10.,-db/20);
+  NoiseComplex a{};if(!samples)throw std::runtime_error("Missing restoration samples");for(int i=0;i<noiseFFT;++i){if(!std::isfinite(samples[i])||std::abs(samples[i])>1)throw std::runtime_error("Invalid spectral input sample");a[i]=samples[i]*noiseWindow(i);}noiseTransform(a,false);double floor=std::pow(10.,-db/20);
   for(int k=0;k<=noiseFFT/2;++k){double p=std::norm(a[k]),noise=power[k]/windows;double g=db==0?1:std::max(floor,std::sqrt(std::max(0.,1-noise/std::max(1e-20,p))));a[k]*=g;if(k>0&&k<noiseFFT/2)a[noiseFFT-k]*=g;}
   noiseTransform(a,true);for(int i=0;i<noiseFFT;++i)out[i]=a[i].real()*noiseWindow(i);
  }

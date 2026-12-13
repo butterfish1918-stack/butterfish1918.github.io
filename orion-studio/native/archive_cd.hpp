@@ -13,13 +13,16 @@ inline std::vector<CdTrack> cdTracks(const std::vector<int>& offsets){
  }
  return tracks;
 }
+inline uint64_t cdWaveBytes(CdTrack track){
+ if(track.number<1||track.number>99||track.first>=track.last||track.last>cdMaxFrames||track.first%cdSectorSamples||track.last%cdSectorSamples)throw std::runtime_error("Invalid CD track");
+ return 44+(track.last-track.first)*4;
+}
 inline void cdPut16(std::ostream& out,uint16_t n){out.put(char(n&255));out.put(char(n>>8));}
 inline void cdPut32(std::ostream& out,uint32_t n){cdPut16(out,uint16_t(n));cdPut16(out,uint16_t(n>>16));}
 // Reader supplies signed, left-aligned 16-bit PCM in 32-bit integers.
 template<class Read,class Cancel,class Progress>
 void writeCdTrack(std::ostream& out,CdTrack track,Read read,Cancel cancel,Progress progress){
- if(track.number<1||track.number>99||track.first>=track.last||track.last>cdMaxFrames||track.first%cdSectorSamples||track.last%cdSectorSamples)throw std::runtime_error("Invalid CD track");
- uint32_t bytes=uint32_t((track.last-track.first)*4);
+ uint32_t bytes=uint32_t(cdWaveBytes(track)-44);
  out.write("RIFF",4);cdPut32(out,36+bytes);out.write("WAVEfmt ",8);cdPut32(out,16);cdPut16(out,1);cdPut16(out,2);cdPut32(out,44100);cdPut32(out,176400);cdPut16(out,4);cdPut16(out,16);out.write("data",4);cdPut32(out,bytes);
  std::array<int32_t,cdSectorSamples*16> l{},r{};
  for(uint64_t pos=track.first;pos<track.last;){
