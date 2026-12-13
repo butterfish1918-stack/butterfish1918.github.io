@@ -162,7 +162,7 @@ inline GenerationPlayback readGenerationPlayback(std::istream& in){
  size_t count=0;if(!(in>>count)||count>clipLimit)throw std::runtime_error("Invalid generation take count");for(size_t i=0;i<count;i++)p.active.push_back(readGenerationFlag(in));return p;
 }
 constexpr size_t generationHistoryLimit=16;
-struct GenerationNode {int parent=-1;std::string name,date;GenerationPlayback state;};
+struct GenerationNode {int parent=-1;std::string name,date;GenerationPlayback state;std::string notes;};
 struct GenerationHistory {std::vector<GenerationNode> nodes;size_t selected=0;};
 inline GenerationHistory generationHistoryFromPair(const GenerationPair& pair){
  GenerationHistory h;h.nodes.push_back({-1,"Original multitrack",pair.date,pair.original});h.nodes.push_back({0,pair.name,pair.date,pair.reduced});h.selected=pair.reducedOn?1:0;return h;
@@ -170,11 +170,27 @@ inline GenerationHistory generationHistoryFromPair(const GenerationPair& pair){
 inline void validateGenerationHistory(const GenerationHistory& h,size_t channels,const std::vector<ClipSpec>& clips,const GenerationPlayback& current){
  if(h.nodes.empty()){if(h.selected)throw std::runtime_error("Invalid empty generation history");return;}
  if(h.nodes.size()>generationHistoryLimit||h.selected>=h.nodes.size())throw std::runtime_error("Invalid generation history size or selection");
- for(size_t i=0;i<h.nodes.size();i++){auto& n=h.nodes[i];if(n.name.empty()||n.name.size()>160||n.date.size()>80||(i==0?n.parent!=-1:n.parent<0||size_t(n.parent)>=i))throw std::runtime_error("Invalid generation ancestry or metadata");
+ for(size_t i=0;i<h.nodes.size();i++){auto& n=h.nodes[i];if(n.name.empty()||n.name.size()>160||n.date.size()>80||n.notes.size()>4096||(i==0?n.parent!=-1:n.parent<0||size_t(n.parent)>=i))throw std::runtime_error("Invalid generation ancestry or metadata");
   validateGenerationPlayback(n.state,channels,clips);
   if(i){auto& parent=h.nodes[size_t(n.parent)];validateGenerationPair({parent.state,n.state,true,n.name,n.date},channels,clips,n.state);}
  }
  if(!sameGenerationPlayback(h.nodes[h.selected].state,current))throw std::runtime_error("Generation history differs from project playback");
+}
+inline bool sameGenerationClip(const ClipSpec& a,const ClipSpec& b){
+ return a.track==b.track&&a.step==b.step&&a.path==b.path&&a.offset==b.offset&&a.length==b.length&&a.fadeIn==b.fadeIn&&a.fadeOut==b.fadeOut&&a.gain==b.gain&&a.take==b.take&&a.batch==b.batch&&a.dryPath==b.dryPath&&a.provenance==b.provenance&&a.date==b.date;
+}
+inline GenerationHistory remapGenerationHistory(GenerationHistory h,const std::vector<ClipSpec>& oldClips,const std::vector<ClipSpec>& clips,size_t channels,const GenerationPlayback& current){
+ if(h.nodes.empty())return h;
+ std::vector<size_t> mapping;std::vector<bool> used(clips.size(),false);
+ for(auto& old:oldClips){size_t found=clips.size();for(size_t i=0;i<clips.size();i++)if(sameGenerationClip(old,clips[i])){if(found!=clips.size())throw std::runtime_error("Ambiguous generation take reference");found=i;}
+  if(found==clips.size()||used[found])throw std::runtime_error("A historical take was removed or changed");mapping.push_back(found);used[found]=true;}
+ for(size_t i=0;i<clips.size();i++)if(!used[i]&&(!clips[i].take||clips[i].active))throw std::runtime_error("New material affects historical playback");
+ for(auto& n:h.nodes){if(n.state.active.size()!=oldClips.size())throw std::runtime_error("History take reference mismatch");std::vector<bool> next(clips.size(),false);for(size_t i=0;i<mapping.size();i++)next[mapping[i]]=n.state.active[i];n.state.active=std::move(next);}
+ validateGenerationHistory(h,channels,clips,current);return h;
+}
+inline void editGenerationMetadata(GenerationHistory& h,size_t index,const std::string& name,const std::string& notes){
+ if(index>=h.nodes.size()||name.empty()||name.size()>160||notes.size()>4096)throw std::runtime_error("Generation name must contain 1-160 bytes; notes maximum 4096 bytes");
+ h.nodes[index].name=name;h.nodes[index].notes=notes;
 }
 inline GenerationHistory appendGenerationNode(GenerationHistory h,const GenerationPlayback& original,const GenerationPlayback& reduced,const std::string& name,const std::string& date,size_t channels,const std::vector<ClipSpec>& clips){
  if(h.nodes.empty()){h.nodes.push_back({-1,"Original multitrack",date,original});h.selected=0;}
