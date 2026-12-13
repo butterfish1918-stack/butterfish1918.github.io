@@ -30,6 +30,7 @@
 #include "latency.hpp"
 #include "package.hpp"
 #include "project_folder.hpp"
+#include "archive_original.hpp"
 #include "recovery.hpp"
 #include "recording_recovery.hpp"
 #include "print.hpp"
@@ -132,6 +133,7 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  {
  std::istringstream wav(pkg.waves[0]);std::ostringstream copy;auto fp=fingerprintWave(wav,&copy);check(fp.bytes==pkg.waves[0].size()&&copy.str()==pkg.waves[0]&&validAssetName(fp.name()),"Streamed asset fingerprint and exact copy");
  std::istringstream modified(pkg.waves[0]+"x");check(fingerprintWave(modified).name()!=fp.name(),"Changed asset detection");check(!validAssetName("../"+fp.name())&&!validAssetName("audio-0000000000000000-999999999999999999.wav"),"Managed path validation");
+ {AssetFingerprint original;original.bytes=4096;ArchiveOriginal a{"Album side A","side-a.wav","2026-12-13",original.name(),44100,2,16,100};auto restored=readArchiveOriginal(writeArchiveOriginal(a));check(restored.asset==a.asset&&restored.frames==100&&restored.rate==44100,"Archive original metadata roundtrip");a.asset="../original.wav";bool refused=false;try{writeArchiveOriginal(a);}catch(...){refused=true;}check(refused,"Archive rejects unsafe original reference");}
  FolderManifest manifest{pkg.composition,pkg.rack};manifest.rack.clips[0].path=fp.name();std::ostringstream out;writeFolderManifest(out,manifest);std::istringstream in(out.str());auto restored=readFolderManifest(in);check(restored.composition==manifest.composition&&restored.rack.clips[0].path==fp.name(),"Directory manifest roundtrip");
  {auto root=std::filesystem::temp_directory_path()/("orion-recovery-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));auto primary=root/"original",alternate=root/"backup";std::filesystem::create_directories(primary);std::filesystem::create_directories(alternate);struct Cleanup{std::filesystem::path p;~Cleanup(){std::error_code ec;std::filesystem::remove_all(p,ec);}} cleanup{root};
  auto missing=inspectFolderAssets(manifest,primary);check(missing.failures.size()==1&&missing.resolved.empty(),"Missing asset inspection");

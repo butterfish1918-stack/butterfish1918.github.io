@@ -5,6 +5,7 @@
 #include "latency.hpp"
 #include "package.hpp"
 #include "project_folder.hpp"
+#include "archive_original.hpp"
 #include "recovery.hpp"
 #include "recording_recovery.hpp"
 #include "print.hpp"
@@ -179,7 +180,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   composer=std::make_unique<ComposerView>(opts);addAndMakeVisible(*composer);composer->goToURL(W::getResourceProviderRoot());
  }
 #endif
- std::array<juce::TextButton,7> workspaceTabs;orion::Workspace workspace=orion::Workspace::Recording;orion::StudioProfile studioProfile;orion::TapeSheet tapeSheet;juce::ToggleButton expandComposer{"Expand composition"};juce::Label workspaceHint;juce::TextButton previousWorkspace{"Previous"},nextWorkspace{"Next"},studioNavigator{"Studio navigator"},contextTools{"Context tools"},sessionOverview{"Overview"};bool compositionExpanded=false;
+ std::array<juce::TextButton,7> workspaceTabs;orion::Workspace workspace=orion::Workspace::Recording;orion::StudioProfile studioProfile;orion::TapeSheet tapeSheet;juce::ToggleButton expandComposer{"Expand composition"};juce::Label workspaceHint;juce::TextButton previousWorkspace{"Previous"},nextWorkspace{"Next"},studioNavigator{"Studio navigator"},contextTools{"Context tools"},sessionOverview{"Overview"},archiveDesk{"Archive & Restoration"};bool compositionExpanded=false;
  juce::ComboBox trackChoice,recordSource;juce::Label title,info,pluginInfo,recordInfo,routeLabel,trackLabel,recordLabel;
  std::unique_ptr<juce::FileChooser> chooser;
  std::unique_ptr<orion::Engine> engine=std::make_unique<orion::Engine>();
@@ -2669,7 +2670,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   setSize(1000,650);for(int g=0;g<4;g++)groups[g].settings=orion::Rack{}.groups[g];setLookAndFeel(nullptr);for(auto* b:{&open,&play,&stop,&settings,&loadPlugin,&pluginUI,&unload,&record,&endRecord,&saveRackButton,&openRackButton,&paramSet,&paramClear,&importAudio,&editAudio,&printTake,&toggleTake,&layerEdit,&outputEdit,&performerEdit,&sidechainEdit,&masterEdit,&groupEdit,&multiPrint,&bleedEdit,&roomEdit,&tapeEdit,&micEdit,&soundEdit,&takeEdit,&sessionEdit,&hardwareEdit,&healthEdit,&salvageEdit,&assetEdit,&mixEdit,&pluginCompare,&effectCompare,&safeRackButton,&pluginInventory,&chainPreset,&timelineEdit,&clickEdit,&rehearse,&punchEdit,&compEdit,&patchEdit,&insertEdit,&transferEdit,&batchReampEdit,&batchReviewEdit,&snapshotEdit,&profileEdit,&eraDeskEdit,&methodEdit,&historicalEdit})addAndMakeVisible(*b);
   for(auto* l:{&title,&info,&pluginInfo,&recordInfo,&routeLabel,&trackLabel,&recordLabel})addAndMakeVisible(*l);
   for(auto* c:{&trackChoice,&recordSource,&slotChoice,&paramChoice})addAndMakeVisible(*c);for(auto* slider:{&fader,&panFader,&sendFader,&masterFader}){addAndMakeVisible(*slider);slider->setSliderStyle(juce::Slider::LinearHorizontal);slider->setTextBoxStyle(juce::Slider::TextBoxRight,false,60,22);}addAndMakeVisible(muteButton);addAndMakeVisible(soloButton);addAndMakeVisible(mixerInfo);addAndMakeVisible(paramHint);addAndMakeVisible(paramPoints);paramPoints.setMultiLine(true);paramPoints.setReturnKeyStartsNewLine(true);paramPoints.setTextToShowWhenEmpty("0 0.2\n16 0.8\n32 0.4",juce::Colours::grey);paramChoice.onChange=[this]{refreshParameterCurve();};paramSet.onClick=[this]{editParameterCurve(false);};paramClear.onClick=[this]{editParameterCurve(true);};
-  for(size_t i=0;i<workspaceTabs.size();i++){auto& tab=workspaceTabs[i];addAndMakeVisible(tab);tab.setButtonText(orion::workspaceNames[i]);tab.setClickingTogglesState(true);tab.setRadioGroupId(719);tab.onClick=[this,i]{navigateWorkspace(orion::Workspace(i));};}workspaceTabs[size_t(workspace)].setToggleState(true,juce::dontSendNotification);addAndMakeVisible(workspaceHint);workspaceHint.setFont(juce::FontOptions(14.f));for(auto* b:{&previousWorkspace,&nextWorkspace,&studioNavigator,&contextTools,&sessionOverview})addAndMakeVisible(*b);sessionOverview.onClick=[this]{showSessionOverview();};contextTools.onClick=[this]{showContextTools();};previousWorkspace.onClick=[this]{navigateWorkspace(orion::adjacentWorkspace(studioProfile,workspace,-1));};nextWorkspace.onClick=[this]{navigateWorkspace(orion::adjacentWorkspace(studioProfile,workspace,1));};studioNavigator.onClick=[this]{showStudioNavigator();};
+  for(size_t i=0;i<workspaceTabs.size();i++){auto& tab=workspaceTabs[i];addAndMakeVisible(tab);tab.setButtonText(orion::workspaceNames[i]);tab.setClickingTogglesState(true);tab.setRadioGroupId(719);tab.onClick=[this,i]{navigateWorkspace(orion::Workspace(i));};}workspaceTabs[size_t(workspace)].setToggleState(true,juce::dontSendNotification);addAndMakeVisible(workspaceHint);workspaceHint.setFont(juce::FontOptions(14.f));for(auto* b:{&previousWorkspace,&nextWorkspace,&studioNavigator,&contextTools,&sessionOverview,&archiveDesk})addAndMakeVisible(*b);archiveDesk.onClick=[this]{showArchiveDesk();};sessionOverview.onClick=[this]{showSessionOverview();};contextTools.onClick=[this]{showContextTools();};previousWorkspace.onClick=[this]{navigateWorkspace(orion::adjacentWorkspace(studioProfile,workspace,-1));};nextWorkspace.onClick=[this]{navigateWorkspace(orion::adjacentWorkspace(studioProfile,workspace,1));};studioNavigator.onClick=[this]{showStudioNavigator();};
 #if ORION_EMBEDDED
   addAndMakeVisible(expandComposer);expandComposer.onClick=[this]{compositionExpanded=expandComposer.getToggleState();layoutWorkspace();};
 #endif
@@ -2829,6 +2830,60 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    if(auto* slot=selectedSlot()){c.ready=slot->ready&&bool(slot->instance);c.deferred=bool(slot->deferred);}
   }return c;
  }
+ bool archiveIdle(){const juce::ScopedLock l(lock);return !transport&&!countIn.active&&!reviewPlaying&&!printing&&!captureActive.load()&&!loadingPlugin;}
+ struct ArchiveEntry{juce::File folder;orion::ArchiveOriginal original;};
+ static orion::ArchiveOriginal readOriginalManifest(const juce::File& folder){
+  auto file=folder.getChildFile("Original.orion-archive");if(std::filesystem::is_symlink(fsPath(folder))||std::filesystem::is_symlink(fsPath(file))||!file.existsAsFile()||file.getSize()>int64_t(orion::archiveManifestLimit))throw std::runtime_error("Missing or unsafe original manifest");
+  juce::MemoryBlock data;if(!file.loadFileAsData(data)||data.getSize()>orion::archiveManifestLimit)throw std::runtime_error("Cannot read original manifest");return orion::readArchiveOriginal(std::string(static_cast<const char*>(data.getData()),data.getSize()));
+ }
+ static std::unique_ptr<juce::AudioFormatReader> archiveWaveReader(const juce::File& file){
+  juce::WavAudioFormat fmt;auto input=file.createInputStream();if(!input)throw std::runtime_error("Cannot read source WAV");std::unique_ptr<juce::AudioFormatReader> reader(fmt.createReaderFor(input.release(),true));
+  if(!reader||reader->usesFloatingPointData||!std::isfinite(reader->sampleRate)||reader->sampleRate<8000||reader->sampleRate>384000||reader->sampleRate!=std::floor(reader->sampleRate)||reader->numChannels<1||reader->numChannels>2||(reader->bitsPerSample!=16&&reader->bitsPerSample!=24&&reader->bitsPerSample!=32)||reader->lengthInSamples<=0)throw std::runtime_error("Choose mono or stereo integer PCM WAV, 16/24/32 bit");
+  return reader;
+ }
+ static void verifyOriginalFormat(const juce::File& file,const orion::ArchiveOriginal& a){
+  auto reader=archiveWaveReader(file);if(reader->sampleRate!=a.rate||reader->numChannels!=a.channels||reader->bitsPerSample!=a.bits||uint64_t(reader->lengthInSamples)!=a.frames)throw std::runtime_error("Archived WAV metadata differs");
+ }
+ void importArchiveOriginal(const juce::File& root,const juce::File& source){
+  if(!archiveIdle())throw std::runtime_error("Stop recording and playback before archive copying");
+  if(!root.isDirectory()||std::filesystem::is_symlink(fsPath(root)))throw std::runtime_error("Unsafe archive directory");
+  if(!source.existsAsFile()||source.getSize()<12||uint64_t(source.getSize())>orion::folderAssetLimit)throw std::runtime_error("WAV must be at most 1 GiB");
+  auto reader=archiveWaveReader(source);orion::ArchiveOriginal a;a.title=source.getFileNameWithoutExtension().toStdString();a.source=source.getFileName().toStdString();a.date=juce::Time::getCurrentTime().formatted("%Y-%m-%d %H:%M:%S").toStdString();a.rate=uint32_t(reader->sampleRate);a.channels=reader->numChannels;a.bits=reader->bitsPerSample;a.frames=uint64_t(reader->lengthInSamples);reader.reset();
+  auto key=orion::inspectWave(fsPath(source));a.asset=key.name();orion::validateArchiveOriginal(a);
+  auto free=root.getBytesFreeOnVolume();if(free>=0&&uint64_t(free)<key.bytes+8192)throw std::runtime_error("Insufficient space for original WAV");
+  auto dir=root.getChildFile("Original "+juce::Uuid().toString());if(dir.exists()||!dir.createDirectory().wasOk())throw std::runtime_error("Cannot create original archive entry");
+  try{
+   auto target=dir.getChildFile(juce::String(a.asset));{std::ifstream in(fsPath(source),std::ios::binary);std::ofstream out(fsPath(target),std::ios::binary|std::ios::trunc);if(!in||!out)throw std::runtime_error("Cannot copy original");auto copied=orion::fingerprintWave(in,&out);out.close();if(!out||copied.name()!=a.asset)throw std::runtime_error("Source changed during copy");}
+   orion::verifyArchiveOriginal(fsPath(dir),a);verifyOriginalFormat(target,a);if(!orion::equalAssets(fsPath(source),fsPath(target)))throw std::runtime_error("Original copy is not byte-identical");
+   auto manifest=dir.getChildFile("Original.orion-archive");auto bytes=orion::writeArchiveOriginal(a);juce::TemporaryFile temp(manifest);if(!temp.getFile().replaceWithData(bytes.data(),bytes.size())||manifest.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize original manifest");
+  }catch(...){dir.deleteRecursively();throw;}
+ }
+ void showArchiveCatalogue(juce::File root){
+  auto safe=juce::Component::SafePointer<Player>(this);
+  struct Panel final:juce::Component{
+   juce::Label heading,status;juce::ComboBox choice;juce::TextEditor details;juce::TextButton add{"Import original WAV"},verify{"Verify original"},refresh{"Refresh catalogue"},reveal{"Show entry folder"};
+   std::vector<ArchiveEntry> entries;std::function<void(Panel&)> reload;std::function<void(juce::Component::SafePointer<Panel>)> importer;std::function<void(const ArchiveEntry&)> check;
+   Panel(juce::String path,std::function<void(Panel&)> r,std::function<void(juce::Component::SafePointer<Panel>)> i,std::function<void(const ArchiveEntry&)> v):reload(std::move(r)),importer(std::move(i)),check(std::move(v)){
+    for(auto* c:std::array<juce::Component*,8>{&heading,&status,&choice,&details,&add,&verify,&refresh,&reveal})addAndMakeVisible(*c);heading.setText(path,juce::dontSendNotification);details.setMultiLine(true);details.setReadOnly(true);details.setScrollbarsShown(true);choice.onChange=[this]{describe();};
+    refresh.onClick=[this]{reload(*this);};add.onClick=[this]{importer(juce::Component::SafePointer<Panel>(this));};verify.onClick=[this]{try{auto n=choice.getSelectedId()-1;if(n<0||size_t(n)>=entries.size())return;check(entries[size_t(n)]);status.setText("Original fingerprint and WAV format verified.",juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};reveal.onClick=[this]{auto n=choice.getSelectedId()-1;if(n>=0&&size_t(n)<entries.size())entries[size_t(n)].folder.revealToUser();};setSize(850,460);reload(*this);
+   }
+   void describe(){auto n=choice.getSelectedId()-1;bool valid=n>=0&&size_t(n)<entries.size();verify.setEnabled(valid);reveal.setEnabled(valid);if(!valid){details.setText("No original selected.",false);return;}auto& a=entries[size_t(n)].original;
+    details.setText("ORIGINAL / protected from editing by ORION\n"+juce::String(a.title)+"\nSource: "+juce::String(a.source)+"\nImported: "+juce::String(a.date)+"\n"+juce::String(int(a.rate))+" Hz / "+juce::String(int(a.bits))+" bit / "+juce::String(int(a.channels))+" channel(s)\n"+juce::String(double(a.frames)/a.rate,2)+" seconds\nFingerprint: "+juce::String(a.asset)+"\n\nVerification is explicit. No restoration or gain changes are applied.",false);
+   }
+   void resized()override{auto r=getLocalBounds().reduced(12);heading.setBounds(r.removeFromTop(36));choice.setBounds(r.removeFromTop(36).reduced(2));status.setBounds(r.removeFromBottom(40));auto row=r.removeFromBottom(38);int n=4;for(auto* b:{&add,&verify,&refresh,&reveal})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(2));details.setBounds(r.reduced(2));}
+  };
+  auto panel=std::make_unique<Panel>(root.getFullPathName(),[root](Panel& p){try{
+   p.entries.clear();p.choice.clear(juce::dontSendNotification);size_t invalid=0,seen=0;bool capped=false;
+   for(auto& entry:std::filesystem::directory_iterator(fsPath(root))){if(++seen>4096){capped=true;break;}if(!entry.is_directory()||entry.is_symlink()||entry.path().filename().u8string().rfind("Original ",0)!=0)continue;if(p.entries.size()>=orion::archiveCatalogueLimit){capped=true;break;}try{juce::File folder{juce::String(entry.path().u8string())};p.entries.push_back({folder,readOriginalManifest(folder)});}catch(...){++invalid;}}
+   std::sort(p.entries.begin(),p.entries.end(),[](auto& a,auto& b){return a.original.date>b.original.date;});for(size_t i=0;i<p.entries.size();i++)p.choice.addItem(juce::String(p.entries[i].original.title)+" / "+juce::String(p.entries[i].original.date),int(i+1));if(!p.entries.empty())p.choice.setSelectedId(1,juce::dontSendNotification);p.describe();p.status.setText(juce::String(int(p.entries.size()))+" entries / "+juce::String(int(invalid))+" unreadable manifests"+(capped?" / catalogue limit reached":""),juce::dontSendNotification);
+  }catch(const std::exception& e){p.status.setText(juce::String(e.what()),juce::dontSendNotification);}},[safe,root](juce::Component::SafePointer<Panel> p){if(!safe||!p)return;if(!safe->archiveIdle()){p->status.setText("Stop transport before importing.",juce::dontSendNotification);return;}
+   safe->chooser=std::make_unique<juce::FileChooser>("Choose original PCM WAV",juce::File::getSpecialLocation(juce::File::userMusicDirectory),"*.wav");safe->chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe,root,p](const juce::FileChooser& f){if(!safe||!p||!f.getResult().existsAsFile())return;try{safe->importArchiveOriginal(root,f.getResult());p->reload(*p);p->status.setText("Byte-identical original copied and verified.",juce::dontSendNotification);}catch(const std::exception& e){p->status.setText(juce::String(e.what()),juce::dontSendNotification);}});
+  },[safe](const ArchiveEntry& e){if(!safe||!safe->archiveIdle())throw std::runtime_error("Stop transport before verification");auto path=orion::verifyArchiveOriginal(fsPath(e.folder),e.original);verifyOriginalFormat(juce::File(juce::String(path.u8string())),e.original);});
+  juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION Archive & Restoration / Originals";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();
+ }
+ void showArchiveDesk(){
+  if(!archiveIdle()){setInfo("Stop transport before opening Archive & Restoration.");return;}auto safe=juce::Component::SafePointer<Player>(this);chooser=std::make_unique<juce::FileChooser>("Choose parent directory for ORION Archive",juce::File::getSpecialLocation(juce::File::userMusicDirectory),"");chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectDirectories,[safe](const juce::FileChooser& f){if(!safe||!f.getResult().isDirectory())return;try{if(!safe->archiveIdle())throw std::runtime_error("Stop transport first");auto root=f.getResult();if(root.getFileName()!="ORION Archive")root=root.getChildFile("ORION Archive");if(std::filesystem::is_symlink(fsPath(root))||!root.createDirectory().wasOk())throw std::runtime_error("Cannot create safe archive folder");safe->showArchiveCatalogue(root);}catch(const std::exception& e){safe->setInfo(juce::String(e.what()));}});
+ }
  void showSessionOverview(){
   auto safe=juce::Component::SafePointer<Player>(this);
   struct Snapshot{juce::String header,report;bool loaded=false,busy=false;};
@@ -2935,13 +2990,13 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   auto tabs=r.removeFromTop(34);auto& era=orion::studioEra(studioProfile);for(size_t i=0;i<era.order.size();i++){auto index=size_t(era.order[i]);auto& tab=workspaceTabs[index];tab.setButtonText(era.tabs[index]);tab.setBounds(tabs.removeFromLeft(tabs.getWidth()/int(era.order.size()-i)).reduced(2));tab.setToggleState(index==size_t(workspace),juce::dontSendNotification);}
   info.setBounds(r.removeFromTop(38));recordInfo.setBounds(r.removeFromTop(24));mixerInfo.setBounds(r.removeFromTop(25));
   row=r.removeFromTop(34);trackLabel.setBounds(row.removeFromLeft(56));trackChoice.setBounds(row.removeFromLeft(row.getWidth()/3).reduced(2));routeLabel.setBounds(row.removeFromLeft(68));slotChoice.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(2));pluginInfo.setBounds(row.reduced(2));
-  workspaceHint.setVisible(!compositionExpanded);for(auto* b:{&previousWorkspace,&nextWorkspace,&studioNavigator,&contextTools,&sessionOverview})b->setVisible(!compositionExpanded);
+  workspaceHint.setVisible(!compositionExpanded);for(auto* b:{&previousWorkspace,&nextWorkspace,&studioNavigator,&contextTools,&sessionOverview})b->setVisible(!compositionExpanded);archiveDesk.setVisible(false);
   if(compositionExpanded)return;
   auto buttons=[&](std::initializer_list<juce::Component*> components){place(r.removeFromTop(36),components);};
   const char* hints[]={"Project and session tools · device, recovery and diagnostics","Instrument layers · routing and performance preparation","Recording chain · F5 rehearse / F6 play / F7 stop","Audio inventory · takes, comping and recovery","Balance and routing · automation and processing","Master gain staging · monitoring and processing","Plugin library · presets, inventory and comparison"};
   workspaceHint.setText(juce::String(hints[size_t(workspace)])+" | "+juce::String(orion::productionTechnique(studioProfile).name),juce::dontSendNotification);auto navigation=r.removeFromTop(30);auto position=orion::workspacePosition(studioProfile,workspace);nextWorkspace.setBounds(navigation.removeFromRight(80).reduced(2));previousWorkspace.setBounds(navigation.removeFromRight(85).reduced(2));studioNavigator.setBounds(navigation.removeFromRight(145).reduced(2));contextTools.setBounds(navigation.removeFromRight(106).reduced(2));sessionOverview.setBounds(navigation.removeFromRight(88).reduced(2));previousWorkspace.setEnabled(position>0);nextWorkspace.setEnabled(position+1<era.order.size());workspaceHint.setText(juce::String(int(position+1))+"/7  "+orion::workspaceGuides[size_t(workspace)].purpose+" | "+orion::productionTechnique(studioProfile).name,juce::dontSendNotification);workspaceHint.setBounds(navigation.reduced(2));
   switch(workspace){
-   case orion::Workspace::Session:buttons({&open,&saveRackButton,&openRackButton,&safeRackButton});buttons({&sessionEdit,&settings,&hardwareEdit,&healthEdit,&profileEdit,&eraDeskEdit,&methodEdit,&historicalEdit});break;
+   case orion::Workspace::Session:buttons({&open,&saveRackButton,&openRackButton,&safeRackButton,&archiveDesk});buttons({&sessionEdit,&settings,&hardwareEdit,&healthEdit,&profileEdit,&eraDeskEdit,&methodEdit,&historicalEdit});break;
    case orion::Workspace::Sources:buttons({&loadPlugin,&pluginUI,&unload,&chainPreset});buttons({&layerEdit,&outputEdit,&performerEdit,&pluginInventory});break;
    case orion::Workspace::Recording:{
     using E=orion::StudioEra;
