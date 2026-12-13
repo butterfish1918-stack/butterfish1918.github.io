@@ -26,6 +26,7 @@ inline std::vector<StudioAction> studioActions(const StudioContext& c){
  if(c.deferred)add(A::Inventory);
  else if(c.ready){add(A::PluginEditor);if(effect){add(A::InsertChain);add(A::EffectAudition);}add(A::PluginComparison);}
  else if(synth||effect)add(A::Library);
+ add(A::Diagnostics);
  return out;
 }
 }
