@@ -13,6 +13,7 @@ function OneExe($root) {
 }
 if(Test-Path -LiteralPath $Output){throw 'Output already exists'}
 New-Item -ItemType Directory -Path $Output | Out-Null
+$Output=(Resolve-Path -LiteralPath $Output).Path
 $root=Join-Path $Output 'ORION-Windows'
 New-Item -ItemType Directory -Path $root | Out-Null
 foreach($mode in @('Standalone','Integrated')){
