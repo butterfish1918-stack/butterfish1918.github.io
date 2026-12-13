@@ -27,6 +27,26 @@
   return out.sort((a,b)=>a.spans[0].start-b.spans[0].start);
  }
 
+
+ // Project existing source-linked grammar matches onto a candidate token path.
+ // Dictionary coverage alone never introduces new syntactic labels or actors.
+ function grammarRelations(matches,tokens){
+  const bounds=new Set(tokens.flatMap(t=>[t.start,t.end])),groups=new Map();
+  for(const m of matches){
+   const key=m.spans.map(s=>s.start+':'+s.end).join(',');
+   if(!groups.has(key))groups.set(key,[]);
+   const group=groups.get(key);if(!group.some(g=>g.use.id===m.use.id))group.push(m);
+  }
+  return [...groups.values()].map(group=>{
+   const m=group[0],aligned=m.spans.every(s=>bounds.has(s.start)&&bounds.has(s.end));
+   const unknown=m.spans.some(s=>tokens.some(t=>t.kind==='unknown'&&t.start<s.end&&t.end>s.start));
+   const ambiguous=group.length>1||group.some(g=>g.confidence.startsWith('Ambiguous'));
+   const inferred=group.some(g=>g.use.id==='cl-actor-inferred');
+   const status=!aligned?'boundary-conflict':unknown?'incomplete':ambiguous?'ambiguous':inferred?'editorial-inference':'aligned';
+   return {status,uses:group.map(g=>({id:g.use.id,name:g.use.name,source:g.use.source,roles:g.spans})),aligned,unknown,ambiguous,inferred};
+  });
+ }
+
  // Bounded k-best dictionary lattice. Costs are search heuristics, not probabilities.
  // UTF-16 offsets always refer to the immutable original source.
  function segmentation(index,text,r,pack={}){
@@ -71,17 +91,19 @@
    const h=(profiles.get(norm(t.text))||[]).filter(p=>p.weight>=3&&ids.has(p.id)&&!p.adjacent).map(p=>profileMatch(p,text,t)).filter(Boolean);
    hits.set(key,h);return h;
   }
+  const matches=grammarMatches(pack,text,{start,end},true).filter(m=>m.spans.every(s=>s.start>=start&&s.end<=end));
   const all=[...states[last].values()].flat().map(x=>{
    const bounds=new Set([start,...x.tokens.map(t=>t.end)]);
    const compatible=x.tokens.filter(t=>t.kind==='dictionary'&&evidence(t).some(h=>h.evidence.every(s=>!s.segment&&bounds.has(s.start)&&bounds.has(s.end)))).length;
    const selection=x.tokens.some(t=>t.start===r.start&&t.end===r.end)?'exact':x.tokens.some(t=>t.start<r.end&&t.end>r.start&&(t.start<r.start||t.end>r.end))?'overlapping':'split';
-   return {...x,compatible,selection};
-  }).sort((a,b)=>a.cost-b.cost||a.unknown-b.unknown||b.compatible-a.compatible||a.key.localeCompare(b.key));
+   const relations=grammarRelations(matches,x.tokens),grammarAligned=relations.filter(g=>g.status==='aligned').length;
+   return {...x,compatible,selection,relations,grammarAligned};
+  }).sort((a,b)=>a.cost-b.cost||a.unknown-b.unknown||b.grammarAligned-a.grammarAligned||b.compatible-a.compatible||a.key.localeCompare(b.key));
   const chosen=[];const add=x=>{if(x&&!chosen.some(y=>y.key===x.key))chosen.push(x);};
   add(all[0]);for(const kind of ['exact','overlapping','split'])add(all.find(x=>x.selection===kind));
   for(const x of all){if(chosen.length>=6)break;add(x);}
-  return {status:'candidate-paths',range:{start,end},method:'dictionary coverage and token count; boundary-aligned editorial cues break ties; no probability or verified parse',
-   paths:chosen.map(({cost,unknown,tokens,selection,compatible})=>({cost,unknown,tokens,selection,compatible}))};
+  return {status:'candidate-paths',range:{start,end},method:'dictionary coverage and token count; boundary-aligned grammar and editorial cues break ties; no probability or verified parse',
+   paths:chosen.map(({cost,unknown,tokens,selection,compatible,relations,grammarAligned})=>({cost,unknown,tokens,selection,compatible,relations,grammarAligned}))};
  }
  function rank(index,pack,text,r,opts={}){
   if(!r||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end>text.length||r.start>=r.end)return {status:'ordinary',senses:[],grammar:[],boundaries:[]};
@@ -105,5 +127,5 @@
   const status=ambiguousGrammar&&!opts.whole?'ambiguous':baseGate&&senses[0]?.id===baseTop?.id?'supported':supported.length>1?'alternatives':exact.length?'ordinary':'missing';
   return {status,segmentation:opts.segmentation?segmentation(index,text,r,pack):undefined,senses:senses.slice(0,32),candidateIds:senses.map(s=>s.id),top:status==='supported'?senses[0]:null,grammar,boundaries:boundaries.slice(0,16),fixedRange:{start:r.start,end:r.end},unresolvedActor:(pack.unresolvedActors||[]).some(a=>{const at=text.indexOf(a.text);return at>=0&&(!a.unless||!text.includes(a.unless))&&(opts.whole||at<r.end&&at+a.text.length>r.start);}),grammarUses:pack.grammar?.uses||[],ambiguousGrammar};
  }
- root.AthenaRanker={indexEntries,rank,grammarMatches,norm,segmentation};
+ root.AthenaRanker={indexEntries,rank,grammarMatches,norm,segmentation,grammarRelations};
 })(typeof self!=='undefined'?self:globalThis);

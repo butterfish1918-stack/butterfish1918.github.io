@@ -27,3 +27,28 @@ assert.equal(A.segmentation(idx,'天'.repeat(161),{start:0,end:1}).status,'unava
 assert.equal(A.segmentation(idx,'𠮷',{start:0,end:1}).status,'unavailable');
 assert.deepEqual(A.segmentation(idx,'南京市长江大桥。',{start:2,end:3},pack),n);
 console.log('SEGMENTATION_PILOT 10 targeted checks passed; synthetic dictionary; no linguistic accuracy claim');
+
+import fs from 'node:fs';
+const modern=JSON.parse(fs.readFileSync(new URL('../packs/modern-context-evidence-1.0.1.json',import.meta.url),'utf8'));
+const classical=JSON.parse(fs.readFileSync(new URL('../packs/classical-context-evidence-1.0.0.json',import.meta.url),'utf8'));
+const tokenise=(text,parts,unknown=[])=>{let start=0;return parts.map(part=>{const t={start,end:start+part.length,text:part,kind:unknown.includes(part)?'unknown':'dictionary'};start=t.end;assert.equal(text.slice(t.start,t.end),part);return t;});};
+const rel=(pack,text,parts,unknown)=>A.grammarRelations(A.grammarMatches(pack,text,{start:0,end:text.length},true),tokenise(text,parts,unknown));
+const find=(rels,id)=>rels.find(g=>g.uses.some(u=>u.id===id));
+const le='我买了三本书，天气冷了。';
+let g=rel(modern,le,['我','买','了','三','本','书','，','天气','冷','了','。']);
+assert.equal(find(g,'use-le-event').status,'aligned');assert.equal(find(g,'use-le-change').status,'aligned');
+assert.notEqual(find(g,'use-le-event').uses[0].roles[1].start,find(g,'use-le-change').uses[0].roles[1].start);
+g=rel(modern,le,['我','买了','三本书','，','天气','冷','了','。']);assert.equal(find(g,'use-le-event').status,'boundary-conflict');
+g=rel(modern,le,['我','买','了','三本书','，','天气','冷','了','。'],['三本书']);assert.equal(find(g,'use-le-event').status,'incomplete');
+g=rel(modern,'他走了。',['他','走','了','。']);assert.equal(g.length,1);assert.equal(g[0].status,'ambiguous');assert.equal(g[0].uses.length,2);
+g=rel(modern,'请把窗户关上。',['请','把','窗户','关上','。']);assert.equal(find(g,'use-ba-result').status,'aligned');
+g=rel(modern,'门被风吹开了。',['门','被','风','吹开','了','。']);assert.equal(find(g,'use-bei-agent').status,'aligned');
+g=rel(modern,'他写得很慢。',['他','写','得','很','慢','。']);assert.equal(find(g,'use-de-degree').status,'aligned');
+g=rel(classical,'北海之類',['北海','之','類']);assert.equal(find(g,'cl-zhi-link').status,'aligned');assert(!find(g,'use-de-noun'));
+g=rel(classical,'陳涉少時嘗與人傭耕輟耕之壟上',['陳涉','少時','嘗','與','人','傭耕','輟耕','之','壟上']);assert.equal(find(g,'cl-actor-inferred').status,'editorial-inference');assert.equal(find(g,'cl-zhi-direction').status,'aligned');
+g=rel(classical,'輟耕之壟上',['輟耕','之','壟上']);assert(!find(g,'cl-actor-inferred'));
+const repeated=rel(classical,'知之爲知之',['知','之','爲','知','之']);assert.equal(repeated.filter(g=>g.uses.some(u=>u.id==='cl-zhi-object')).length,2);
+const realIndex=A.indexEntries([...new Set(['我','买','了','三','本','书','三本书','买了','天气','冷','冷了'])].map(term=>({id:term,kind:'dictionary',term})));
+const range={start:2,end:3},without=A.rank(realIndex,modern,le,range),withRelations=A.rank(realIndex,modern,le,range,{segmentation:true});
+assert(withRelations.segmentation.paths.some(p=>p.grammarAligned>=1));delete without.segmentation;delete withRelations.segmentation;assert.deepEqual(withRelations,without);
+console.log('GRAMMAR_RELATIONS 12 targeted checks passed; existing editorial evidence, not independent linguistic evaluation');
