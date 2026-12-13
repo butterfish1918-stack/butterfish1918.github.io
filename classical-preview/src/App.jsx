@@ -730,7 +730,14 @@ const CLASSICAL_DOSSIER = {
          everyday:'如果你們國家得不到這些東西，可能就很難維持生計了。',
          registerNote:'The modern examples illustrate register, not historical evidence. They soften the original categorical 無以為命 with 恐難 or 可能; do not cite them as literal translations.'}
     ],
-    recall:classicalTransfer
+    recall:{id:'changlai-1727-audit',work:'硃批諭㫖 (四庫全書本)/卷040',
+        url:'https://zh.wikisource.org/wiki/'+encodeURIComponent('硃批諭㫖_(四庫全書本)/卷040'),
+        locator:'Imperial rescript following 福建廵撫常賚’s memorial dated 雍正五年九月初二日 (1727), reporting the investigation of granary stocks; paragraph beginning 勉為之經此一番清楚之後.',
+        context:'The Yongzheng emperor responds to Fujian governor Changlai’s report on the investigation of missing or misreported grain stocks. The voice is the emperor addressing the governor, rather than a memorialist addressing the throne.',
+        text:'假若逞愚昩之見沽一時虚譽稍為優柔瞻顧則朕此番徹底清理之舉殊為可惜也',
+        punctuation:'假若逞愚昩之見，沽一時虚譽，稍為優柔瞻顧，則朕此番徹底清理之舉，殊為可惜也。',
+        translation:'If you indulge misguided views, seek momentary empty praise, and hesitate out of indecision or concern for appearances, then this thorough investigation of mine would have been a great waste.',
+        feedback:'假若 introduces the hypothetical premise; 則 introduces the consequence. The governor, addressed in the preceding sentence, is the understood subject of 逞, 沽 and 瞻顧. 朕 explicitly identifies the imperial speaker; 朕此番徹底清理之舉 is the subject of the consequence. Unlike the reported legal objection or diplomatic assertion, the conditional here is an imperial admonition. Transcription variants 昩 and 虚 are retained.'}
 };
 const classicalDossierState = data => data.dossierStudy?.[CLASSICAL_DOSSIER.id] || {pins:[],notes:[],annotations:{},recall:{attempt:'',submitted:false,feedback:false,familiar:false,reflection:''}};
 const dossierPinId=(passage,index)=>passage.id+':'+index;
@@ -755,7 +762,7 @@ const DossierPassageCard=({entry,store,save,compact=false})=>{
         if(active===null||pin)return;
         save({pins:[...store.pins,{id:selectedId,passageId:entry.id,index:active,quote:dossierQuote(entry,active),source:entry.passage.work,locator:entry.passage.locator,url:entry.url,createdAt:new Date().toISOString()}]});
     };
-    return <section style={{...classicalCard,padding:compact?12:undefined}}>
+    return <section style={{...classicalCard,padding:compact?12:classicalCard.padding}}>
         <h3>{entry.title}</h3><p>{entry.passage.context}</p><DossierSource entry={entry}/>
         <p style={{fontSize:13,color:'#a8a29e'}}>Select an exact transcription segment. Clause divisions are editorial.</p>
         <div style={{display:'flex',flexWrap:'wrap',gap:5,margin:'12px 0'}} aria-label={entry.title+' transcription segments'}>
@@ -786,7 +793,6 @@ const ClassicalDossier=({data,persist})=>{
     const [recallOpen,setRecallOpen]=useState(false);
     const store=classicalDossierState(data);
     const recall=store.recall;
-    const oldEncounter=Boolean(data.saved?.attempt?.trim()||data.saved?.feedback);
     const save=patch=>persist({dossierStudy:{...data.dossierStudy,[CLASSICAL_DOSSIER.id]:{...store,...patch}}});
     const saveRecall=patch=>save({recall:{...recall,...patch}});
     const resetNote=()=>{setEditId('');setBody('');setLinks([]);setType(DOSSIER_NOTE_TYPES[0]);};
@@ -811,7 +817,8 @@ const ClassicalDossier=({data,persist})=>{
         for(const p of store.pins)lines.push(p.id+' | '+p.quote,p.source+' — '+p.locator,p.url);
         lines.push('','RESEARCH NOTES (learner-authored, not source text)');
         for(const n of store.notes)lines.push(n.type+': '+n.text,'Evidence: '+(n.pinIds.join(', ')||'None'),'');
-        lines.push('LANGUAGE RECALL (separate from research notes)','First attempt: '+recall.attempt,'Prior encounter: '+(recall.priorRecorded||recall.familiar||oldEncounter?'Recorded or self-reported':'Unknown / not reported'),'Reflection: '+recall.reflection);
+        lines.push('LANGUAGE RECALL (separate from research notes)','First attempt: '+recall.attempt,'Prior encounter: '+(recall.familiar?'Self-reported':'Unknown / not reported'),'Reflection: '+recall.reflection);
+        if(recall.feedback)lines.push('Recall source: '+CLASSICAL_DOSSIER.recall.work,CLASSICAL_DOSSIER.recall.locator,CLASSICAL_DOSSIER.recall.url,'Recall transcription: '+CLASSICAL_DOSSIER.recall.text);
         classicalDownload(lines.join('\n'),'classical-research-dossier.txt');
     };
     return <section style={classicalCard}>
@@ -856,17 +863,16 @@ const ClassicalDossier=({data,persist})=>{
         </>}
         {tab==='recall'&&<>
             <h3>Apply the reading method to another document</h3>
-            <p>The recall text is withheld from the dossier’s reading and comparison sections. It is also used by the original historical transfer exercise, so it may be familiar.</p>
-            {(oldEncounter||recall.priorRecorded)&&<p role="status">An earlier historical review of this text is recorded. Treat this as repeat recall, not unseen transfer.</p>}
+            <p>This historical text is reserved for recall and is not used elsewhere in the preview. If you have encountered it outside the app, mark it as familiar.</p>
             {!recallOpen&&!recall.submitted&&!recall.attempt?<ClassicalButton onClick={()=>setRecallOpen(true)}>Begin dossier recall</ClassicalButton>:<>
                 <ClassicalChinese>{CLASSICAL_DOSSIER.recall.text}</ClassicalChinese>
                 <label>Dossier recall attempt<textarea aria-label="Dossier recall attempt" rows={4} style={classicalField} value={recall.attempt} readOnly={recall.submitted} onChange={e=>saveRecall({attempt:e.target.value})}/></label>
                 <label style={{display:'block',marginBottom:12}}><input type="checkbox" disabled={recall.submitted} checked={recall.familiar} onChange={e=>saveRecall({familiar:e.target.checked})}/> I recognise this passage from an earlier encounter.</label>
-                {!recall.submitted?<ClassicalButton disabled={!recall.attempt.trim()} onClick={()=>saveRecall({submitted:true,priorRecorded:oldEncounter,submittedAt:new Date().toISOString()})}>Record dossier recall</ClassicalButton>:<>
+                {!recall.submitted?<ClassicalButton disabled={!recall.attempt.trim()} onClick={()=>saveRecall({submitted:true,submittedAt:new Date().toISOString()})}>Record dossier recall</ClassicalButton>:<>
                     {!recall.feedback?<ClassicalButton onClick={()=>saveRecall({feedback:true})}>Reveal dossier recall feedback</ClassicalButton>:<>
-                        <p>{recall.familiar||recall.priorRecorded||oldEncounter?'Prior exposure recorded: repeat recall.':'No prior exposure reported; novelty cannot be independently verified.'}</p>
+                        <p>{recall.familiar?'Prior exposure reported: repeat recall.':'No prior exposure reported; novelty cannot be independently verified.'}</p>
                         <ClassicalChinese>{CLASSICAL_DOSSIER.recall.punctuation}</ClassicalChinese>
-                        <p>{CLASSICAL_DOSSIER.recall.translation}</p><p>{CLASSICAL_DOSSIER.recall.feedback}</p><p>{CLASSICAL_DOSSIER.recall.context}</p><ClassicalSource passage={CLASSICAL_DOSSIER.recall}/>
+                        <p>{CLASSICAL_DOSSIER.recall.translation}</p><p>{CLASSICAL_DOSSIER.recall.feedback}</p><p>{CLASSICAL_DOSSIER.recall.context}</p><ClassicalLibrarySource entry={CLASSICAL_DOSSIER.recall}/>
                         <label>Recall reflection<textarea aria-label="Dossier recall reflection" rows={3} style={classicalField} value={recall.reflection} onChange={e=>saveRecall({reflection:e.target.value})}/></label>
                     </>}
                 </>}
