@@ -42,3 +42,27 @@ assert(replayResults.some(r=>r.adjusted),'replay did not exercise adjustment');
 const replayReport={corrections:replay.map(({text,...f})=>({...f,text})),later:replayResults,offCorrect:replayResults.filter(x=>x.offCorrect).length,onCorrect:replayResults.filter(x=>x.onCorrect).length,enabledInPreview:false};
 const adj=globalThis.AthenaRanker.rank(index,pack,'行。',{start:0,end:1},{adjacent:{previous:{text:'明天来可以吗？',documentId:'previous'}}});assert(!adj.top);assert(adj.senses.some(s=>s.evidence.some(e=>e.segment==='previous'&&e.text.includes('可以吗'))));
 console.log('PILOT_COMPARISON '+JSON.stringify({baseline:fixture.baseline,heldout:held.length,indexMs:+indexMs.toFixed(2),baselineResults:summarize(b),rankerResults:summarize(n),matched,policy,critical,replay:replayReport,cases:n.map(({c,r})=>({id:c.id,top:r.top,claim:r.claim,expected:c.acceptable,policy:c.policy,first:r.result.senses[0]?.id||null,evidence:r.evidence.map(s=>s.text)}))}));
+
+const classicalBase=JSON.parse(fs.readFileSync(root+'packs/classical-chinese-reference-1.0.0.json','utf8'));
+const classicalEntries=[...classicalBase.entries,...dict(raw,false)],clIndex=AthenaRanker.indexEntries(classicalEntries);
+const clPack=JSON.parse(fs.readFileSync(root+'packs/classical-context-evidence-1.0.0.json','utf8'));
+for(const p of clPack.profiles)assert(clIndex.ids.has(p.id),'Classical ID absent '+p.id);
+const clCases=[
+ {id:'object-a',source:'Analects 2.17',text:'知之爲知之',term:'之',n:1,sense:'cn-730',grammar:'cl-zhi-object'},
+ {id:'object-b',source:'Analects 2.17',text:'知之爲知之',term:'之',n:2,sense:'cn-730',grammar:'cl-zhi-object'},
+ {id:'motion',source:'Shiji 48',text:'輟耕之壟上',term:'之',sense:'cn-17936',grammar:'cl-zhi-direction'},
+ {id:'embedded',source:'Mengzi 1A.7',text:'王之不王',term:'之',sense:'cn-13788',grammar:'cl-zhi-embedded'},
+ {id:'link',source:'Mengzi 1A.7',text:'北海之類',term:'之',sense:'cn-13788',grammar:'cl-zhi-link'},
+ {id:'qi-poss',source:'Qing justice report 1907',text:'不得其平',term:'其',sense:'cn-1574',grammar:'cl-qi-poss'},
+ {id:'qi-subj',source:'Lin Zexu 1839',text:'許其販運出洋',term:'其',sense:'cn-98930',grammar:'cl-qi-embedded'},
+ {id:'yi-reason',source:'Qing justice report 1907',text:'若以省併繁文之故',term:'以',sense:'d-yi',grammar:'cl-yi-reason'},
+ {id:'wu-yi',source:'Xunzi Quan xue',text:'無以致千里',term:'無以',sense:'d-wu-yi',grammar:'cl-yi-means'},
+ {id:'boundary',source:'Xunzi Quan xue',text:'無以致千里',term:'以',boundary:'無以'},
+ {id:'condition',source:'Lin Zexu 1839',text:'若不得此則無以為命',term:'則',grammar:'cl-condition'},
+ {id:'actor',source:'Shiji 48',text:'陳涉少時嘗與人傭耕輟耕之壟上',term:'輟耕',grammar:'cl-actor-inferred'},
+ {id:'unresolved-actor',source:'Constructed fragment',text:'見之而往',term:'見之而往',unresolved:true},
+ {id:'unresolved-qi',source:'Constructed fragment',text:'其可乎',term:'其',abstain:true},
+ {id:'misleading-zhi',source:'Shiji 48',text:'悵恨久之',term:'之',abstain:true}
+];
+const clReport=clCases.map(c=>{let start=-1;for(let i=0;i<(c.n||1);i++)start=c.text.indexOf(c.term,start+1);const range={start,end:start+c.term.length};const r=AthenaRanker.rank(clIndex,clPack,c.text,range);if(c.sense)assert.equal(r.top?.id,c.sense,c.id);if(c.grammar)assert(r.grammar.some(m=>m.use.id===c.grammar),c.id);if(c.boundary){assert(r.boundaries.some(b=>b.text===c.boundary),c.id);assert.equal(r.fixedRange.start,start);}if(c.unresolved)assert(r.unresolvedActor&&!r.top,c.id);if(c.abstain)assert(!r.top&&!r.grammar.length,c.id);for(const s of [...(r.top?.evidence||[]),...r.grammar.flatMap(m=>m.spans)])assert.equal(c.text.slice(s.start,s.end),s.text,c.id);assert(!r.grammar.some(m=>m.use.id.startsWith('use-')),'Mandarin grammar leaked');return {id:c.id,source:c.source,top:r.top?.id||null,grammar:r.grammar.map(x=>x.use.id),unresolved:!!r.unresolvedActor,boundaries:r.boundaries.slice(0,3).map(b=>b.text)};});
+console.log('CLASSICAL_PILOT '+JSON.stringify({cases:clReport,passed:clReport.length,sourceStatus:'Original labels on existing source-linked excerpts; independent linguistic review pending.'}));

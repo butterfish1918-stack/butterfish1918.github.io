@@ -213,28 +213,6 @@
     "rules": [],
     "annotations": [
       {
-        "text": "知之爲知之",
-        "id": "cl-zhi-object",
-        "parts": [
-          [
-            "知",
-            "Action"
-          ],
-          [
-            "之",
-            "Object pronoun"
-          ],
-          [
-            "知",
-            "Action"
-          ],
-          [
-            "之",
-            "Object pronoun"
-          ]
-        ]
-      },
-      {
         "text": "輟耕之壟上",
         "id": "cl-zhi-direction",
         "parts": [
@@ -409,7 +387,87 @@
             "Action with inferred actor"
           ]
         ]
+      },
+      {
+        "text": "知之乎",
+        "id": "cl-zhi-object",
+        "parts": [
+          [
+            "知",
+            "Action"
+          ],
+          [
+            "之",
+            "Object pronoun"
+          ]
+        ]
+      },
+      {
+        "text": "知之爲",
+        "id": "cl-zhi-object",
+        "parts": [
+          [
+            "知",
+            "Action"
+          ],
+          [
+            "之",
+            "Object pronoun"
+          ]
+        ]
+      },
+      {
+        "text": "爲知之",
+        "id": "cl-zhi-object",
+        "parts": [
+          [
+            "知",
+            "Action"
+          ],
+          [
+            "之",
+            "Object pronoun"
+          ]
+        ]
+      },
+      {
+        "text": "知之為",
+        "id": "cl-zhi-object",
+        "parts": [
+          [
+            "知",
+            "Action"
+          ],
+          [
+            "之",
+            "Object pronoun"
+          ]
+        ]
+      },
+      {
+        "text": "為知之",
+        "id": "cl-zhi-object",
+        "parts": [
+          [
+            "知",
+            "Action"
+          ],
+          [
+            "之",
+            "Object pronoun"
+          ]
+        ]
       }
     ]
-  }
+  },
+  "unresolvedActors": [
+    {
+      "text": "見之而往",
+      "unless": null
+    },
+    {
+      "text": "輟耕之壟上",
+      "unless": "陳涉少時嘗與人傭耕輟耕之壟上"
+    }
+  ]
 }

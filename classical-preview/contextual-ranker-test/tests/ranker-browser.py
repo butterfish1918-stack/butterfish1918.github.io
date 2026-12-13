@@ -114,6 +114,25 @@ with sync_playwright() as p:
         expect(card().get_by_text('Verb-following 了',exact=False)).to_have_count(0);close()
         clickchar(6,texts[6].index('借'));ready()
         expect(card().get_by_text('Supported interpretation:',exact=False)).to_be_visible();close()
+        # Classical pilot: independent settings, source-linked grammar, no modern corrections.
+        b('Classical Desk').click();expect(card()).to_have_count(0)
+        b('Scholarly reader').click()
+        page.get_by_label('Reader document',exact=True).select_option('mencius-1a7')
+        target=page.get_by_role('button',name=re.compile(r'^Look up 之 at ')).first
+        target.click();expect(card()).to_be_visible()
+        expect(card().get_by_label('Preview ranker')).to_have_value('baseline')
+        card().get_by_label('Preview ranker').select_option('experimental');classicalCold=ready()
+        expect(card().get_by_text('Your correction:',exact=False)).to_have_count(0)
+        if cb('Explain this sentence').is_visible():cb('Explain this sentence').click()
+        ready()
+        expect(card().get_by_text('之 — embedded subject–predicate',exact=False).first).to_be_visible()
+        close()
+        page.get_by_label('Reader document',exact=True).select_option('shiji-chen-she')
+        target=page.get_by_role('button',name=re.compile(r'^Look up 之 at ')).first
+        target.click();ready();cb('Explain this sentence').click();ready()
+        expect(card().get_by_text('Omitted actor — inferred, not written',exact=False).first).to_be_visible()
+        close()
+        print('CLASSICAL_BROWSER '+json.dumps({'viewport':size,'coldWorkerMs':classicalCold,'offline':True,'separateSettings':True,'inferredActor':True}),flush=True)
         assert not errors,errors
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
         print('PILOT_BROWSER '+json.dumps({'viewport':size,'coldWorkerMs':cold,'warmWorkerMs':warm,'offline':True,'feedbackReloadUndo':True,'grammarBoundaryMissingExport':True,'repeatedLe':True,'ordinaryFallback':True}),flush=True)

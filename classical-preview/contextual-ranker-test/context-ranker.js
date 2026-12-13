@@ -46,7 +46,7 @@
   boundaries.sort((a,b)=>(b.end-b.start)-(a.end-a.start)||a.start-b.start);
   const ambiguousGrammar=grammar.some(m=>m.confidence.startsWith('Ambiguous'));
   const status=ambiguousGrammar&&!opts.whole?'ambiguous':baseGate&&senses[0]?.id===baseTop?.id?'supported':supported.length>1?'alternatives':exact.length?'ordinary':'missing';
-  return {status,senses:senses.slice(0,32),candidateIds:senses.map(s=>s.id),top:status==='supported'?senses[0]:null,grammar,boundaries:boundaries.slice(0,16),fixedRange:{start:r.start,end:r.end},grammarUses:pack.grammar?.uses||[],ambiguousGrammar};
+  return {status,senses:senses.slice(0,32),candidateIds:senses.map(s=>s.id),top:status==='supported'?senses[0]:null,grammar,boundaries:boundaries.slice(0,16),fixedRange:{start:r.start,end:r.end},unresolvedActor:(pack.unresolvedActors||[]).some(a=>{const at=text.indexOf(a.text);return at>=0&&(!a.unless||!text.includes(a.unless))&&(opts.whole||at<r.end&&at+a.text.length>r.start);}),grammarUses:pack.grammar?.uses||[],ambiguousGrammar};
  }
  root.AthenaRanker={indexEntries,rank,grammarMatches,norm};
 })(typeof self!=='undefined'?self:globalThis);
