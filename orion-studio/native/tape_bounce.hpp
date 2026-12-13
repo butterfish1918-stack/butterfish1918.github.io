@@ -27,8 +27,9 @@ inline void addBounceBlock(float* l,float* r,const float* a,const float* b,int n
  }
 }
 struct BounceStrip {float db=0,pan=0;bool mute=false,invert=false;};
-struct BounceMix {std::array<BounceStrip,16> strips{};float masterDb=0;};
+struct BounceMix {std::array<BounceStrip,16> strips{};float masterDb=0;int recordingChain=-1;};
 inline void validateBounceMix(const BounceMix& mix){
+ if(mix.recordingChain< -1||mix.recordingChain>=16)throw std::runtime_error("Invalid reduction recording chain");
  if(!std::isfinite(mix.masterDb)||mix.masterDb< -48||mix.masterDb>0)throw std::runtime_error("Invalid reduction master trim");
  for(auto& s:mix.strips)if(!std::isfinite(s.db)||s.db< -48||s.db>12||!std::isfinite(s.pan)||s.pan< -1||s.pan>1)throw std::runtime_error("Invalid reduction strip");
 }
@@ -42,12 +43,15 @@ inline void mixBounceBlock(float* l,float* r,const float* a,const float* b,int n
   if(mono){float m=(a[i]+b[i])*.5f*gain;l[i]+=m;r[i]+=m;}else{l[i]+=a[i]*gl;r[i]+=b[i]*gr;}
  }
 }
+inline void validateBounceInsert(int inputs,int outputs,int latency,float wet,bool automation){
+ if(inputs!=2||outputs!=2||latency!=0||wet!=1.f||automation)throw std::runtime_error("Reduction inserts require stereo I/O, zero reported latency, fully wet processing and no host automation");
+}
 inline float bouncePeak(const float* l,const float* r,int n){
  float peak=0;for(int i=0;i<n;i++){if(!std::isfinite(l[i])||!std::isfinite(r[i]))throw std::runtime_error("Invalid reduction sample");peak=std::max({peak,std::abs(l[i]),std::abs(r[i])});}return peak;
 }
 inline std::string bounceMixManifest(const std::vector<AudioClip>& clips,const std::vector<size_t>& indices,const TapeSheet& sheet,int dest,double rate,uint64_t frames,bool mono,const BounceMix& mix,float peak){
  validateBounceMix(mix);std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(9);
- s<<"ORION_BOUNCE 2\n"<<"Destination tape position "<<dest<<" / "<<sheet.capacity<<"\n"<<rate<<" Hz / "<<frames<<" frames\n"<<(mono?"Dual mono; pan ignored":"Stereo balance")<<" / fixed 1/N source scale / 24-bit PCM / no added processing\nMaster trim "<<mix.masterDb<<" dB / sample peak "<<peak<<" linear\n";
+ s<<"ORION_BOUNCE 2\n"<<"Destination tape position "<<dest<<" / "<<sheet.capacity<<"\n"<<rate<<" Hz / "<<frames<<" frames\n"<<(mono?"Dual mono; pan ignored":"Stereo balance")<<" / fixed 1/N source scale / 24-bit PCM\nMaster trim "<<mix.masterDb<<" dB / sample peak "<<peak<<" linear\n"<<"Recording chain source "<<mix.recordingChain+1<<" (0 = none)\n";
  for(auto i:indices){auto& c=clips.at(i).spec;auto& strip=mix.strips.at(size_t(c.track));s<<"Source channel "<<c.track+1<<" / tape "<<sheet.allocation.at(size_t(c.track))<<" / "<<std::quoted(c.path)<<" / trim "<<strip.db<<" dB / balance "<<strip.pan<<" / mute "<<strip.mute<<" / invert "<<strip.invert<<" / provenance "<<std::quoted(c.provenance)<<"\n";}
  return s.str();
 }
