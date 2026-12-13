@@ -1891,7 +1891,7 @@ const lookupConstructionSpan=(source,range,markers)=>{
  if(!markers.some(m=>phrase.includes(m)||m.includes(phrase)&&clause.includes(m)))return null;
  return {start,end,text:clause};
 };
-const SharedLookupCard=({packId,source,range,onRange,documentId='',contextGlosses=[],cold=false,data,persist,referentNote=''})=>{
+const LegacyLookupCard=({packId,source,range,onRange,documentId='',contextGlosses=[],cold=false,data,persist,referentNote=''})=>{
  const ref=useReferenceEntries(packId),[tab,setTab]=useState('sense'),[query,setQuery]=useState(''),[components,setComponents]=useState(false),[filter,setFilter]=useState('');const pane=useRef(null),positions=useRef({});
  const [trace,setTrace]=useState(false),[compare,setCompare]=useState(false);const cue=lookupContextCue(packId,source,range);
  const phrase=range?.text||'';useEffect(()=>{setQuery(phrase);setComponents(false);},[phrase,range?.start,documentId]);
@@ -1913,6 +1913,34 @@ const SharedLookupCard=({packId,source,range,onRange,documentId='',contextGlosse
  {tab==='source'&&<><p>Public and private editions are kept separate; differing glosses are alternatives, not a merged definition.</p>{exact.some(x=>x.e.id.startsWith('private-'))&&exact.some(x=>!x.e.id.startsWith('private-'))&&<p><strong>Source alternatives / possible disagreement:</strong> compare the separately attributed entries; wording alone does not establish contradiction. Save a preference for this occurrence below.</p>}{results.slice(0,20).map(({e})=><p key={e.id}>{e.term} — {e.source}{e.locator?' · '+e.locator:''}</p>)}</>}
  </div><LookupStudyActions packId={packId} source={source} range={range} documentId={documentId} entries={entries} data={data} persist={persist} results={results}/></section>;
 };
+
+const GrammarSpanLine=({source,match})=>{let cursor=0;const nodes=[];for(const p of match.spans){if(p.start>cursor)nodes.push(<span key={'gap'+cursor}>{source.slice(cursor,p.start)}</span>);nodes.push(<mark key={p.start} style={{background:'#78350f',color:'#fde68a',borderBottom:'2px solid #d97706'}} title={p.label}>{p.text}</mark>);cursor=p.end;}nodes.push(<span key="tail">{source.slice(cursor)}</span>);return <div><p lang="zh" style={{lineHeight:2,fontSize:20}}>{nodes}</p><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{match.spans.map(p=><span key={p.start} style={{fontSize:13,border:'1px solid #78350f',padding:'2px 5px'}}><strong>{p.text}</strong> · {p.label}</span>)}</div></div>;};
+const GrammarIndex=({packId})=>{const ref=useReferenceEntries(packId),[q,setQ]=useState('');const modern=packId==='modern-mandarin-reference',uses=modern?GRAMMAR_USES.filter(u=>lookupNormalize([u.name,u.goal,u.meaning].join(' ')).includes(lookupNormalize(q))):[];return <section style={classicalCard}><h2>Grammar Index</h2><p>{modern?'10 contextual uses in the first slice. Other installed grammar entries are listed below.':'Classical Chinese · separate historical reference entries.'}</p><label>Search by purpose or grammar name<input aria-label="Grammar index search" style={classicalField} value={q} onChange={e=>setQ(e.target.value)}/></label>{!ref.installed?<p>Install the language pack to browse its grammar.</p>:<>{uses.map(u=><details key={u.id}><summary>{u.goal} — {u.name}</summary><p>{u.meaning}</p><p>{u.example} — {u.translation} (constructed)</p><p>Contrast: {u.contrast}</p><small>{u.source}</small></details>)}<details><summary>All installed grammar entries</summary>{ref.entries.filter(e=>e.kind==='grammar'&&lookupRank(e,q)).map(e=><article key={e.id}><h4>{e.term} · {e.reading}</h4><p>{e.meaning}</p><p>{e.example} — {e.translation}</p><small>{e.source}</small></article>)}</details></>}</section>;};
+const SharedLookupCard=props=>{
+ const {packId,source,range,onRange,documentId='',cold=false,data,persist,contextGlosses=[],onClose,initialGrammar=false}=props;
+ const ref=useReferenceEntries(packId),store=useLookupArchive(data,persist),ctx=React.useContext(OfflineStudyContext);
+ const [grammar,setGrammar]=useState(initialGrammar),[more,setMore]=useState(false),[advanced,setAdvanced]=useState(false),[active,setActive]=useState(0),[status,setStatus]=useState(''),[practice,setPractice]=useState(null),[attempt,setAttempt]=useState(''),[revealed,setRevealed]=useState(false);
+ useEffect(()=>{setGrammar(initialGrammar);setActive(0);setStatus('');setPractice(null);setAttempt('');setRevealed(false);},[range?.start,range?.end,documentId,initialGrammar]);
+ useEffect(()=>{const key=e=>{if(e.key==='Escape'&&!e.isComposing){e.stopPropagation();onClose?.();}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[onClose]);
+ const modern=packId==='modern-mandarin-reference',phrase=range?.text||'';
+ const candidates=useMemo(()=>modern&&ref.installed&&range?grammarMatches(source,range,grammar):[],[modern,ref.installed,source,range?.start,range?.end,grammar]);
+ const ranked=useMemo(()=>phrase?ref.entries.filter(e=>e.kind==='dictionary').map(e=>({e,m:lookupRank(e,phrase)})).filter(x=>x.m).sort((a,b)=>a.m.rank-b.m.rank):[],[ref.entries,phrase]);
+ const cue=lookupContextCue(packId,source,range);
+ const match=candidates[active]||candidates[0],ambiguous=match?.confidence.startsWith('Ambiguous');
+ const preferred=ranked.find(x=>x.e.id===cue?.id)||ranked[0],entry=preferred?.e;
+ const clue=range?source.slice(Math.max(0,range.start-10),Math.min(source.length,range.end+10)):'';
+ const canSave=!!range&&!store.error&&(!data||ctx?.saved);
+ const save=()=>{if(!canSave)return;const state=store.state,key=lookupOccurrenceKey(packId,documentId,source,range),prev=state.notes[key];if(store.write({...state,notes:{...state.notes,[key]:{packId,documentId,start:range.start,end:range.end,quote:phrase,context:clue,note:prev?.note||'',preferred:match&&!ambiguous?match.use.id:prev?.preferred||entry?.id||'',sourceFingerprint:cnSenseSuffix(source)}}}))setStatus('Example saved.');};
+ const queue=()=>{if(!canSave||!match||ambiguous)return;const c=LOOKUP_CONTRASTS.find(c=>c.id===match.use.id);if(!c||!lookupContrastAvailable(c,ref.entries))return;const state=store.state,k=lookupContrastKey(c);if(!state.contrasts[k]&&!store.write({...state,contrasts:{...state.contrasts,[k]:{packId,contrastId:c.id,documentId,quote:phrase,context:clue,dueAt:Date.now(),history:[]}}}))return;setPractice(c);setAttempt('');setRevealed(false);setStatus('Pattern queued for review.');};
+ if(cold||!range)return null;
+ return <section style={{...classicalCard,padding:12,marginTop:8}} aria-label="Contextual reader lookup"><div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center'}}><h3 style={{margin:0}}>{grammar?'What this does here':'Meaning here'}</h3>{onClose&&<ClassicalButton onClick={onClose}>Close lookup card</ClassicalButton>}</div><p lang="zh" style={{fontSize:22,color:'#fde68a',margin:'8px 0'}}>{phrase}</p>
+ {ref.loading?<p role="status">Loading reference data…</p>:!ref.installed?<p>Reference pack unavailable. Open Manage packs to install it.</p>:<>{ambiguous?<><p><strong>Ambiguous — context needed.</strong> A verb-final 了 can mark a bounded event or a newly relevant situation. This line alone does not decide.</p><GrammarSpanLine source={source} match={match}/></>:match&&(grammar||phrase==='了'||phrase==='再')?<><p><strong>{match.use.name}</strong> · {match.confidence}</p><p>{match.use.meaning}</p><p style={{color:'#d6d3d1'}}><strong>Context clue:</strong> {match.use.clue}</p><GrammarSpanLine source={source} match={match}/><p>{match.use.example} — {match.use.translation} <small>(constructed)</small></p></>:grammar?<><p>No reliable contextual grammar match for this selection. The grammar index and dictionary remain available; a marker alone is not a parse.</p>{!modern&&contextGlosses[0]&&<p>{contextGlosses[0].meaning}</p>}</>:<><p>{contextGlosses[0]?.meaning||entry?.meaning||'No matching installed sense.'}</p><p style={{color:'#d6d3d1'}}><strong>Context clue:</strong> {cue?.why||contextGlosses[0]?.caution||(ranked.length>1?'Dictionary candidate; the context does not resolve all senses.':'Dictionary match, not a verified contextual interpretation.')}</p>{entry?.example&&<p>{entry.example} — {entry.translation} <small>(reference example)</small></p>}{!entry?.example&&<p>In this line: {clue}</p>}</>}
+ <div style={{display:'flex',gap:6,flexWrap:'wrap'}}><ClassicalButton onClick={()=>{setGrammar(v=>!v);setActive(0);}}>{grammar?'Meaning here':'Explain this sentence'}</ClassicalButton><ClassicalButton disabled={!canSave} onClick={save}>Save this example</ClassicalButton>{match&&!ambiguous&&<ClassicalButton disabled={!canSave} onClick={queue}>Practise this pattern</ClassicalButton>}</div>
+ {practice&&<section style={{borderTop:'1px solid #57534e',marginTop:8}}><h4>Fresh contrast</h4><p>{practice.ex}</p><label>Your answer<textarea aria-label="Inline pattern answer" style={classicalField} value={attempt} onChange={e=>{setAttempt(e.target.value);setRevealed(false);}}/></label><ClassicalButton disabled={!attempt.trim()} onClick={()=>setRevealed(true)}>Reveal explanation</ClassicalButton>{revealed&&<p>{practice.answer}</p>}<p>Queued for scheduled study; this immediate attempt does not grade the review.</p></section>}
+ <details open={more} onToggle={e=>setMore(e.currentTarget.open)}><summary>More</summary>{more&&<><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{candidates.map((m,i)=><ClassicalButton key={m.use.id+':'+i} onClick={()=>{setActive(i);setGrammar(true);setPractice(null);}}>{m.use.name}</ClassicalButton>)}</div>{match&&<><p>Contrast: {match.use.contrast}</p><p>Reference: {match.use.source}</p></>}{ranked.slice(0,8).map(({e,m})=><p key={e.id}><strong>{e.term} · {e.reading}</strong> — {e.meaning} <small>{m.label} · {e.source}</small></p>)}<details open={advanced} onToggle={e=>setAdvanced(e.currentTarget.open)}><summary>Advanced reference and research tools</summary>{advanced&&<LegacyLookupCard {...props}/>}</details></>}</details></>}
+ {status&&<p role="status">{status}</p>}{store.error&&<p role="alert">{store.error}</p>}</section>;
+};
+
 const ScholarText=({entry,active,onLookup,fontSize,punct=false,range})=>{
  const terms=[...new Set([...scholarGlosses(entry).map(g=>g.quote),...HIST_REF.filter(g=>g.doc===entry.id).map(g=>g.term),active].filter(Boolean))].filter(t=>entry.text.includes(t)).sort((a,b)=>b.length-a.length);
  const display=punct&&entry.punctuation?entry.punctuation:entry.text;
@@ -1951,7 +1979,7 @@ const ScholarReader=({data,persist,onNavigate,initialSelected=''})=>{
  <p style={{fontSize:13}}>Select an indexed phrase, or enter any exact character or phrase in the lookup panel. The punctuation view is editorial and does not alter the source.</p>
  <ClassicalButton onClick={()=>onNavigate(p.id==='cangue-reform'?'transfer':EXTENDED_CORPUS.some(x=>x.id===p.id)?'corpus':CLASSICAL_LIBRARY.some(x=>x.id===p.id)?'library':'main',p.id)}>Open learning workspace</ClassicalButton>
  </article>
- <aside style={{...classicalCard,padding:12}}><SharedLookupCard packId="classical-chinese-reference" source={p.text} range={lookupSelection} onRange={r=>selectLookup(r.text,r)} documentId={p.id} data={data} persist={persist} referentNote={p.grammar||''} contextGlosses={lookupSelection?glosses.filter(g=>g.quote===lookupSelection.text&&termOccurrences(p.text,g.quote).length===1):[]}/><h3>Reading tools</h3><div style={{display:'flex',flexWrap:'wrap',gap:6}}>{[['lookup','Phrase lookup'],['grammar','Grammar and translation'],['notes','Reader annotations'],['search','Corpus concordance'],['references','Reference navigation']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setStatus('');}}>{label}</ClassicalButton>)}</div>
+ <aside style={{...classicalCard,padding:12}}><SharedLookupCard packId="classical-chinese-reference" source={p.text} range={lookupSelection} onRange={r=>selectLookup(r.text,r)} documentId={p.id} data={data} persist={persist} referentNote={p.grammar||''} contextGlosses={lookupSelection?glosses.filter(g=>g.quote===lookupSelection.text&&termOccurrences(p.text,g.quote).length===1):[]} onClose={()=>{setLookupSelection(null);setLookup('');}}/><h3>Reading tools</h3><div style={{display:'flex',flexWrap:'wrap',gap:6}}>{[['lookup','Phrase lookup'],['grammar','Grammar and translation'],['notes','Reader annotations'],['search','Corpus concordance'],['references','Reference navigation']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setStatus('');}}>{label}</ClassicalButton>)}</div>
  {tab==='lookup'&&<><label>Exact phrase lookup<input aria-label="Exact phrase lookup" style={classicalField} value={lookup} onChange={e=>setLookup(e.target.value)}/></label>{exact&&<><p role="status">{offsets.length} exact occurrence{offsets.length===1?'':'s'} in this transcription</p>{(lookupSelection?.text===exact?[]:lookupGloss).map((g,i)=><article key={i}><h4>{g.term}</h4><p>{g.meaning}</p><p>{g.caution}</p></article>)}{lookupRef.map((g,i)=><article key={'ref'+i}><h4>{g.term} · {g.type}</h4><p>{g.meaning}</p><p>{g.scope}</p></article>)}{!lookupGloss.length&&!lookupRef.length&&<p>No curated contextual entry for this phrase. Exact occurrence counts are not dictionary definitions.</p>}<p><a href={'https://www.zdic.net/hans/'+encodeURIComponent(exact)} target="_blank" rel="noreferrer">Consult 漢典 for this query</a></p><ClassicalButton onClick={()=>{setSearch(exact);setTab('search');}}>Find across corpus</ClassicalButton></>}<h4>Indexed phrases in this passage</h4><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{glosses.map((g,i)=><ClassicalButton key={i} onClick={()=>selectLookup(g.quote)}>{g.term}</ClassicalButton>)}{indexed.map((g,i)=><ClassicalButton key={'r'+i} onClick={()=>selectLookup(g.term)}>{g.term}</ClassicalButton>)}</div></>}
  {tab==='grammar'&&<><h4>Editorial grammatical analysis</h4><p>{p.grammar||p.feedback||'No analysis available.'}</p>{p.clauses&&<details><summary>Clause analysis ({p.clauses.length})</summary>{p.clauses.map(([text,analysis],i)=><div key={i}><ClassicalChinese>{text}</ClassicalChinese><p>{analysis}</p></div>)}</details>}<h4>Editorial translation</h4><p>{p.translation}</p>{p.modern&&<><h4>Modern Mandarin paraphrase</h4><ClassicalChinese>{p.modern}</ClassicalChinese></>}</>}
  {tab==='notes'&&<><h4>Source-anchored reader notes</h4><label>Exact reader quotation<textarea aria-label="Exact reader quotation" style={classicalField} value={quote} onChange={e=>setQuote(e.target.value)}/></label>{quote&&uniqueOffset(p.text,quote)<0&&<p role="alert">Quotation must occur exactly once in the source.</p>}<label>Reader annotation<textarea aria-label="Reader annotation" style={classicalField} rows={3} value={note} onChange={e=>setNote(e.target.value)}/></label><ClassicalButton disabled={uniqueOffset(p.text,quote)<0||!note.trim()} onClick={addNote}>Save reader note</ClassicalButton>{notes.map(n=><article key={n.id}><ClassicalChinese>{n.quote}</ClassicalChinese><p>{n.note}</p><ClassicalButton onClick={()=>persist({scholarNotes:{...stored,[p.id]:notes.filter(x=>x.id!==n.id)}})}>Remove reader note</ClassicalButton></article>)}<h4>Existing research apparatus</h4>{alignments.length?alignments.map(a=><article key={a.id}><ClassicalChinese>{a.base}</ClassicalChinese><p>{a.translation}</p><p>{a.note}</p></article>):<p>No aligned research annotations for this document.</p>}<h4>Existing alternative readings</h4>{readings.length?readings.map(r=><article key={r.id}><ClassicalChinese>{r.text}</ClassicalChinese><p>{r.interpretation}</p></article>):<p>No alternative readings saved.</p>}</>}
@@ -2565,7 +2593,8 @@ const ClassicalDesk = ({view,navigate}) => {
 const App = () => {
   // --- UNIFIED STATE ---
   const [user, setUser] = useState(null);
-  const [currentAppView, setCurrentAppView] = useState('reader'); 
+  const [currentAppView, setCurrentAppView] = useState('reader');
+  const [showGrammarIndex,setShowGrammarIndex]=useState(false); 
   const [isProcessing, setIsProcessing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [localReady, setLocalReady] = useState(false);
@@ -3198,6 +3227,7 @@ const App = () => {
         setSegmentationDraft(defaultSegments.join(' '));
         setAnnotationDraft(segmentAnnotations[segmentId] || '');
         setReaderPanelOpen(true);
+        setSelection(prev=>prev?{...prev,grammar:true}:prev);
         trackActivity({ lookups: 1 });
     }
   };
@@ -3207,7 +3237,7 @@ const App = () => {
     if (sel && !sel.isCollapsed) return;
     if (/[，。！？；：、「」『』]/.test(char)) return;
     let logicalChar = char;
-    setSelection({ text: logicalChar, segmentId, start, end:Number.isInteger(start)?start+char.length:undefined });
+    setSelection({ text: logicalChar, segmentId, start, end:Number.isInteger(start)?start+char.length:undefined,grammar:false });
     const segment = data.find(s => s.id === segmentId);
     const defaultSegments = segmentationOverrides[segmentId] || (segment?.sc ? Array.from(new Intl.Segmenter('zh-CN', { granularity: 'word' }).segment(segment.sc)).map(s => s.segment) : []);
     setSegmentationDraft(defaultSegments.join(' '));
@@ -4672,6 +4702,7 @@ const App = () => {
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
           <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical Desk v1.0 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           <DefaultPackSetup/>
+          <div style={{display:'flex',justifyContent:'flex-end',padding:'4px 12px'}}><ClassicalButton onClick={()=>setShowGrammarIndex(v=>!v)}>{showGrammarIndex?'Close Grammar Index':'Grammar Index'}</ClassicalButton></div>{showGrammarIndex&&<GrammarIndex packId={currentAppView.startsWith('classical')?'classical-chinese-reference':'modern-mandarin-reference'}/>}
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
@@ -4843,7 +4874,7 @@ const App = () => {
                           {data.map((segment) => (
                           <div key={segment.id} className={`group relative transition-all duration-500 ${mode === 'bilingual' ? 'flex flex-col md:grid md:grid-cols-2 gap-6 md:gap-12 items-baseline border-b border-stone-900 pb-8 md:pb-10 hover:border-rose-900/50 w-full' : 'flex flex-col items-center gap-4 md:gap-6 pb-8 md:pb-12 w-full'}`}>
                               <div className={`${mode === 'monolingual' ? 'text-center w-full max-w-2xl' : 'text-left md:text-right w-full'} font-cn text-2xl md:text-3xl leading-loose tracking-wide text-stone-300 break-words`}>
-                                  {renderInteractiveText(segment.sc, segment.id)}
+                                  {renderInteractiveText(segment.sc, segment.id)} <button type="button" style={{...classicalBtn,fontSize:12}} onClick={()=>{setSelection({text:segment.sc,segmentId:segment.id,start:0,end:segment.sc.length,grammar:true});setReaderPanelOpen(true);}}>Explain this sentence</button>
                               </div>
                               {mode === 'bilingual' && ( <div className="font-body text-lg md:text-xl text-stone-500 leading-relaxed italic border-l-2 border-stone-800 pl-4 md:pl-10 h-full flex items-center min-h-0 md:min-h-[40px] break-words w-full">{segment.en}</div> )}
                               {segmentAnnotations[segment.id] && (
@@ -5546,12 +5577,12 @@ const App = () => {
 
           {/* --- READER: DEEP DIVE MODAL --- */}
           {selection && activeManuscriptId && currentAppView === 'reader' && readerPanelOpen && (
-            <div className="fixed right-0 top-0 bottom-0 z-50 flex items-stretch justify-end bg-black/40 backdrop-blur-sm animate-in fade-in duration-300 pointer-events-auto no-print p-3 w-full sm:w-[420px]">
+            <div className="fixed right-0 bottom-0 z-50 flex items-stretch justify-end bg-black/40 pointer-events-auto no-print p-2 w-full sm:w-[420px] sm:top-0" style={{maxHeight:window.innerWidth<640?'72vh':'100vh'}}>
               <div className="relative w-full bg-zinc-950 border border-stone-800 shadow-2xl p-1 rounded-sm overflow-y-auto custom-scrollbar">
                 <div className="p-6 md:p-8 relative overflow-hidden">
                   <button aria-label="Close reader lookup" onClick={closeModal} className="absolute top-2 right-2 md:top-4 md:right-4 text-stone-600 hover:text-rose-600 p-2"><X className="w-5 h-5" /></button>
                   
-                  <div className="flex flex-col sm:flex-row items-center gap-4 md:gap-6 mb-6 md:mb-8 text-center sm:text-left pt-4 sm:pt-0">
+                  <div style={{display:"none"}} className="flex flex-col sm:flex-row items-center gap-4 md:gap-6 mb-6 md:mb-8 text-center sm:text-left pt-4 sm:pt-0">
                     <div className="w-20 h-20 md:w-24 md:h-24 bg-black border border-stone-800 flex items-center justify-center shadow-inner shadow-rose-950/30 shrink-0 rounded-sm">
                       <span className={`font-cn text-stone-100 drop-shadow-[0_0_5px_rgba(255,255,255,0.2)] break-all px-2 ${selection.text.length > 2 ? 'text-xl' : selection.text.length > 1 ? 'text-3xl' : 'text-5xl md:text-6xl'}`}>
                           {script === 'TC' ? convertToSC(selection.text) : selection.text}
@@ -5572,8 +5603,8 @@ const App = () => {
 
                       return (
                         <div className="space-y-4">
-                            <SharedLookupCard packId="modern-mandarin-reference" source={contextSentence||''} range={Number.isInteger(selection.start)?lookupRange(contextSentence||'',selection.start,selection.end):null} documentId={activeManuscriptId+':'+selection.segmentId} onRange={r=>setSelection({...selection,...r})}/>
-                            <div className="border-b border-stone-800 pb-3">
+                            <SharedLookupCard packId="modern-mandarin-reference" source={contextSentence||''} range={Number.isInteger(selection.start)?lookupRange(contextSentence||'',selection.start,selection.end):null} documentId={activeManuscriptId+':'+selection.segmentId} onRange={r=>setSelection({...selection,...r})} initialGrammar={!!selection.grammar} onClose={closeModal}/>
+                            <details><summary>Personal lexicon / legacy deck bridge</summary><div className="border-b border-stone-800 pb-3">
                                 <div className="flex items-center gap-2 text-[9px] md:text-[10px] uppercase tracking-widest text-stone-600 mb-1 font-body"><Search className="w-3 h-3 text-rose-800 shrink-0" /> <span className="truncate">Personal lexicon / legacy deck bridge</span></div>
                                 <div className="font-body text-stone-300">
                                     <div className="text-lg md:text-xl text-rose-500 font-bold mb-1 flex items-center gap-2 md:gap-3 flex-wrap break-words">{result.pinyin}<button onClick={(e) => { e.stopPropagation(); handleSpeak(analysisText); }} className="text-stone-600 hover:text-rose-400 p-1"><Volume2 className="w-4 h-4" /></button></div>
@@ -5605,7 +5636,7 @@ const App = () => {
                                 <div className="text-[9px] uppercase tracking-widest text-stone-600 mb-2">Sentence Annotation</div>
                                 <textarea value={annotationDraft} onChange={e => setAnnotationDraft(e.target.value)} className="w-full h-20 bg-black/50 border border-stone-800 text-stone-300 p-2 rounded-sm text-sm resize-y" placeholder="Grammar, context, memory hook..." />
                                 <button onClick={saveAnnotationDraft} className="mt-2 px-3 py-1 bg-stone-900 border border-stone-800 text-stone-300 text-[10px] uppercase tracking-widest rounded-sm">Save Annotation</button>
-                            </div>
+                            </div></details>
                         </div>
                       );
                   })()}
