@@ -1,8 +1,8 @@
 /* Classical preview only. The cached shell is versioned as a unit. */
-const CACHE='classical-preview-shell-v10rc1';
+const CACHE='classical-preview-shell-v10';
 const scope=new URL(self.registration.scope);
 const url=p=>new URL(p,scope).href;
-const shell=['./index.html','./src/App.jsx','../vendor/react.development.js','../vendor/react-dom.development.js','../vendor/babel.min.js','../vendor/lucide.js','../icons/pain-icon.svg'].map(url);
+const shell=['./index.html','./src/App.jsx','./vendor/react.development.js','./vendor/react-dom.development.js','./vendor/babel.min.js','./vendor/lucide.js','./icons/pain-icon.svg'].map(url);
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
  try{await cache.addAll(shell.map(u=>new Request(u,{cache:'reload'})));}
