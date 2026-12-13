@@ -364,7 +364,7 @@ if(teacherPath){
  const associationBase=learnAssociations(train);
  const associationConversation=learnAssociations([...train,...nested]);
  const clozeRows=dev.filter(s=>!s.multiword);
- report.contextAssociationExperiment={scope:'development-only artificial word recovery; gold boundaries and gold POS restrict candidates; not word-sense disambiguation',baseline:{vocabulary:associationBase.forms.size,...evaluateAssociations(associationBase,clozeRows)},conversation:{vocabulary:associationConversation.forms.size,...evaluateAssociations(associationConversation,clozeRows)}};
+ report.contextAssociationExperiment={scope:'development-only artificial word recovery; gold boundaries and gold POS restrict candidates; not word-sense disambiguation',baseline:{vocabulary:associationBase.forms.size,...evaluateAssociations(associationBase,clozeRows)},conversation:{vocabulary:associationConversation.forms.size,...evaluateAssociations(associationConversation,clozeRows),matchedBaselinePool:evaluateAssociations(associationConversation,clozeRows,{candidateModel:associationBase})}};
  const matchedControl=trainBoundaries([...train,...train],counts,index.terms,frozenCfg);
  // v38: independently validate news provenance and deduplicate against all conversational rows.
  const newsPath=process.env.ATHENAEUM_NEWS_LABELS;
@@ -397,7 +397,7 @@ if(teacherPath){
   const articleCounts=new Map();
   const diverse=newsOrdered.filter(s=>{const n=articleCounts.get(s.article)||0;if(n>=8)return false;articleCounts.set(s.article,n+1);return true;});
   const associationMixed=learnAssociations([...train,...nested,...diverse]);
-  report.contextAssociationExperiment.mixed={vocabulary:associationMixed.forms.size,...evaluateAssociations(associationMixed,clozeRows)};
+  report.contextAssociationExperiment.mixed={vocabulary:associationMixed.forms.size,...evaluateAssociations(associationMixed,clozeRows),matchedBaselinePool:evaluateAssociations(associationMixed,clozeRows,{candidateModel:associationBase})};
   const comparisons=[];
   for(const size of [2000,4000]){
    if(diverse.length<size||nested.length<2*size)continue;
