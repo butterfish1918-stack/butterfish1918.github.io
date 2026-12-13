@@ -5,6 +5,8 @@ on:
     paths:
       - 'classical-preview/contextual-ranker-test/training/sense_distill.py'
       - 'classical-preview/contextual-ranker-test/training/test_sense_distill.py'
+      - 'classical-preview/contextual-ranker-test/training/sense_compress.py'
+      - 'classical-preview/contextual-ranker-test/training/test_sense_compress.py'
       - '.github/workflows/contextual-ranker-distill.yml'
   workflow_dispatch:
 permissions:
@@ -25,7 +27,7 @@ jobs:
           python -m pip check
       - name: Regression tests
         working-directory: classical-preview/contextual-ranker-test/training
-        run: python -m unittest -v test_sense_learn.py test_sense_encoder.py test_sense_distill.py
+        run: python -m unittest -v test_sense_learn.py test_sense_encoder.py test_sense_distill.py test_sense_compress.py
       - name: Acquire pinned CWN training partition
         run: |
           curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
@@ -34,7 +36,7 @@ jobs:
         env:
           OPENBLAS_NUM_THREADS: '1'
           OMP_NUM_THREADS: '1'
-        run: python classical-preview/contextual-ranker-test/training/sense_distill.py --train /tmp/cwn-train.parquet --report cwn-distillation-report.json
+        run: python classical-preview/contextual-ranker-test/training/sense_distill.py --train /tmp/cwn-train.parquet --report cwn-distillation-report.json --compress
       - uses: actions/upload-artifact@v4
         with:
           name: cwn-distillation-report
