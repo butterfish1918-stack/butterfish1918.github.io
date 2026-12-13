@@ -4,7 +4,43 @@ const sep=/[\p{P}\p{Z}\s]/u;
 const category=c=>c===undefined?'edge':/\p{Script=Han}/u.test(c)?'han':/\p{N}/u.test(c)?'number':/\p{Script=Latin}/u.test(c)?'latin':sep.test(c)?'separator':'other';
 const normalize=s=>s.normalize('NFKC').toLowerCase().trim();
 const bucket=n=>n>=100?'100+':n>=20?'20+':n>=5?'5+':n>=2?'2+':n?'1':'0';
-function features(chars,i,counts,terms){
+// v28: lexical productivity features count distinct word forms, not occurrences.
+// A character seen in many different compounds can generalise to unseen words.
+const han=/^\p{Script=Han}+$/u;
+function roleTable(words){
+ const table=Object.create(null),seen=new Set();
+ for(const raw of words){
+  const word=normalize(raw);if(seen.has(word)||!han.test(word))continue;seen.add(word);
+  const chars=[...word];if(chars.length>8)continue;
+  for(let i=0;i<chars.length;i++){
+   const row=table[chars[i]]??={single:0,initial:0,medial:0,final:0,total:0};
+   row.total++;row[chars.length===1?'single':i===0?'initial':i===chars.length-1?'final':'medial']++;
+  }
+ }
+ return table;
+}
+export function buildProductivity(counts,terms){
+ return {dictionary:roleTable(terms.keys()),corpus:roleTable(Object.keys(counts).filter(k=>counts[k]>=2))};
+}
+const ratioBucket=(a,b)=>!b?'unknown':a===0?'0':a/b<.15?'low':a/b<.4?'medium':a/b<.7?'high':'very-high';
+function productivityFeatures(chars,i,model){
+ const out=[];
+ for(const source of ['dictionary','corpus']){
+  const table=model[source];if(!table)continue;
+  const signature=[];
+  for(let k=-2;k<=1;k++){
+   const ch=chars[i+k],row=ch&&Object.hasOwn(table,ch)?table[ch]:null;
+   if(!row){signature.push('unknown');continue;}
+   const role=k<0?'final':'initial',r=ratioBucket(row[role],row.total);
+   signature.push(r);
+   out.push('prod:'+source+':'+k+':'+bucket(row.total));
+   for(const label of ['single','initial','medial','final'])out.push('role:'+source+':'+k+':'+label+':'+ratioBucket(row[label],row.total));
+  }
+  out.push('rolepair:'+source+':'+signature[1]+':'+signature[2]);
+ }
+ return out;
+}
+function features(chars,i,counts,terms,productivity){
  const c=k=>chars[i+k]??'\u0000',f=['bias'];
  for(let k=-3;k<=2;k++){f.push('c'+k+':'+c(k));f.push('t'+k+':'+category(chars[i+k]));}
  for(let k=-3;k<=1;k++)f.push('b'+k+':'+c(k)+c(k+1));
@@ -18,6 +54,7 @@ function features(chars,i,counts,terms){
   if(n)f.push('freq:'+len+':'+left+':'+bucket(n));
   if(terms.has(word))f.push('dict:'+len+':'+left);
  }
+ if(productivity)f.push(...productivityFeatures(chars,i,productivity));
  return f;
 }
 function runs(text){
@@ -25,7 +62,8 @@ function runs(text){
  const flush=()=>{if(chars.length)out.push({chars,offsets:[...offsets,at]});chars=[];offsets=[];};
  for(const c of text){if(sep.test(c)){flush();at+=c.length;continue;}offsets.push(at);chars.push(c);at+=c.length;}flush();return out;
 }
-export function trainBoundaries(sentences,counts,terms,{epochs=8}={}){
+export function trainBoundaries(sentences,counts,terms,{epochs=8,productivity=false}={}){
+ const roleStats=productivity?buildProductivity(counts,terms):undefined;
  const vocab=new Map(),samples=[];
  for(const sentence of sentences){
   if(sentence.multiword)continue;
@@ -34,7 +72,7 @@ export function trainBoundaries(sentences,counts,terms,{epochs=8}={}){
   // Match evaluation policy; punctuation within a token is outside this pilot.
   if(sentence.tokens.some(t=>[...t.form].some(c=>sep.test(c))&&!([...t.form].every(c=>sep.test(c)))))continue;
   for(const {chars,offsets} of runs(text))for(let i=1;i<chars.length;i++){
-   const ids=features(chars,i,counts,terms).map(k=>{if(!vocab.has(k))vocab.set(k,vocab.size);return vocab.get(k);});
+   const ids=features(chars,i,counts,terms,roleStats).map(k=>{if(!vocab.has(k))vocab.set(k,vocab.size);return vocab.get(k);});
    samples.push({ids:Int32Array.from(ids),y:ends.has(offsets[i])?1:-1});
   }
  }
@@ -51,7 +89,7 @@ export function trainBoundaries(sentences,counts,terms,{epochs=8}={}){
  }
  const weights=Object.create(null);
  for(const [key,id] of vocab){const value=(total[id]+(step+1-last[id])*w[id])/(step+1);if(value!==0)weights[key]=value;}
- return {format:'athenaeum-character-boundary-research',schema:1,language:'zh-Hans',epochs,trainingGaps:samples.length,weights};
+ return {format:'athenaeum-character-boundary-research',schema:1,language:'zh-Hans',epochs,trainingGaps:samples.length,weights,...(roleStats?{productivity:roleStats}:{})};
 }
 export function characterBoundaries(text,model,counts,terms){
  if(model?.format!=='athenaeum-character-boundary-research'||model.schema!==1||model.language!=='zh-Hans'||!model.weights)throw Error('Invalid boundary model');
@@ -60,7 +98,7 @@ export function characterBoundaries(text,model,counts,terms){
   let start=0;
   for(let i=1;i<=chars.length;i++){
    let boundary=i===chars.length;
-   if(!boundary){let score=0;for(const f of features(chars,i,counts,terms)){const n=Object.hasOwn(model.weights,f)?model.weights[f]:0;if(Number.isFinite(n))score+=n;}boundary=score>=0;}
+   if(!boundary){let score=0;for(const f of features(chars,i,counts,terms,model.productivity)){const n=Object.hasOwn(model.weights,f)?model.weights[f]:0;if(Number.isFinite(n))score+=n;}boundary=score>=0;}
    if(boundary){spans.push({start:offsets[start],end:offsets[i],text:text.slice(offsets[start],offsets[i]),kind:'boundary-hypothesis',ids:[]});start=i;}
   }
  }
@@ -76,7 +114,7 @@ export function decodeBoundaries(text,model,counts,terms,{bias=0,lexicalWeight=0
  for(const {chars,offsets} of runs(text)){
   const n=chars.length,margins=new Float64Array(n+1);
   for(let i=1;i<n;i++){
-   let score=0;for(const f of features(chars,i,counts,terms)){const v=Object.hasOwn(model.weights,f)?model.weights[f]:0;if(Number.isFinite(v))score+=v;}
+   let score=0;for(const f of features(chars,i,counts,terms,model.productivity)){const v=Object.hasOwn(model.weights,f)?model.weights[f]:0;if(Number.isFinite(v))score+=v;}
    margins[i]=score+bias;
   }
   const best=new Float64Array(n+1).fill(-Infinity),back=new Int32Array(n+1).fill(-1);
