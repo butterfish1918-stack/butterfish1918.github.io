@@ -1616,7 +1616,7 @@ const lookupRank=(e,query)=>{
 };
 const useReferenceEntries=packId=>{
  const [state,setState]=useState({loading:true,entries:[],installed:false});
- useEffect(()=>{let active=true,n=0;const d=PACK_CATALOG.find(x=>x.id===packId);const refresh=async()=>{const ticket=++n;if(!d){setState({loading:false,entries:[],installed:false});return;}setState(s=>({...s,loading:true}));const [pub,priv]=await Promise.allSettled([packRead(d),privateRead(d)]);if(!active||ticket!==n)return;const p=pub.status==='fulfilled'?pub.value:null,v=priv.status==='fulfilled'?priv.value:null;setState({loading:false,entries:[...(p?.data.entries||[]),...(v?.data.entries||[])],installed:!!p,error:pub.status==='rejected'||priv.status==='rejected'});};refresh();const c=typeof BroadcastChannel==='function'?new BroadcastChannel(PACK_DB):null;if(c)c.onmessage=refresh;window.addEventListener('focus',refresh);return()=>{active=false;c?.close();window.removeEventListener('focus',refresh);};},[packId]);
+ useEffect(()=>{let active=true,n=0;const d=PACK_CATALOG.find(x=>x.id===packId);const refresh=async()=>{const ticket=++n;if(!d){setState({loading:false,entries:[],installed:false});return;}setState(s=>({...s,loading:true}));const [pub,priv]=await Promise.allSettled([packRead(d),privateRead(d)]);if(!active||ticket!==n)return;const p=pub.status==='fulfilled'?pub.value:null,v=priv.status==='fulfilled'?priv.value:null;setState({loading:false,entries:[...(p?.data.entries||[]),...(v?.data.entries||[])],installed:!!p,error:pub.status==='rejected'||priv.status==='rejected'});};refresh();const c=typeof BroadcastChannel==='function'?new BroadcastChannel(PACK_DB):null;if(c)c.onmessage=refresh;window.addEventListener('focus',refresh);window.addEventListener('athenaeum-pack-change',refresh);return()=>{active=false;c?.close();window.removeEventListener('focus',refresh);window.removeEventListener('athenaeum-pack-change',refresh);};},[packId]);
  return state;
 };
 /* Original contrasts: stable IDs; no answers in a queued learner record. */
@@ -1883,7 +1883,7 @@ const ArchiveDesk=({data,persist,onRestore})=>{
 
 /* Offline installation is opt-in and scoped to the preview. Static resources
    only; the research archive remains in localStorage, never in Cache Storage. */
-const OFFLINE_CACHE='mandarin-lookup-test-shell-v14-shared-lookup';
+const OFFLINE_CACHE='mandarin-lookup-test-shell-v15-default-packs';
 const offlineScope=()=>new URL('./',window.location.href).href;
 const offlineAssets=()=>['./index.html','./src/App.jsx','./vendor/react.development.js','./vendor/react-dom.development.js','./vendor/babel.min.js','./vendor/lucide.js','./icons/pain-icon.svg'].map(p=>new URL(p,offlineScope()).href);
 const offlineSupported=()=>window.isSecureContext&&'serviceWorker' in navigator&&'caches' in window;
@@ -2038,11 +2038,11 @@ const cnDictionaryEntries=(raw,modern=false)=>{
  }
  if(rows.length<1000)throw Error('Dictionary subset incomplete: '+rows.length+' entries.');return rows;
 };
-const packDownload=async(d,signal,onStatus)=>{
+const packDownload=async(d,signal,onStatus,sourceProvider)=>{
  const baseBytes=await packFetchBytes(new URL(d.base.path,offlineScope()),d.base,signal);
  const base=packValidate(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(baseBytes)),{...d,version:d.base.version},true);
  const modern=d.language==='zh-Hans';onStatus('Downloading the '+(modern?'Modern Mandarin':'Literary Chinese')+' dictionary (24.5 MiB)…');
- const sourceBytes=await packFetchBytes(d.dictionary.url,d.dictionary,signal);
+ const sourceBytes=await (sourceProvider?sourceProvider(d.dictionary):packFetchBytes(d.dictionary.url,d.dictionary,signal));
  if(signal.aborted)throw Error('Installation cancelled.');
  onStatus('Indexing English definitions and historical lexical senses…');
  const entries=cnDictionaryEntries(new TextDecoder('utf-8',{fatal:true}).decode(sourceBytes),modern);
@@ -2052,7 +2052,68 @@ const packDownload=async(d,signal,onStatus)=>{
 };
 const packDatabase=()=>new Promise((resolve,reject)=>{const q=indexedDB.open(PACK_DB,1);q.onupgradeneeded=()=>q.result.createObjectStore('downloads',{keyPath:'id'});q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);q.onblocked=()=>reject(Error('Pack storage blocked.'));});
 const packRead=async d=>{const db=await packDatabase();try{return await new Promise((resolve,reject)=>{const q=db.transaction('downloads','readonly').objectStore('downloads').get(d.id);q.onsuccess=()=>{try{const row=q.result;if(!row){resolve(null);return;}if(typeof row.raw!=='string'||new TextEncoder().encode(row.raw).length!==row.bytes)throw Error('Stored pack incomplete.');const parsed=packValidate(JSON.parse(row.raw),d);const verify=parsed.version===d.base.version?packVerify(row.raw,d.base):row.sha256?packDigest(new TextEncoder().encode(row.raw)).then(h=>{if(h!==row.sha256)throw Error('Stored pack checksum mismatch.');}):Promise.reject(Error('Stored pack verification metadata missing.'));verify.then(()=>resolve({data:parsed,bytes:row.bytes}),reject);}catch(e){reject(e);}};q.onerror=()=>reject(q.error);});}finally{db.close();}};
-const packWrite=async(d,row,signal)=>{const db=await packDatabase();try{await new Promise((resolve,reject)=>{if(signal?.aborted){reject(Error('Installation cancelled.'));return;}const tx=db.transaction('downloads','readwrite');const abort=()=>{try{tx.abort();}catch{}};signal?.addEventListener('abort',abort,{once:true});const finish=()=>signal?.removeEventListener('abort',abort);tx.oncomplete=()=>{finish();resolve();};tx.onabort=tx.onerror=()=>{finish();reject(tx.error||Error('Pack transaction failed.'));};const store=tx.objectStore('downloads');if(row)store.put(row);else store.delete(d.id);});}finally{db.close();}};
+const packWrite=async(d,row,signal)=>{const db=await packDatabase();try{await new Promise((resolve,reject)=>{if(signal?.aborted){reject(Error('Installation cancelled.'));return;}const tx=db.transaction('downloads','readwrite');const abort=()=>{try{tx.abort();}catch{}};signal?.addEventListener('abort',abort,{once:true});const finish=()=>signal?.removeEventListener('abort',abort);tx.oncomplete=()=>{finish();resolve();};tx.onabort=tx.onerror=()=>{finish();reject(tx.error||Error('Pack transaction failed.'));};const store=tx.objectStore('downloads');if(row)store.put(row);else store.delete(d.id);if(PACK_CATALOG.some(p=>p.id===d.id)){if(row)store.delete(d.id+':removed');else store.put({id:d.id+':removed',removed:true});}});}finally{db.close();}};
+/* Default Chinese reference setup. Keep explicit removal separate from personal archives.
+   A conditional transaction prevents late downloads from resurrecting removed packs. */
+const DEFAULT_PACK_POLICY=PACK_DB+'-automatic';
+const defaultPackActive=new Set();
+const defaultPackEnabled=()=>{try{return localStorage.getItem(DEFAULT_PACK_POLICY)!=='off';}catch{return false;}};
+const notifyDefaultPack=id=>{window.dispatchEvent(new Event('athenaeum-pack-change'));try{const c=new BroadcastChannel(PACK_DB);c.postMessage(id);c.close();}catch{}};
+const defaultPackCandidate=async d=>{
+ const db=await packDatabase();try{return await new Promise((resolve,reject)=>{
+  const tx=db.transaction('downloads','readonly'),s=tx.objectStore('downloads'),a=s.get(d.id),b=s.get(d.id+':removed');
+  tx.oncomplete=()=>{const row=a.result;if(b.result)resolve(null);else if(!row)resolve({old:null});else if(row.bytes===d.base.bytes)resolve({old:row.raw});else resolve(null);};
+  tx.onerror=tx.onabort=()=>reject(tx.error||Error('Pack availability check failed.'));
+ });}finally{db.close();}
+};
+const defaultPackCommit=async(d,row,expected,signal)=>{
+ const db=await packDatabase();try{return await new Promise((resolve,reject)=>{
+  if(signal.aborted||!defaultPackEnabled()){resolve(false);return;}
+  const tx=db.transaction('downloads','readwrite'),s=tx.objectStore('downloads'),a=s.get(d.id),b=s.get(d.id+':removed');let committed=false;
+  const abort=()=>{try{tx.abort();}catch{}};
+  signal.addEventListener('abort',abort,{once:true});
+  const finish=()=>signal.removeEventListener('abort',abort);
+  tx.oncomplete=()=>{finish();resolve(committed);};tx.onerror=tx.onabort=()=>{finish();reject(tx.error||Error('Default pack installation cancelled.'));};
+  b.onsuccess=()=>{if(signal.aborted||!defaultPackEnabled()||b.result)return;const existing=a.result;if((expected===null&&!existing)||(expected!==null&&existing?.raw===expected)){s.put(row);committed=true;}};
+ });}finally{db.close();}
+};
+const DefaultPackSetup=()=>{
+ const [status,setStatus]=useState(''),[running,setRunning]=useState(false),[retry,setRetry]=useState(0);
+ const active=useRef(null);
+ useEffect(()=>{
+  let mounted=true,working=false;
+  const run=async()=>{
+   if(working||!mounted||!defaultPackEnabled())return;working=true;
+   const c=new AbortController();active.current=c;
+   let source=null,failures=[];
+   const sharedSource=d=>source||(source=packFetchBytes(d.url,d,c.signal));
+   try{
+    const pending=[];
+    for(const d of PACK_CATALOG){try{const candidate=await defaultPackCandidate(d);if(candidate){if(candidate.old!==null)await packRead(d);pending.push([d,candidate]);}}catch(e){failures.push(d.title+': '+(e.message||'Storage error'));}}
+    if(!mounted||c.signal.aborted||!defaultPackEnabled())return;
+    if(!pending.length){if(failures.length)setStatus('Chinese reference setup needs attention. '+failures.join('; '));else setStatus('');return;}
+    if(!navigator.onLine){setStatus('Chinese reference setup is waiting for an internet connection.');return;}
+    setRunning(true);
+    for(const [d,candidate] of pending){
+     if(c.signal.aborted||!defaultPackEnabled())break;
+     defaultPackActive.add(d.id);notifyDefaultPack(d.id);
+     setStatus('Preparing '+d.title+' — full available dictionary and grammar…');
+     try{const row=await packDownload(d,c.signal,()=>{},sharedSource);await defaultPackCommit(d,row,candidate.old,c.signal);}
+     catch(e){if(!c.signal.aborted)failures.push(d.title+': '+(e.message||'Download failed'));}
+     finally{defaultPackActive.delete(d.id);notifyDefaultPack(d.id);}
+    }
+    if(mounted&&!c.signal.aborted)setStatus(failures.length?'Chinese reference setup incomplete. Existing downloads retained. Retry or open Manage packs. '+failures.join('; '):'Chinese reference setup complete. Both default packs are ready unless previously removed.');
+   }catch(e){if(mounted&&!c.signal.aborted)setStatus('Chinese reference setup could not start. Retry or open Manage packs. '+(e.message||''));}
+   finally{working=false;if(active.current===c)active.current=null;if(mounted)setRunning(false);}
+  };
+  run();window.addEventListener('online',run);
+  return()=>{mounted=false;active.current?.abort();window.removeEventListener('online',run);};
+ },[retry]);
+ const cancel=()=>{try{localStorage.setItem(DEFAULT_PACK_POLICY,'off');}catch{}active.current?.abort();setRunning(false);setStatus('Automatic reference setup cancelled. Installed packs retained; install manually in Manage packs.');};
+ const restart=()=>{try{localStorage.removeItem(DEFAULT_PACK_POLICY);}catch{}setRetry(n=>n+1);};
+ if(!status)return null;
+ return <aside aria-label="Chinese reference setup" style={{padding:'8px 14px',background:'#211b16',color:'#f5e8d1',fontSize:14}}><span role="status">{status}</span> {running?<ClassicalButton onClick={cancel}>Cancel automatic setup</ClassicalButton>:<><ClassicalButton onClick={restart}>Retry automatic setup</ClassicalButton><ClassicalButton onClick={()=>setStatus('')}>Dismiss setup notice</ClassicalButton></>}</aside>;
+};
 /* User-owned, locally imported dictionary data; no network request or PDF upload. */
 const privateDescriptor=d=>({id:d.id+':private'});
 const privateValidate=(v,d)=>{
@@ -2081,7 +2142,7 @@ const PackManager=({data,persist})=>{
  const [privateData,setPrivateData]=useState(null),[privateFile,setPrivateFile]=useState(null),[privateError,setPrivateError]=useState('');
  const d=PACK_CATALOG.find(p=>p.id===selected),study=data.packStudy||{};
  const refresh=useCallback(async()=>{const n=++generation.current;setChecking(true);const results=await Promise.allSettled([packRead(d),privateRead(d)]);if(n!==generation.current)return;const [pub,local]=results;setDownload(pub.status==='fulfilled'?pub.value:null);if(pub.status==='rejected')setStatus('Pack unavailable or damaged. Reinstall to repair.');setPrivateData(local.status==='fulfilled'?local.value:null);setPrivateError(local.status==='rejected'?'Private reference unavailable or damaged. Reimport to repair.':'');setChecking(false);},[d]);
- useEffect(()=>{refresh();const c=typeof BroadcastChannel==='function'?new BroadcastChannel(PACK_DB):null;channel.current=c;if(c)c.onmessage=refresh;window.addEventListener('focus',refresh);return()=>{++generation.current;controller.current?.abort();c?.close();window.removeEventListener('focus',refresh);};},[refresh]);
+ useEffect(()=>{refresh();const c=typeof BroadcastChannel==='function'?new BroadcastChannel(PACK_DB):null;channel.current=c;if(c)c.onmessage=refresh;window.addEventListener('focus',refresh);window.addEventListener('athenaeum-pack-change',refresh);return()=>{++generation.current;controller.current?.abort();c?.close();window.removeEventListener('focus',refresh);window.removeEventListener('athenaeum-pack-change',refresh);};},[refresh]);
  const install=async()=>{if(operation.current)return;operation.current=true;const c=new AbortController();controller.current=c;setBusy(true);setStatus('Downloading and validating reference data…');try{const row=await packDownload(d,c.signal,setStatus);if(c.signal.aborted)throw Error('Installation cancelled.');await packWrite(d,row,c.signal);setStatus('Pack installed successfully.');channel.current?.postMessage(d.id);await refresh();}catch(e){setStatus(c.signal.aborted?'Installation cancelled. Previous download retained.':'Installation failed. Previous download retained. '+(e.message||''));}finally{controller.current=null;operation.current=false;setBusy(false);}};
  const remove=async()=>{if(operation.current)return;operation.current=true;setBusy(true);try{await packWrite(d,null);setDownload(null);setRevealed(false);setStatus('Download removed. Personal notes, examples and review history retained.');channel.current?.postMessage(d.id);await refresh();}catch(e){setStatus('Removal failed. Previous download retained.');}finally{operation.current=false;setBusy(false);}};
  const importPrivate=async()=>{if(operation.current||!privateFile)return;operation.current=true;const c=new AbortController();controller.current=c;setBusy(true);try{await privateInstall(d,privateFile,c.signal);setPrivateFile(null);setRevealed(false);setStatus('Private reference imported. Files never left this device.');channel.current?.postMessage(d.id);await refresh();}catch(e){setStatus(c.signal.aborted?'Private import cancelled. Previous data retained.':'Private import failed. Previous data retained. '+(e.message||''));}finally{controller.current=null;operation.current=false;setBusy(false);}};
@@ -2092,12 +2153,12 @@ const PackManager=({data,persist})=>{
  const grade=async rating=>{if(operation.current||!ctx?.saved||!record?.queued||!revealed||record.dueAt>Date.now()||checking)return;operation.current=true;setBusy(true);try{const isPrivate=entryId.startsWith('private-');const fresh=await (isPrivate?privateRead(d):packRead(d));if(!fresh?.data.entries.some(e=>e.id===entryId)){if(isPrivate)setPrivateData(fresh);else setDownload(fresh);setRevealed(false);return;}const now=Date.now(),dueAt=now+(rating==='again'?1:7)*86400000;save({dueAt,history:[...record.history,{at:new Date(now).toISOString(),rating,dueAt}]});setRevealed(false);}catch{setRevealed(false);setStatus('Review paused: pack cannot be verified.');}finally{operation.current=false;setBusy(false);}};
  const q=query.trim();const matches=React.useMemo(()=>available.filter(e=>e.kind===kind).map(e=>({e,m:lookupRank(e,q)})).filter(x=>x.m).sort((x,y)=>x.m.rank-y.m.rank).map(x=>x.e),[available,kind,q]);
  const saved=Object.values(study).filter(v=>v.packId===d.id);
- return <section style={classicalCard}><h2>Manage packs</h2><p>Optional data downloads. Personal research and review records remain in the Classical archive.</p>
+ return <section style={classicalCard}><h2>Manage packs</h2><p>Modern Mandarin and Classical Chinese install automatically on first connected use. Remove either download independently; deliberately removed packs stay removed. Personal research and review records remain in the Classical archive.</p>
  <label>Language pack<select aria-label="Language pack" style={classicalField} value={selected} disabled={busy} onChange={e=>{setSelected(e.target.value);setEntryId('');setDownload(null);setPrivateData(null);setPrivateFile(null);}}>{PACK_CATALOG.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
  <h3>{d.title}</h3><p>{d.coverage}</p><p>Available version: {d.version} · Download size: {((d.base.bytes+d.dictionary.bytes)/1048576).toFixed(1)} MiB (only selected language senses retained)</p>
  <p>Installed version: {download?.data.version||'Not installed'} · Stored data: {download?(download.bytes/1024).toFixed(1)+' KiB':'0 KiB'}</p>{download&&<p>{download.data.entries.filter(e=>e.kind==='dictionary').length.toLocaleString()} dictionary senses · {download.data.entries.filter(e=>e.kind==='grammar').length} grammar constructions</p>}<p>Dictionary data: <a href="https://www.chinesenotes.com/about" target="_blank" rel="noreferrer">Chinese Notes</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">CC BY-SA 3.0</a>. Adaptation: filtered {d.language==='zh-Hans'?'Modern Chinese':'Literary Chinese'} senses, selected {d.language==='zh-Hans'?'simplified':'traditional'} headwords and converted to the local pack format.</p>
- <p role="status">{checking?'Checking pack…':download?(ctx?.shell.state==='ready'?'Available offline':'Downloaded; offline app shell not verified'):'Not installed'}</p>
- <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><ClassicalButton disabled={busy||checking} onClick={install}>{download?(download.data.version!==d.version?'Update pack':'Reinstall'):'Install'}</ClassicalButton><ClassicalButton disabled={busy||checking||!download} onClick={remove}>Remove download</ClassicalButton>{busy&&controller.current&&<ClassicalButton onClick={()=>controller.current?.abort()}>Cancel installation</ClassicalButton>}</div><p role="status">{status}</p>
+ <p role="status">{defaultPackActive.has(d.id)?'Automatic installation in progress…':checking?'Checking pack…':download?(ctx?.shell.state==='ready'?'Available offline':'Downloaded; offline app shell not verified'):'Not installed'}</p>
+ <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><ClassicalButton disabled={busy||checking||defaultPackActive.has(d.id)} onClick={install}>{download?(download.data.version!==d.version?'Update pack':'Reinstall'):'Install'}</ClassicalButton><ClassicalButton disabled={busy||checking||!download} onClick={remove}>Remove download</ClassicalButton>{busy&&controller.current&&<ClassicalButton onClick={()=>controller.current?.abort()}>Cancel installation</ClassicalButton>}</div><p role="status">{status}</p>
  <details><summary>Private dictionary and grammar sources</summary><p>Import a verified, data-only JSON file with English meanings and book/page locators. It stays in this browser and is separate from the public download. Reimport the same stable entry IDs to restore paused reviews. Original scans are not uploaded or automatically transcribed.</p><p>{privateData?privateData.data.entries.length+' private reference entries · '+(privateData.bytes/1024).toFixed(1)+' KiB':'No private reference data installed'}.</p>{privateError&&<p role="status">{privateError}</p>}<label>Private reference JSON<input type="file" accept="application/json,.json" aria-label="Private reference JSON" style={classicalField} disabled={busy||checking} onChange={e=>setPrivateFile(e.target.files?.[0]||null)}/></label><div style={{display:'flex',flexWrap:'wrap',gap:8}}><ClassicalButton disabled={!privateFile||busy||checking} onClick={importPrivate}>{privateData?'Replace private reference':'Import private reference'}</ClassicalButton><ClassicalButton disabled={busy||checking||!privateData} onClick={removePrivate}>Remove private reference</ClassicalButton><ClassicalButton onClick={()=>classicalDownload(JSON.stringify({format:'athenaeum-private-reference',schema:1,packId:d.id,entries:[]},null,2),'private-reference-template.json')}>Download import template</ClassicalButton></div></details>
  {(download||privateData)&&!checking&&<><h3>Offline reference lookup</h3><label>Reference type<select aria-label="Reference type" style={classicalField} value={kind} onChange={e=>{setKind(e.target.value);setQuery('');}}><option value="dictionary">English dictionary</option><option value="grammar">Grammar</option></select></label><label>Search reference<input aria-label="Search reference" style={classicalField} value={query} onChange={e=>setQuery(e.target.value)}/></label><p>{matches.length} matches; showing up to 80. {query.trim()&&matches.some(e=>lookupRank(e,q)?.label==='English-only match')?'Includes English-only matches.':''}</p><div style={{display:'grid',gap:6}}>{matches.slice(0,80).map(e=><ClassicalButton key={e.id} onClick={()=>select(e.id)}>{e.term} — {e.reading}{e.id.startsWith('cn-')?' · Chinese Notes #'+e.id.slice(3):e.id.startsWith('private-')?' · Private edition':''}</ClassicalButton>)}</div></>}
  <h3>Saved notes, examples and reviews</h3>{saved.length===0&&<p>No linked records yet.</p>}{saved.map(v=><div key={v.entryId}><ClassicalButton onClick={()=>select(v.entryId)}>{v.label} — {v.queued?(available.some(e=>e.id===v.entryId)&&!checking?'Review queued':'Review paused — pack unavailable'):'Saved note'}</ClassicalButton>{v.queued&&<p>Due: {new Date(v.dueAt).toLocaleDateString()} · Review events: {v.history.length}</p>}</div>)}
@@ -4422,6 +4483,7 @@ const App = () => {
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
           <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical Desk v1.0 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <DefaultPackSetup/>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
