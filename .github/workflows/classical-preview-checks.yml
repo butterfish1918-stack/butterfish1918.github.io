@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08", "deploy/classical-preview-v081"]
 permissions:
   contents: read
 jobs:
@@ -840,6 +840,58 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
                   assert not errors, errors
                   print('v0.8 scholarly reader, phrase lookup, concordance, shared annotations, export and learning navigation passed',size,flush=True)
+                  btn('Archive and preferences').click()
+                  with page.expect_download() as dl:
+                      btn('Download complete Classical backup (.json)').click()
+                  backup=pathlib.Path(dl.value.path()).read_text()
+                  envelope=json.loads(backup)
+                  baseline=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)
+                  assert envelope['format']=='athenaeum-classical-preview' and envelope['backupVersion']==1 and envelope['archive']==baseline
+                  page.get_by_label('Backup JSON',exact=True).fill('{"version":2}')
+                  btn('Validate backup').click()
+                  expect(page.get_by_text('Invalid or unsupported Classical archive schema.',exact=True)).to_be_visible()
+                  expect(btn('Restore validated archive')).to_have_count(0)
+                  bad=json.loads(backup)
+                  bad['archive']['researchApparatus']['analects-217']['alignments']={}
+                  page.get_by_label('Backup JSON',exact=True).fill(json.dumps(bad,ensure_ascii=False))
+                  btn('Validate backup').click()
+                  expect(page.get_by_text('Invalid archive section: researchApparatus.',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)==baseline
+                  page.get_by_label('Choose backup JSON',exact=True).set_input_files({'name':'complete.json','mimeType':'application/json','buffer':backup.encode('utf-8')})
+                  expect(page.get_by_text('Backup validated. No changes have been made.',exact=True)).to_be_visible()
+                  expect(btn('Restore validated archive')).to_be_disabled()
+                  minimal={'version':1,'attempt':'Replacement test','submitted':False,'hints':[],'saved':None,'custom':None}
+                  page.get_by_label('Backup JSON',exact=True).fill(json.dumps(minimal))
+                  btn('Validate backup').click()
+                  expect(btn('Restore validated archive')).to_be_disabled()
+                  page.get_by_role('checkbox',name='Replace the current Classical archive with this backup.').check()
+                  btn('Restore validated archive').click()
+                  expect(page.get_by_text('Classical archive restored. Previous saved archive retained as a recovery copy.',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)==minimal
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key+'-pre-restore'))",KEY)==baseline
+                  btn('Validate previous saved archive').click()
+                  expect(page.get_by_text('Backup validated. No changes have been made.',exact=True)).to_be_visible()
+                  page.get_by_role('checkbox',name='Replace the current Classical archive with this backup.').check()
+                  btn('Restore validated archive').click()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)==baseline
+                  page.get_by_label('Chinese reading size',exact=True).select_option('large')
+                  page.get_by_role('checkbox',name='Compact workspace navigation').check()
+                  page.get_by_label('Classical workspace selector',exact=True).select_option('scholar')
+                  page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+                  expect(page.get_by_role('heading',name='Famine relief and repatriation',exact=True)).to_be_visible()
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  page.get_by_label('Classical workspace selector',exact=True).select_option('archive')
+                  expect(page.get_by_label('Chinese reading size',exact=True)).to_have_value('large')
+                  expect(page.get_by_role('checkbox',name='Compact workspace navigation')).to_be_checked()
+                  page.get_by_role('checkbox',name='Compact workspace navigation').uncheck()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).scholarNotes",KEY)==baseline['scholarNotes']
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert page.evaluate("localStorage.getItem('athenaeum-classical-desk-v1')")=='original-classical-sentinel'
+                  assert not errors, errors
+                  print('v0.8.1 full archive roundtrip, invalid backup rejection, confirmed replacement, rollback, preferences and isolation passed',size,flush=True)
                   context.close()
               browser.close()
           PY
