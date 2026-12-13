@@ -892,6 +892,121 @@ const ClassicalDossier=({data,persist})=>{
     </section>;
 };
 
+
+/* v0.4: philological apparatus. Source transcription is immutable; readings,
+   normalized display, annotations and bibliographic records are separate. */
+const PHILO_PASSAGES = [
+    {id:'justice-1907',title:classicalGuided.title,...classicalGuided,url:classicalSourceURL(classicalGuided)},
+    {id:'cangue-reform',title:'Reform of the cangue',...classicalTransfer,url:classicalSourceURL(classicalTransfer)},
+    ...CLASSICAL_LIBRARY
+];
+const PHILO_VARIANTS = [
+    {passage:'maizhu-relief',original:'来',normalized:'來',note:'The online transcription uses 来 in 俟来春. The modern traditional display uses 來. This is a display substitution, not proof of the original manuscript’s character form.'},
+    {passage:'justice-1907',original:'併',normalized:'并',note:'The source has 省併. 并 is a possible modern simplified display equivalent here, not a proposed correction; 併 is retained in the traditional reading.'}
+];
+const PHILO_GLOSSARY = [
+    {term:'若',passage:'justice-1907',quote:'若以省併繁文之故',sense:'Introduces a hypothetical premise: if.',caution:'Elsewhere 若 can have other functions, including comparison or reference to a person.'},
+    {term:'以…之故',passage:'justice-1907',quote:'以省併繁文之故',sense:'For the reason of / on account of simplifying the regulations.',caution:'Do not translate every 以 as an instrumental “by means of”.'},
+    {term:'情法',passage:'justice-1907',quote:'情法不得其平',sense:'The relation between circumstances or human considerations and legal norms in this argument.',caution:'A contextual gloss, not a claim that this compound has a single universal legal definition.'},
+    {term:'如',passage:'cangue-reform',quote:'如謂脫逃堪虞',sense:'Introduces a possible objection: if it is argued that…',caution:'The actor of 謂 is not explicit.'},
+    {term:'習藝所',passage:'cangue-reform',quote:'設立罪犯習藝所',sense:'An institution for prisoners to learn trades or practical skills.',caution:'The exact organisation of such institutions requires additional historical sources.'},
+    {term:'無以',passage:'lin-1839-trade',quote:'則無以為命',sense:'To have no means by which to sustain life.',caution:'Distinguish the construction 無以 + verb from a simple negation.'},
+    {term:'微臣',passage:'yongzheng-personal-responsibility',quote:'但以微〈臣〉之故',sense:'A deferential first-person designation used by the memorialist.',caution:'Brackets around 臣 belong to the transcription convention.'},
+    {term:'天心',passage:'yongzheng-personal-responsibility',quote:'費天心',sense:'In context, a respectful reference to the emperor’s mental attention.',caution:'Not a general definition for all occurrences of 天心.'},
+    {term:'按口',passage:'maizhu-relief',quote:'按口賑恤',sense:'According to the number of persons; per person.',caution:'The excerpt does not specify the quantity or accounting procedure.'},
+    {term:'咨送回籍',passage:'maizhu-relief',quote:'俟来春一體咨送回籍',sense:'Arrange through official communication for people to be sent back to their place of registration.',caution:'The exact administrative procedure is not recoverable from this fragment alone.'}
+];
+const PHILO_EMPTY=()=>({readings:{},references:[]});
+const philoState=data=>data.philology&&typeof data.philology==='object'&&!Array.isArray(data.philology)?{...PHILO_EMPTY(),...data.philology}:PHILO_EMPTY();
+const philoPassage=id=>PHILO_PASSAGES.find(p=>p.id===id);
+const philoStripPunctuation=t=>t.replace(/[\s，。；：、？！,.!?;:…]/gu,'');
+const philoValidReading=(original,reading)=>philoStripPunctuation(original)===philoStripPunctuation(reading);
+const philoSafeURL=value=>{try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)?u.href:'';}catch{return '';}};
+const PhiloSource=({entry})=><div style={{fontSize:14}}>
+    <p><strong>Source transcription:</strong> <a href={entry.url} target="_blank" rel="noreferrer" style={{color:'#fda4af'}}>{entry.work}</a></p>
+    <p>{entry.locator}</p><p style={{color:'#a8a29e'}}>Online transcription checked; original edition not collated.</p>
+</div>;
+const PhilologicalWorkbench=({data,persist})=>{
+    const [tab,setTab]=useState('variants');
+    const [passageId,setPassageId]=useState('maizhu-relief');
+    const [display,setDisplay]=useState(false);
+    const [query,setQuery]=useState('');
+    const [punctuation,setPunctuation]=useState('');
+    const [interpretation,setInterpretation]=useState('');
+    const [status,setStatus]=useState('');
+    const [reference,setReference]=useState({title:'',author:'',year:'',locator:'',url:'',note:'',kind:'Book / article'});
+    const [editing,setEditing]=useState('');
+    const state=philoState(data);
+    const entry=philoPassage(passageId);
+    const readings=state.readings[passageId]||[];
+    const variants=PHILO_VARIANTS.filter(v=>v.passage===passageId);
+    const glosses=PHILO_GLOSSARY.filter(g=>[g.term,g.sense,g.quote,g.caution].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+    const save=patch=>persist({philology:{...state,...patch}});
+    const selectPassage=id=>{setPassageId(id);setDisplay(false);setPunctuation('');setInterpretation('');setStatus('');};
+    const saveReading=()=>{
+        if(!punctuation.trim()||!interpretation.trim()||!philoValidReading(entry.text,punctuation)){setStatus('Keep the exact source characters. Change only punctuation or spacing, and enter an interpretation.');return;}
+        save({readings:{...state.readings,[passageId]:[...readings,{id:dossierNewId(),text:punctuation,interpretation:interpretation.trim(),at:new Date().toISOString()}]}});setPunctuation('');setInterpretation('');setStatus('Alternative reading saved without altering the source.');
+    };
+    const resetReference=()=>{setReference({title:'',author:'',year:'',locator:'',url:'',note:'',kind:'Book / article'});setEditing('');};
+    const saveReference=e=>{
+        e.preventDefault();
+        if(!reference.title.trim()||!reference.locator.trim()||(reference.url.trim()&&!philoSafeURL(reference.url.trim()))){setStatus('Enter a title and locator. Optional URLs must begin with http or https.');return;}
+        const previous=state.references.find(r=>r.id===editing);
+        const item={...reference,id:previous?.id||dossierNewId(),title:reference.title.trim(),locator:reference.locator.trim(),url:reference.url.trim(),createdAt:previous?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),verified:false};
+        save({references:previous?state.references.map(r=>r.id===item.id?item:r):[...state.references,item]});resetReference();setStatus('Personal reference saved; not independently verified.');
+    };
+    const exportWorkbench=()=>{
+        const lines=['PHILOLOGICAL WORKBENCH','Source transcriptions remain unchanged. Alternative readings and personal references are learner-authored.',''];
+        PHILO_PASSAGES.forEach(p=>{lines.push(p.title,p.work,p.locator,p.url,'TRANSCRIPTION: '+p.text,'EDITORIAL READING: '+p.punctuation);PHILO_VARIANTS.filter(v=>v.passage===p.id).forEach(v=>lines.push('DISPLAY VARIANT: '+v.original+' → '+v.normalized+' — '+v.note));(state.readings[p.id]||[]).forEach(r=>lines.push('PERSONAL PUNCTUATION: '+r.text,'INTERPRETATION: '+r.interpretation));lines.push('');});
+        lines.push('PERSONAL BIBLIOGRAPHY (unverified entries)');
+        state.references.forEach(r=>lines.push([r.kind,r.author,r.title,r.year,r.locator,r.url,r.note].filter(Boolean).join(' | ')));
+        classicalDownload(lines.join('\n'),'classical-philological-workbench.txt');
+    };
+    return <section style={classicalCard}>
+        <h2>Philological workbench</h2>
+        <p>Keep the transcription, editorial reading, contextual gloss and personal interpretation distinct.</p>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[['variants','Character variants'],['glossary','Contextual glossary'],['readings','Alternative readings'],['sources','Source catalogue']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setStatus('');}}>{label}</ClassicalButton>)}</div>
+        {(tab==='variants'||tab==='readings')&&<><label>Philological passage<select aria-label="Philological passage" style={classicalField} value={passageId} onChange={e=>selectPassage(e.target.value)}>{PHILO_PASSAGES.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label><PhiloSource entry={entry}/></>}
+        {tab==='variants'&&<>
+            <h3>Transcription (unaltered)</h3><ClassicalChinese>{entry.text}</ClassicalChinese>
+            {variants.length?<><label style={{display:'block'}}><input type="checkbox" checked={display} onChange={e=>setDisplay(e.target.checked)}/> Show alternate character display</label>
+                {display&&<><h3>Alternate display — not a transcription</h3><ClassicalChinese>{variants.reduce((t,v)=>t.split(v.original).join(v.normalized),entry.text)}</ClassicalChinese></>}
+                {variants.map(v=><div key={v.original} style={{marginTop:12}}><strong>{v.original} → {v.normalized}</strong><p>{v.note}</p></div>)}</>:<p>No curated variants recorded for this excerpt. This does not establish that the source has no variants.</p>}
+        </>}
+        {tab==='glossary'&&<>
+            <h3>Contextual historical glossary</h3><p>Curated editorial glosses tied to the attested passages; not a comprehensive dictionary or quotations from a published dictionary.</p>
+            <label>Search terms or meanings<input aria-label="Search contextual glossary" value={query} onChange={e=>setQuery(e.target.value)} style={classicalField}/></label>
+            <p role="status">{glosses.length} entries</p>
+            {glosses.map(g=><article key={g.term} style={{borderTop:'1px solid #44403c',padding:'10px 0'}}><h3 lang="zh-Hant">{g.term}</h3><ClassicalChinese>{g.quote}</ClassicalChinese><p>{g.sense}</p><p><strong>Reading caution:</strong> {g.caution}</p><PhiloSource entry={philoPassage(g.passage)}/></article>)}
+            <p>External lookup: <a href="https://www.zdic.net/" target="_blank" rel="noreferrer" style={{color:'#fda4af'}}>漢典</a> · consult the relevant sense and its historical examples independently.</p>
+        </>}
+        {tab==='readings'&&<>
+            <h3>Unpunctuated transcription</h3><ClassicalChinese>{entry.text}</ClassicalChinese>
+            <h3>Existing editorial reading</h3><ClassicalChinese>{entry.punctuation}</ClassicalChinese>
+            <ClassicalButton onClick={()=>{setPunctuation(entry.punctuation);setStatus('');}}>Use editorial reading as starting point</ClassicalButton>
+            <label>Alternative punctuation<textarea aria-label="Alternative punctuation" style={classicalField} rows={3} value={punctuation} onChange={e=>setPunctuation(e.target.value)}/></label>
+            <label>Alternative interpretation<textarea aria-label="Alternative interpretation" style={classicalField} rows={3} value={interpretation} onChange={e=>setInterpretation(e.target.value)}/></label>
+            {punctuation&&!philoValidReading(entry.text,punctuation)&&<p role="alert">Source characters differ. Only punctuation and whitespace may change.</p>}
+            <ClassicalButton disabled={!punctuation.trim()||!interpretation.trim()||!philoValidReading(entry.text,punctuation)} onClick={saveReading}>Save alternative reading</ClassicalButton>
+            {readings.map(r=><article key={r.id} style={{borderTop:'1px solid #44403c',padding:'12px 0'}}><h4>Personal reading</h4><ClassicalChinese>{r.text}</ClassicalChinese><p>{r.interpretation}</p><ClassicalButton onClick={()=>save({readings:{...state.readings,[passageId]:readings.filter(x=>x.id!==r.id)}})}>Remove alternative reading</ClassicalButton></article>)}
+        </>}
+        {tab==='sources'&&<>
+            <h3>Curated source catalogue</h3>
+            {PHILO_PASSAGES.map(p=><details key={p.id} style={{marginBottom:12}}><summary>{p.title} · {p.work}</summary><PhiloSource entry={p}/></details>)}
+            <p>Reserved recall material is deliberately omitted from this catalogue until its exercise is opened.</p>
+            <h3>Personal bibliography</h3><p>Record books, editions, articles, archival items or dictionary entries with a page or other locator. Personal entries are not automatically verified.</p>
+            <form onSubmit={saveReference}>
+                <label>Reference type<select aria-label="Reference type" style={classicalField} value={reference.kind} onChange={e=>setReference({...reference,kind:e.target.value})}>{['Book / article','Edition / transcription','Archival item','Dictionary entry','Other'].map(x=><option key={x}>{x}</option>)}</select></label>
+                {[['title','Reference title'],['author','Author / editor'],['year','Publication year'],['locator','Page / folio / locator'],['url','Reference URL (optional)'],['note','Reference note']].map(([key,label])=><label key={key}>{label}<input aria-label={label} required={key==='title'||key==='locator'} style={classicalField} value={reference[key]} onChange={e=>setReference({...reference,[key]:e.target.value})}/></label>)}
+                <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="submit" style={classicalBtn}>{editing?'Update personal reference':'Save personal reference'}</button>{editing&&<ClassicalButton onClick={resetReference}>Cancel reference edit</ClassicalButton>}</div>
+            </form>
+            {state.references.map(r=><article key={r.id} style={{borderTop:'1px solid #44403c',marginTop:12,paddingTop:12}}><h4>{r.title}</h4><p>{[r.author,r.year,r.locator].filter(Boolean).join(' · ')}</p>{philoSafeURL(r.url)&&<a href={philoSafeURL(r.url)} target="_blank" rel="noreferrer" style={{color:'#fda4af'}}>Open personal reference</a>}<p>{r.note}</p><p style={{color:'#a8a29e'}}>Learner-supplied · unverified</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><ClassicalButton onClick={()=>{setEditing(r.id);setReference({title:r.title,author:r.author,year:r.year,locator:r.locator,url:r.url,note:r.note,kind:r.kind});}}>Edit personal reference</ClassicalButton><ClassicalButton onClick={()=>{save({references:state.references.filter(x=>x.id!==r.id)});if(editing===r.id)resetReference();}}>Remove personal reference</ClassicalButton></div></article>)}
+        </>}
+        {status&&<p role="status">{status}</p>}
+        <div style={{marginTop:16}}><ClassicalButton onClick={exportWorkbench}>Export philological workbench (.txt)</ClassicalButton></div>
+    </section>;
+};
+
 const ClassicalDesk = ({view,navigate}) => {
     const [initial] = useState(classicalRead);
     const [data,setData] = useState(initial.data);
@@ -944,9 +1059,9 @@ const ClassicalDesk = ({view,navigate}) => {
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
         <nav aria-label="Classical workspaces" style={{display:'flex',flexWrap:'wrap',gap:8,margin:'12px 0 18px'}}>
-            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['dossier','Reading dossiers'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
+            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['dossier','Reading dossiers'],['philology','Philological workbench'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
         </nav>
-        {panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel} data={data} persist={persist} mode={panel}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel} data={data} persist={persist} mode={panel}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -3118,7 +3233,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.3 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.4 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
