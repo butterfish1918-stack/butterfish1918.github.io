@@ -267,6 +267,56 @@ if(rawPath){
  const augmented=evaluateBoundaries(rawModel,sets.dev,frozenDecoder);
  report.rawCorpusExperiment={scope:'development only; unlabeled character evidence, not additional annotated examples; exact overlap exclusions only',source:raw.source,sourceStats:raw.stats,baseline:base,augmented,deltaF1:augmented.f1-base.f1};
 }else report.rawCorpusExperiment={status:'not-run',reason:'No bulk statistics report supplied'};
+// v36: teacher-generated boundary labels are an optional research input, never gold.
+// Keep original word counts and decoder configuration fixed for a matched comparison.
+const teacherPath=process.env.ATHENAEUM_TEACHER_LABELS;
+if(teacherPath){
+ const teacherReport=JSON.parse(fs.readFileSync(process.env.ATHENAEUM_TEACHER_REPORT,'utf8'));
+ assert.equal(teacherReport.format,'athenaeum-teacher-annotation-research');
+ assert.equal(teacherReport.schema,1);
+ assert.equal(teacherReport.teachers.model,'zh_core_web_sm 3.8.0');
+ assert.equal(teacherReport.teachers.jieba,'0.42.1');
+ assert.equal(teacherReport.source.license,'CC BY 2.0 FR');
+ const rawRows=fs.readFileSync(teacherPath,'utf8').trim().split(/\r?\n/).map(JSON.parse);
+ assert.equal(rawRows.length,teacherReport.stats.accepted);
+ assert(rawRows.length>0&&rawRows.length<=100000);
+ const ids=new Set();
+ const extra=rawRows.map(row=>{
+  assert.equal(row.source,'tatoeba');
+  assert.equal(row.boundaryEvidence,'exact-span agreement: spacy+ jieba');
+  assert.equal(row.offsetUnit,'Unicode code point');
+  assert(/^\d+$/.test(row.sourceId)&&!ids.has(row.sourceId));ids.add(row.sourceId);
+  assert(Array.isArray(row.tokens)&&row.tokens.length>0);
+  let at=0;
+  const tokens=row.tokens.map(t=>{
+   assert(typeof t.form==='string'&&t.form.length>0);
+   assert.equal(t.start,at);at+=[...t.form].length;assert.equal(t.end,at);
+   return {form:t.form};
+  });
+  return {id:'teacher-'+row.sourceId,tokens,multiword:false};
+ });
+ const reserved=[...dev,...test,...(cflFile?parse(fs.readFileSync(cflFile,'utf8')):[])];
+ for(const name of ['benchmark.json','cue-guardrails.json']){
+  for(const c of JSON.parse(read('tests/'+name)).cases)reserved.push({tokens:[{form:c.text}]});
+ }
+ const merged=mergeTraining(train,extra,reserved);
+ assert(merged.stats.accepted>0,'No eligible teacher labels');
+ // Deterministic sample by content hash, not input ordering; no label-quality claim.
+ const {createHash}=await import('node:crypto');
+ const digest=s=>createHash('sha256').update(signature(s)).digest('hex');
+ const ordered=merged.accepted.map(s=>({s,key:digest(s)})).sort((a,b)=>a.key.localeCompare(b.key)).map(x=>x.s);
+ const baseline=evaluateBoundaries(frozenModel,sets.dev,frozenDecoder);
+ const candidates=[];
+ for(const cap of [1000,4000]){
+  const pseudo=ordered.slice(0,cap);
+  // Gold repeated twice to reduce the influence of noisy pseudo-labels.
+  // Fixed decoder and count tables isolate supervision from lexical frequency expansion.
+  const student=trainBoundaries([...train,...train,...pseudo],counts,index.terms,frozenCfg);
+  candidates.push({cap,pseudoSentences:pseudo.length,goldSentences:train.length,goldRepetitions:2,result:evaluateBoundaries(student,sets.dev,frozenDecoder)});
+ }
+ const matchedControl=trainBoundaries([...train,...train],counts,index.terms,frozenCfg);
+ report.teacherStudentExperiment={scope:'development only; research pseudo-labels; no additional sense or grammar supervision; no release or independent accuracy claim',source:teacherReport.source,teachers:teacherReport.teachers,screen:merged.stats,baseline,matchedGoldRepetitionControl:evaluateBoundaries(matchedControl,sets.dev,frozenDecoder),candidates};
+}else report.teacherStudentExperiment={status:'not-run',reason:'No teacher annotation artifact supplied'};
 report.targets={segmentationF1:.95,contextualSensePrecision:.95,contextualSenseCoverageFloor:.9,independentEvaluationRequired:true};
 console.log('CORPUS_EVALUATION '+JSON.stringify(report));
 if(process.env.CORPUS_REPORT)fs.writeFileSync(process.env.CORPUS_REPORT,JSON.stringify(report,null,2)+'\n');
