@@ -451,6 +451,178 @@ const getStreakWatermark = (streak = 0) => {
     return { text: null, bgClass: "" };
 }
 
+
+/* Classical Desk v1: isolated local archive; no dependency on Mandarin/Firebase.
+   Inline component because the static Pages runner compiles only App.jsx. */
+const CLASSICAL_KEY = 'athenaeum-classical-desk-v1';
+const classicalGuided = {
+    title: 'A question of penal reform',
+    work: '法部奏核議大學士張奏虛擬死罪人犯變通辦理摺',
+    locator: '光緒三十三年十月初三日奉旨依議 (1907); opening report of 張之洞’s argument, beginning 若以省併繁文之故.',
+    context: 'The Ministry of Justice reports Zhang Zhidong’s objection to abolishing nominal capital sentences that were in practice commuted. This fragment is his reported argument, not the ministry’s final ruling.',
+    text: '若以省併繁文之故竟除虛擬死罪之條則不獨情法不得其平',
+    punctuation: '若以省併繁文之故，竟除虛擬死罪之條，則不獨情法不得其平……',
+    grammar: '若 introduces a hypothetical condition; 則 introduces its consequence. 以…之故 means “for the sake of / because of …”. The authorities making the legal change are the implicit subject of 除. 情法 is the subject of 不得其平. 不獨 anticipates a further consequence in the omitted continuation.',
+    modern: '如果只是為了簡化繁瑣的規定，就乾脆取消名義上判處死刑的條文，那麼不僅情理和法律無法得到公平的權衡……',
+    translation: 'If, for the sake of simplifying cumbersome regulations, the provisions for nominal capital sentences were abolished altogether, then not only would the balance between circumstances and law be lost…',
+    construction: '若 / 如 … 則 … (conditional → consequence)'
+};
+const classicalTransfer = {
+    work: '法部奏議覆變通枷號並除去苛刑摺',
+    locator: '光緒三十二年十一月初三日 (1906), date of referral cited at the beginning; report of 孫寶琦’s proposal, beginning 如謂脫逃堪虞.',
+    context: 'The Ministry of Justice responds to Sun Baoqi’s proposal to reform cangue punishment; this clause is part of the proposal quoted by the ministry.',
+    text: '如謂脫逃堪虞則各省均宜仿照天津保定設立罪犯習藝所',
+    punctuation: '如謂脫逃堪虞，則各省均宜仿照天津、保定設立罪犯習藝所。',
+    feedback: '如, like 若 in the first passage, introduces a hypothetical premise. 謂 has an implicit subject (someone raising an objection); 脫逃堪虞 is what that person considers a risk. 則 introduces the proposed response, with 各省 as its subject. The first passage uses this structure to warn of a consequence; the second answers a possible objection with a recommendation.',
+    translation: 'If it is argued that escape is a cause for concern, then all provinces should follow the example of Tianjin and Baoding and establish workshops for prisoners to learn trades.'
+};
+const classicalSourceURL = passage => 'https://zh.wikisource.org/' + (passage === classicalGuided ? 'wiki/' : 'zh/') + encodeURIComponent(passage.work);
+const classicalSourceNote = 'Wording checked against indexed Wikisource transcriptions, 13 December 2026. Direct page retrieval unavailable; no manuscript or printed-edition collation. Punctuation and readings are editorial, not part of the transcription.';
+const classicalEmpty = () => ({version:1, attempt:'', submitted:false, hints:[], saved:null, custom:null});
+const classicalRead = () => {
+    try {
+        const raw = localStorage.getItem(CLASSICAL_KEY);
+        if (!raw) return {data:classicalEmpty(), error:''};
+        const data = JSON.parse(raw);
+        if (data.version !== 1 || typeof data.attempt !== 'string' || !Array.isArray(data.hints) ||
+            (data.saved && typeof data.saved.attempt !== 'string') ||
+            (data.custom && (!Array.isArray(data.custom.hints) || typeof data.custom.attempt !== 'string'))) throw Error('Invalid archive');
+        return {data, error:''};
+    } catch {
+        return {data:classicalEmpty(), error:'Classical archive could not be read. Existing data will not be overwritten. Export new notes before leaving.'};
+    }
+};
+const classicalBtn = {border:'1px solid #57534e', background:'#1c1917', color:'#f5f5f4', padding:'10px 14px', borderRadius:4, minHeight:44, maxWidth:'100%', whiteSpace:'normal'};
+const classicalField = {width:'100%', padding:10, fontSize:16, minHeight:44, resize:'vertical', display:'block', margin:'5px 0 12px'};
+const classicalCard = {border:'1px solid #44403c', borderRadius:6, background:'#161314', padding:'clamp(12px, 3vw, 24px)', marginBottom:16, minWidth:0};
+const classicalText = {fontSize:'clamp(23px, 4vw, 32px)', lineHeight:1.9, whiteSpace:'pre-wrap', overflowWrap:'anywhere', margin:'12px 0'};
+const ClassicalButton = ({children,...props}) => <button type="button" style={{...classicalBtn,opacity:props.disabled?.valueOf() ? .45 : 1}} {...props}>{children}</button>;
+const ClassicalSource = ({passage}) => <div style={{fontSize:14,overflowWrap:'anywhere'}}>
+    <strong>Source: </strong><a style={{color:'#fda4af',textDecoration:'underline'}} href={classicalSourceURL(passage)} target="_blank" rel="noreferrer">{passage.work}</a>
+    <p>{passage.locator}</p><p style={{color:'#b8b0aa'}}>{classicalSourceNote}</p>
+</div>;
+const ClassicalChinese = ({children}) => <p lang="zh-Hant" className="font-cn" style={classicalText}>{children}</p>;
+const classicalDownload = (text, filename) => {
+    const url = URL.createObjectURL(new Blob([text], {type:'text/plain;charset=utf-8'}));
+    const a = document.createElement('a'); a.href=url; a.download=filename;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url),1000);
+};
+const ClassicalDesk = ({view,navigate}) => {
+    const [initial] = useState(classicalRead);
+    const [data,setData] = useState(initial.data);
+    const current = useRef(initial.data);
+    const [error,setError] = useState(initial.error);
+    const [note,setNote] = useState(initial.data.saved?.note || '');
+    const [authoring,setAuthoring] = useState(false);
+    const [draft,setDraft] = useState({title:'',source:'',text:'',hint1:'',hint2:''});
+    const [audioStatus,setAudioStatus] = useState('');
+    const speech = useRef(null);
+    useEffect(() => () => {if (speech.current) window.speechSynthesis?.cancel();},[]);
+    const persist = patch => {
+        const next = {...current.current,...patch}; current.current=next; setData(next);
+        if (initial.error) return;
+        try {localStorage.setItem(CLASSICAL_KEY,JSON.stringify(next));setError('');}
+        catch {setError('Local save failed. Changes are on screen only; export your notes before leaving.');}
+    };
+    const playModern = () => {
+        if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {setAudioStatus('Speech synthesis unavailable.');return;}
+        const voices=window.speechSynthesis.getVoices().filter(v=>/^(zh|cmn)(-|_|$)/i.test(v.lang));
+        if (!voices.length) {setAudioStatus('No Mandarin voice available. Install or enable one in your browser or operating system.');return;}
+        window.speechSynthesis.cancel();
+        const u=new SpeechSynthesisUtterance(classicalGuided.modern);
+        u.voice=voices.find(v=>/^(zh|cmn)[-_](TW|CN)/i.test(v.lang)) || voices[0];
+        u.lang=u.voice.lang;u.rate=.85;speech.current=u;
+        u.onend=()=>{speech.current=null;setAudioStatus('Playback finished.');};
+        u.onerror=()=>{speech.current=null;setAudioStatus('Playback stopped or unavailable.');};
+        setAudioStatus('Playing modern Mandarin paraphrase…');window.speechSynthesis.speak(u);
+    };
+    const custom=data.custom;
+    const startAuthoring=()=>{
+        setDraft(custom?{title:custom.title,source:custom.source,text:custom.text,hint1:custom.hint1,hint2:custom.hint2}:{title:'',source:'',text:'',hint1:'',hint2:''});setAuthoring(true);
+    };
+    const saveCustom=e=>{
+        e.preventDefault();
+        if (Object.values(draft).some(v=>!v.trim())) return;
+        const unchanged=custom && Object.keys(draft).every(k=>draft[k]===custom[k]);
+        persist({custom:unchanged?custom:{...draft,attempt:'',submitted:false,hints:[]}});setAuthoring(false);
+    };
+    const exportCustom=()=>classicalDownload([custom.title,'Source: '+custom.source,'Status: learner-supplied; not independently verified.','','TRANSCRIPTION (as entered)',custom.text,'','MANUAL ANNOTATIONS','Hint 1: '+custom.hint1,'Hint 2: '+custom.hint2,'','INITIAL READING',custom.attempt||'(not yet attempted)'].join('\n'),'classical-passage.txt');
+    const toggleHint=i=>persist({hints:data.hints.includes(i)?data.hints.filter(x=>x!==i):[...data.hints,i]});
+    const review=view==='classical-review';
+    return <main aria-label={review?'Classical review':'Classical Desk'} style={{width:'100%',maxWidth:850,margin:'0 auto',padding:'clamp(12px, 4vw, 32px)',overflowWrap:'anywhere',lineHeight:1.6}}>
+        <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:16}}>
+            <ClassicalButton onClick={()=>navigate(review?'pain':'reader')}>{review?'Back to Mandarin PAIN':'Back to Mandarin reader'}</ClassicalButton>
+            <ClassicalButton onClick={()=>navigate(review?'classical-reader':'classical-review')}>{review?'Open Classical Desk':'Open Classical review in PAIN'}</ClassicalButton>
+        </div>
+        <h1 className="font-heading" style={{color:'#f5f5f4',fontSize:30,margin:'0 0 6px'}}>{review?'PAIN · Classical review':'Athenaeum · Classical Desk'}</h1>
+        <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
+        {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
+        {review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+            <section style={classicalCard}>
+                <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
+                <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
+                <ClassicalChinese>{classicalTransfer.text}</ClassicalChinese>
+                <label>Your review attempt<textarea aria-label="Your review attempt" style={classicalField} rows={4} value={data.saved.attempt} readOnly={data.saved.feedback} onChange={e=>persist({saved:{...data.saved,attempt:e.target.value}})}/></label>
+                {!data.saved.feedback && <ClassicalButton disabled={!data.saved.attempt.trim()} onClick={()=>persist({saved:{...data.saved,feedback:true,reviewedAt:new Date().toISOString()}})}>Reveal feedback</ClassicalButton>}
+                {data.saved.feedback && <div aria-label="Transfer feedback" style={{marginTop:18}}>
+                    <h3>Editorial reading and comparison</h3><ClassicalChinese>{classicalTransfer.punctuation}</ClassicalChinese>
+                    <p>{classicalTransfer.translation}</p><p>{classicalTransfer.feedback}</p>
+                    <p><strong>Original construction: </strong>{classicalGuided.construction}</p>
+                    <ClassicalChinese>{classicalGuided.text}</ClassicalChinese>
+                    <p><strong>Your saved difficulty: </strong>{data.saved.note}</p>
+                    <p><strong>Your first reading: </strong>{data.attempt}</p>
+                    <p>{classicalTransfer.context}</p><ClassicalSource passage={classicalTransfer}/><ClassicalSource passage={classicalGuided}/>
+                    <p role="status">Review completed (not scored automatically).</p>
+                </div>}
+            </section>):<>
+            <section style={classicalCard}>
+                <h2>{classicalGuided.title}</h2><p>{classicalGuided.context}</p>
+                <ClassicalChinese>{classicalGuided.text}</ClassicalChinese>
+                <p style={{fontSize:14}}>Excerpt ends mid-argument; editorial punctuation withheld. The source link contains the full text and may reveal answers.</p>
+                <ClassicalSource passage={classicalGuided}/>
+                <label>Your initial reading<textarea aria-label="Your initial reading" rows={4} style={classicalField} value={data.attempt} readOnly={data.submitted} onChange={e=>persist({attempt:e.target.value})}/></label>
+                {!data.submitted?<ClassicalButton disabled={!data.attempt.trim()} onClick={()=>persist({submitted:true})}>Record unaided reading</ClassicalButton>:<>
+                    <p role="status">Initial reading recorded. Reveal any layer in any order.</p>
+                    {['Editorial punctuation / clause breaks','Grammar and omitted subjects','Modern Mandarin paraphrase and translation'].map((label,i)=><div key={label} style={{marginTop:12}}>
+                        <ClassicalButton aria-expanded={data.hints.includes(i)} onClick={()=>toggleHint(i)}>{data.hints.includes(i)?'Hide ':'Reveal '}{label}</ClassicalButton>
+                        {data.hints.includes(i) && <div style={{padding:'8px 0'}}>
+                            {i===0 && <ClassicalChinese>{classicalGuided.punctuation}</ClassicalChinese>}
+                            {i===1 && <p>{classicalGuided.grammar}</p>}
+                            {i===2 && <><p lang="zh-Hant" style={{fontSize:21}}>{classicalGuided.modern}</p><p>{classicalGuided.translation}</p><ClassicalButton onClick={playModern}>Play modern Mandarin paraphrase</ClassicalButton>{audioStatus && <p role="status">{audioStatus}</p>}</>}
+                        </div>}
+                    </div>)}
+                    <div style={{marginTop:22,borderTop:'1px solid #44403c',paddingTop:16}}>
+                        <h3>Save this for another text</h3><p>Selected clause: <span lang="zh-Hant">{classicalGuided.text}</span></p><p>Construction: {classicalGuided.construction}</p>
+                        <label>What tripped you up?<textarea aria-label="What tripped you up?" value={note} rows={2} style={classicalField} onChange={e=>setNote(e.target.value)}/></label>
+                        <ClassicalButton disabled={!note.trim()} onClick={()=>persist({saved:{attempt:'',feedback:false,...data.saved,note:note.trim(),construction:classicalGuided.construction,sourceId:'justice-1907',transferId:'cangue-reform'}})}>Save this for another text</ClassicalButton>
+                        {data.saved && <p role="status">Saved for Classical review in PAIN. {data.saved.feedback?'Review completed.':'An unseen passage is ready.'}</p>}
+                    </div>
+                </>}
+            </section>
+            <section style={classicalCard}>
+                <h2>Your own passage</h2>
+                {!authoring && <ClassicalButton onClick={startAuthoring}>{custom?'Edit passage and annotations':'Paste a passage'}</ClassicalButton>}
+                {authoring && <form onSubmit={saveCustom} style={{marginTop:12}}>
+                    {[['title','Title',false],['source','Source link or note',false],['text','Transcription (preserved as entered)',true],['hint1','Manual hint 1',true],['hint2','Manual hint 2',true]].map(([key,label,multiline])=><label key={key} style={{display:'block',marginBottom:12}}>{label}
+                        {multiline?<textarea required aria-label={label} rows={key==='text'?5:2} style={classicalField} value={draft[key]} onChange={e=>setDraft({...draft,[key]:e.target.value})}/>:<input required aria-label={label} style={classicalField} value={draft[key]} onChange={e=>setDraft({...draft,[key]:e.target.value})}/>}
+                    </label>)}
+                    {custom && <p>Editing the passage or annotations resets its personal reading attempt.</p>}
+                    <div style={{display:'flex',flexWrap:'wrap',gap:8}}><button type="submit" style={classicalBtn}>Save passage</button><ClassicalButton onClick={()=>setAuthoring(false)}>Cancel</ClassicalButton></div>
+                </form>}
+                {custom && !authoring && <>
+                    <h3>{custom.title}</h3><p>Source: {custom.source} · Learner-supplied, not independently verified</p>
+                    <ClassicalChinese>{custom.text}</ClassicalChinese>
+                    <label>Your passage reading<textarea aria-label="Your passage reading" style={classicalField} rows={3} readOnly={custom.submitted} value={custom.attempt} onChange={e=>persist({custom:{...custom,attempt:e.target.value}})}/></label>
+                    {!custom.submitted?<ClassicalButton disabled={!custom.attempt.trim()} onClick={()=>persist({custom:{...custom,submitted:true}})}>Record passage reading</ClassicalButton>:
+                    [1,2].map(i=><div key={i} style={{marginTop:8}}><ClassicalButton aria-expanded={custom.hints.includes(i)} onClick={()=>persist({custom:{...custom,hints:custom.hints.includes(i)?custom.hints.filter(x=>x!==i):[...custom.hints,i]}})}>{custom.hints.includes(i)?'Hide':'Reveal'} manual hint {i}</ClassicalButton>{custom.hints.includes(i) && <p style={{whiteSpace:'pre-wrap'}}>{custom['hint'+i]}</p>}</div>)}
+                    <div style={{marginTop:12}}><ClassicalButton onClick={exportCustom}>Export passage and notes (.txt)</ClassicalButton></div>
+                </>}
+            </section>
+        </>}
+        {error && <ClassicalButton onClick={()=>classicalDownload(JSON.stringify(data,null,2),'classical-recovery.json')}>Export Classical recovery notes</ClassicalButton>}
+    </main>;
+};
+
 const App = () => {
   // --- UNIFIED STATE ---
   const [user, setUser] = useState(null);
@@ -2564,13 +2736,13 @@ const App = () => {
               <div className="flex bg-stone-900 rounded-sm p-1 border border-stone-800 overflow-x-auto max-w-full">
                  <button 
                     onClick={() => setCurrentAppView('reader')}
-                    className={`px-3 md:px-4 py-1.5 text-[10px] md:text-xs font-body uppercase tracking-widest transition-colors rounded-sm flex items-center gap-2 whitespace-nowrap ${currentAppView === 'reader' ? 'bg-stone-800 text-rose-400 shadow-sm' : 'text-stone-500 hover:text-stone-300'}`}
+                    className={`px-3 md:px-4 py-1.5 text-[10px] md:text-xs font-body uppercase tracking-widest transition-colors rounded-sm flex items-center gap-2 whitespace-nowrap ${(currentAppView === 'reader' || currentAppView === 'classical-reader') ? 'bg-stone-800 text-rose-400 shadow-sm' : 'text-stone-500 hover:text-stone-300'}`}
                  >
                     <Scroll className="w-3 h-3"/> Athenaeum
                  </button>
                  <button 
                     onClick={() => setCurrentAppView('pain')}
-                    className={`px-3 md:px-4 py-1.5 text-[10px] md:text-xs font-body uppercase tracking-widest transition-colors rounded-sm flex items-center gap-2 whitespace-nowrap ${currentAppView === 'pain' ? 'bg-stone-800 text-rose-400 shadow-sm' : 'text-stone-500 hover:text-stone-300'}`}
+                    className={`px-3 md:px-4 py-1.5 text-[10px] md:text-xs font-body uppercase tracking-widest transition-colors rounded-sm flex items-center gap-2 whitespace-nowrap ${(currentAppView === 'pain' || currentAppView === 'classical-review') ? 'bg-stone-800 text-rose-400 shadow-sm' : 'text-stone-500 hover:text-stone-300'}`}
                  >
                     <BrainCircuit className="w-3 h-3"/> PAIN Engine
                  </button>
@@ -2579,7 +2751,7 @@ const App = () => {
 
             <div className="flex items-center gap-3 md:gap-4 flex-wrap justify-end">
               <div className="text-[10px] md:text-xs text-stone-500 font-body uppercase tracking-[0.2em] flex items-center gap-2 mr-0 md:mr-4 hidden sm:flex">
-                 {currentAppView === 'reader' ? 'Extraction' : 'Systematic Torture'}
+                 {currentAppView === 'classical-reader' ? 'Classical Desk' : currentAppView === 'classical-review' ? 'Classical review' : currentAppView === 'reader' ? 'Extraction' : 'Systematic Torture'}
                  <span className={`w-1.5 h-1.5 ${user ? 'bg-emerald-700' : 'bg-amber-700'} rounded-full inline-block shadow-[0_0_5px_rgba(4,120,87,0.8)]`} title={user ? "Cloud sync active" : "Local archive mode"}></span>
                  <span className="text-stone-600">{user ? 'Cloud' : 'Local'}</span>
               </div>
@@ -2590,7 +2762,13 @@ const App = () => {
               <button onClick={() => backupInputRef.current?.click()} className="w-6 h-6 md:w-8 md:h-8 border border-stone-800 bg-zinc-950/80 rounded-sm flex items-center justify-center hover:border-rose-800 hover:text-rose-500 transition-all shrink-0" title="Restore backup"><RotateCcw className="w-4 h-4" /></button>
               <button onClick={toggleScript} className="w-6 h-6 md:w-8 md:h-8 border border-stone-800 bg-zinc-950/80 rounded-sm flex items-center justify-center hover:border-rose-800 hover:text-rose-600 transition-all relative group overflow-hidden shrink-0"><span className="font-cn font-bold z-10 text-xs md:text-sm">{script === 'SC' ? '简' : '繁'}</span></button>
 
-              {currentAppView === 'reader' && activeManuscriptId && (
+              {(currentAppView === 'reader' || currentAppView === 'classical-reader') && (
+                  <button type="button" onClick={() => setCurrentAppView(currentAppView === 'reader' ? 'classical-reader' : 'reader')} style={classicalBtn} aria-pressed={currentAppView === 'classical-reader'}>{currentAppView === 'reader' ? 'Classical Desk' : 'Mandarin reader'}</button>
+               )}
+               {(currentAppView === 'pain' || currentAppView === 'classical-review') && (
+                  <button type="button" onClick={() => setCurrentAppView(currentAppView === 'pain' ? 'classical-review' : 'pain')} style={classicalBtn} aria-pressed={currentAppView === 'classical-review'}>{currentAppView === 'pain' ? 'Classical review' : 'Mandarin PAIN'}</button>
+               )}
+               {currentAppView === 'reader' && activeManuscriptId && (
                 <div className="flex items-center gap-2 flex-wrap justify-end">
                     <button onClick={harvestUnknownWords} className="flex items-center gap-1 md:gap-2 px-3 py-1 border border-stone-800 rounded-sm font-body text-[10px] uppercase tracking-widest transition-all bg-rose-950/20 text-rose-400 hover:bg-rose-900/40 hover:border-rose-800 shadow-[0_0_10px_rgba(225,29,72,0.1)]" title="Extract OOV Elements"><Ghost className="w-3 h-3 md:w-4 md:h-4" /> <span className="hidden sm:inline">Harvest OOV</span></button>
                     <button onClick={() => { setShowSentenceStudy(true); setSentenceIndex(0); setSentenceFlipped(false); }} className="flex items-center gap-1 md:gap-2 px-3 py-1 border border-stone-800 rounded-sm font-body text-[10px] uppercase tracking-widest transition-all bg-black/40 text-stone-400 hover:text-rose-400 hover:border-rose-800" title="Sentence Study"><BookOpen className="w-3 h-3 md:w-4 md:h-4" /> <span className="hidden sm:inline">Sentences</span></button>
@@ -2627,6 +2805,7 @@ const App = () => {
           </header>
 
           {/* ========================================================= */}
+          {(currentAppView === 'classical-reader' || currentAppView === 'classical-review') && <ClassicalDesk key={currentAppView} view={currentAppView} navigate={setCurrentAppView} />}
           {/* ================= HEMISPHERE L: READER ==================== */}
           {/* ========================================================= */}
           {currentAppView === 'reader' && (
