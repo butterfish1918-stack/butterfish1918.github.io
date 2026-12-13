@@ -76,6 +76,14 @@ jobs:
         with:
           name: ORION-Integrated-Desktop-Windows
           path: package-input/integrated
+      - name: Parse release PowerShell scripts before packaging
+        shell: pwsh
+        run: |
+          Get-ChildItem orion-studio/native/release -Filter '*.ps1' | ForEach-Object {
+            $tokens=$null; $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw "$($_.Name): $($errors | Out-String)" }
+          }
       - name: Package and verify Windows candidate
         shell: pwsh
         run: |
