@@ -1445,6 +1445,61 @@ const ExtendedReading=({data,persist})=>{
  <div style={{marginTop:16}}><ClassicalButton onClick={exportCorpus}>Export extended reading record (.txt)</ClassicalButton></div></section>;
 };
 
+
+/* v0.7: manually aligned research apparatus. All imported witnesses are
+   learner-supplied; equality of readings does not establish independent witnesses. */
+const researchState=data=>data.researchApparatus&&typeof data.researchApparatus==='object'&&!Array.isArray(data.researchApparatus)?data.researchApparatus:{};
+const researchEmpty=()=>({witnesses:[],alignments:[]});
+const witnessDraft=()=>({title:'',locator:'',url:'',text:''});
+const alignmentDraft=()=>({base:'',witnessId:'',variant:'',translation:'',note:'',kind:'Translation note'});
+const uniqueOffset=(text,quote)=>{if(!quote.trim())return -1;const i=text.indexOf(quote);return i>=0&&text.indexOf(quote,i+1)===-1?i:-1;};
+const researchCitation=p=>[p.work,p.locator,p.url].filter(Boolean).join(' · ');
+const ResearchApparatus=({data,persist})=>{
+ const [selected,setSelected]=useState(EXTENDED_CORPUS[0].id),[tab,setTab]=useState('witnesses');
+ const [wDraft,setWDraft]=useState(witnessDraft),[draft,setDraft]=useState(alignmentDraft),[editing,setEditing]=useState(''),[query,setQuery]=useState(''),[status,setStatus]=useState('');
+ const all=researchState(data),entry=EXTENDED_CORPUS.find(x=>x.id===selected),record={...researchEmpty(),...all[selected]};
+ const witness=record.witnesses.find(w=>w.id===draft.witnessId);
+ const baseStart=uniqueOffset(entry.text,draft.base),variantStart=witness?uniqueOffset(witness.text,draft.variant):-1;
+ const valid=baseStart>=0&&!!(draft.translation.trim()||draft.note.trim())&&(!draft.witnessId||!!witness&&variantStart>=0);
+ const save=patch=>persist({researchApparatus:{...all,[selected]:{...record,...patch}}});
+ const resetAlignment=()=>{setDraft(alignmentDraft());setEditing('');};
+ const switchDoc=id=>{setSelected(id);setWDraft(witnessDraft());resetAlignment();setStatus('');};
+ const addWitness=e=>{e.preventDefault();if(!wDraft.title.trim()||!wDraft.locator.trim()||!wDraft.text.trim()||(wDraft.url.trim()&&!philoSafeURL(wDraft.url.trim())))return;
+ const w={...wDraft,id:dossierNewId(),title:wDraft.title.trim(),locator:wDraft.locator.trim(),url:wDraft.url.trim(),addedAt:new Date().toISOString()};
+ save({witnesses:[...record.witnesses,w]});setWDraft(witnessDraft());setStatus('Witness saved without modifying the base transcription.');};
+ const addAlignment=e=>{e.preventDefault();if(!valid)return;
+ const prev=record.alignments.find(a=>a.id===editing);
+ const a={...draft,id:prev?.id||dossierNewId(),baseStart,baseEnd:baseStart+draft.base.length,variantStart:witness?variantStart:null,variantEnd:witness?variantStart+draft.variant.length:null,createdAt:prev?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};
+ save({alignments:prev?record.alignments.map(x=>x.id===a.id?a:x):[...record.alignments,a]});resetAlignment();setStatus('Aligned translation or annotation saved.');};
+ const indexed=EXTENDED_CORPUS.flatMap(p=>(all[p.id]?.alignments||[]).map(a=>({p,a,w:all[p.id]?.witnesses?.find(w=>w.id===a.witnessId)}))).filter(({p,a,w})=>[p.title,p.work,a.base,a.translation,a.note,a.kind,a.variant,w?.title].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+ const exportResearch=()=>{const lines=['RESEARCH APPARATUS — '+entry.title,'BASE SOURCE: '+researchCitation(entry),'BASE TRANSCRIPTION (unchanged)',entry.text,'','WITNESSES — learner-supplied, not independently collated'];
+ record.witnesses.forEach(w=>lines.push(w.id+' | '+w.title,w.locator,w.url,w.text,''));
+ lines.push('ALIGNED TRANSLATIONS AND ANNOTATIONS — learner-authored');
+ record.alignments.slice().sort((a,b)=>a.baseStart-b.baseStart).forEach(a=>{const w=record.witnesses.find(w=>w.id===a.witnessId);lines.push(a.kind+' | Base UTF-16 offsets '+a.baseStart+'–'+a.baseEnd,a.base,'Citation: '+researchCitation(entry));if(w)lines.push('Witness: '+w.title+' · '+w.locator+' · '+w.url,'Witness UTF-16 offsets '+a.variantStart+'–'+a.variantEnd,a.variant);lines.push('Translation: '+a.translation,'Annotation: '+a.note,'');});
+ classicalDownload(lines.join('\n'),'classical-research-apparatus.txt');};
+ return <section style={classicalCard}><h2>Advanced research desk</h2><p>Compare transcriptions and editions without replacing the base text. Imported readings are not authenticated witnesses; alignment is manual and does not establish a textual genealogy.</p>
+ <label>Research document<select aria-label="Research document" style={classicalField} value={selected} onChange={e=>switchDoc(e.target.value)}>{EXTENDED_CORPUS.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+ <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>{[['witnesses','Textual witnesses'],['alignment','Parallel translation editor'],['index','Research annotation index']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setStatus('');}}>{label}</ClassicalButton>)}</div>
+ {tab==='witnesses'&&<><h3>Base transcription and witnesses</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,280px),1fr))',gap:10}}>
+ <article style={classicalCard}><h4>Base transcription</h4><ClassicalLibrarySource entry={entry}/><ClassicalChinese>{entry.text}</ClassicalChinese></article>
+ {record.witnesses.map(w=><article key={w.id} style={classicalCard}><h4>{w.title}</h4><p>{w.locator}</p>{philoSafeURL(w.url)&&<a href={philoSafeURL(w.url)} target="_blank" rel="noreferrer">Open witness source</a>}<p>Unverified learner-supplied transcription</p><ClassicalChinese>{w.text}</ClassicalChinese><ClassicalButton disabled={record.alignments.some(a=>a.witnessId===w.id)} onClick={()=>save({witnesses:record.witnesses.filter(x=>x.id!==w.id)})}>Remove witness</ClassicalButton></article>)}</div>
+ <h3>Import another witness</h3><form onSubmit={addWitness}>{[['title','Witness edition title'],['locator','Witness locator'],['url','Witness URL'],['text','Witness transcription']].map(([k,label])=><label key={k}>{label}{k==='text'?<textarea required aria-label={label} style={classicalField} rows={5} value={wDraft[k]} onChange={e=>setWDraft({...wDraft,[k]:e.target.value})}/>:<input required={k!=='url'} aria-label={label} style={classicalField} value={wDraft[k]} onChange={e=>setWDraft({...wDraft,[k]:e.target.value})}/>}</label>)}<button type="submit" disabled={!!wDraft.url.trim()&&!philoSafeURL(wDraft.url.trim())} style={classicalBtn}>Save textual witness</button></form></>}
+ {tab==='alignment'&&<><h3>Aligned translation and annotation</h3><p>Copy a unique contiguous quotation from the unchanged base. If comparing another witness, copy its exact corresponding text too. Offsets refer to JavaScript UTF-16 indices, not printed character numbering.</p><ClassicalChinese>{entry.text}</ClassicalChinese>
+ <form onSubmit={addAlignment}><label>Base quotation<textarea required aria-label="Base quotation" style={classicalField} rows={3} value={draft.base} onChange={e=>setDraft({...draft,base:e.target.value})}/></label>
+ {draft.base&&baseStart<0&&<p role="alert">Base quotation must occur exactly once in the source.</p>}
+ <label>Compare witness<select aria-label="Compare witness" style={classicalField} value={draft.witnessId} onChange={e=>setDraft({...draft,witnessId:e.target.value,variant:''})}><option value="">Base only</option>{record.witnesses.map(w=><option key={w.id} value={w.id}>{w.title}</option>)}</select></label>
+ {witness&&<><ClassicalChinese>{witness.text}</ClassicalChinese><label>Witness quotation<textarea required aria-label="Witness quotation" style={classicalField} rows={3} value={draft.variant} onChange={e=>setDraft({...draft,variant:e.target.value})}/></label>{draft.variant&&variantStart<0&&<p role="alert">Witness quotation must occur exactly once in the witness.</p>}</>}
+ <label>Annotation category<select aria-label="Annotation category" style={classicalField} value={draft.kind} onChange={e=>setDraft({...draft,kind:e.target.value})}>{['Translation note','Textual variant','Grammatical observation','Historical observation','Unresolved question'].map(t=><option key={t}>{t}</option>)}</select></label>
+ <label>Aligned translation<textarea aria-label="Aligned translation" style={classicalField} rows={4} value={draft.translation} onChange={e=>setDraft({...draft,translation:e.target.value})}/></label>
+ <label>Research annotation<textarea aria-label="Research annotation" style={classicalField} rows={3} value={draft.note} onChange={e=>setDraft({...draft,note:e.target.value})}/></label>
+ <button type="submit" style={classicalBtn} disabled={!valid}>{editing?'Update aligned annotation':'Save aligned annotation'}</button>{editing&&<ClassicalButton onClick={resetAlignment}>Cancel annotation edit</ClassicalButton>}</form>
+ {record.alignments.map(a=><article key={a.id} style={{...classicalCard,marginTop:10}}><h4>{a.kind}</h4><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,220px),1fr))',gap:10}}><div><strong>Base quotation</strong><ClassicalChinese>{a.base}</ClassicalChinese></div>{a.witnessId&&<div><strong>{record.witnesses.find(w=>w.id===a.witnessId)?.title}</strong><ClassicalChinese>{a.variant}</ClassicalChinese></div>}<div><strong>Personal translation</strong><p>{a.translation}</p></div></div><p>{a.note}</p><p style={{fontSize:13}}>{researchCitation(entry)}</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><ClassicalButton onClick={()=>{setEditing(a.id);setDraft({base:a.base,witnessId:a.witnessId,variant:a.variant,translation:a.translation,note:a.note,kind:a.kind});}}>Edit aligned annotation</ClassicalButton><ClassicalButton onClick={()=>{save({alignments:record.alignments.filter(x=>x.id!==a.id)});if(editing===a.id)resetAlignment();}}>Remove aligned annotation</ClassicalButton></div></article>)}</>}
+ {tab==='index'&&<><h3>Search research annotations</h3><label>Search annotations<input aria-label="Search annotations" style={classicalField} value={query} onChange={e=>setQuery(e.target.value)}/></label><p role="status">{indexed.length} matching annotations</p>{indexed.map(({p,a,w})=><article key={p.id+a.id} style={{borderTop:'1px solid #44403c',padding:'10px 0'}}><h4>{p.title} · {a.kind}</h4><ClassicalChinese>{a.base}</ClassicalChinese><p>{a.translation}</p><p>{a.note}</p>{w&&<p>Witness: {w.title} · {a.variant}</p>}<p>{researchCitation(p)}</p><ClassicalButton onClick={()=>{switchDoc(p.id);setTab('alignment');}}>Open annotated document</ClassicalButton></article>)}</>}
+ {status&&<p role="status">{status}</p>}
+ <div style={{marginTop:16}}><ClassicalButton onClick={exportResearch}>Export research apparatus (.txt)</ClassicalButton></div>
+ </section>;
+};
+
 const ClassicalDesk = ({view,navigate}) => {
     const [initial] = useState(classicalRead);
     const [data,setData] = useState(initial.data);
@@ -1498,9 +1553,9 @@ const ClassicalDesk = ({view,navigate}) => {
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
         <nav aria-label="Classical workspaces" style={{display:'flex',flexWrap:'wrap',gap:8,margin:'12px 0 18px'}}>
-            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['vocabReview','Historical vocabulary review'],['adaptive','Adaptive study'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['corpus','Extended reading'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study'],['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>{setLibraryTarget('');setPanel(id);}}>{label}</ClassicalButton>)}
+            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['vocabReview','Historical vocabulary review'],['adaptive','Adaptive study'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['corpus','Extended reading'],['research','Advanced research'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study'],['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>{setLibraryTarget('');setPanel(id);}}>{label}</ClassicalButton>)}
         </nav>
-        {panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading data={data} persist={persist}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading data={data} persist={persist}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -3672,7 +3727,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.6.1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.7 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
