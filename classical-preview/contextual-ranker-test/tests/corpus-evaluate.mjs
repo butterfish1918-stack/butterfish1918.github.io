@@ -18,6 +18,15 @@ const train=split('train'),dev=split('dev'),test=split('test');
 const punctuation=/^[\p{P}\p{Z}\s]+$/u, hard=/[。！？!?；;\r\n]/u;
 const counts=Object.create(null);
 for(const s of train)for(const t of s.tokens)if(t.pos!=='PUNCT'&&!punctuation.test(t.form)){const k=A.norm(t.form);if(k)counts[k]=(counts[k]||0)+1;}
+// Learn adjacent forms from the training split alone; punctuation and sentence boundaries reset context.
+const pairCounts=Object.create(null);
+for(const s of train){let previous=null;for(const t of s.tokens){
+  if(t.pos==='PUNCT'||punctuation.test(t.form)||[...t.form].some(c=>punctuation.test(c))){previous=null;continue;}
+  const current=A.norm(t.form);if(!current){previous=null;continue;}
+  if(previous){const k=previous+'\t'+current;pairCounts[k]=(pairCounts[k]||0)+1;}
+  previous=current;
+}}
+for(const k of Object.keys(pairCounts))if(pairCounts[k]<2)delete pairCounts[k];
 const maxCount=Math.max(...Object.values(counts));
 assert(maxCount>0);
 const frequency={format:'athenaeum-word-frequency',schema:1,language:'zh-Hans',source:'UD Chinese GSDSimp r2.18 train only',maxCount,counts};
@@ -52,8 +61,8 @@ const cases=rows=>{
 };
 const sets={dev:cases(dev),test:cases(test)};
 const key=t=>t.start+':'+t.end;
-function evaluate(set,weight,minCorpusCount=0){
-  const cfg=weight?{...pack,corpusFrequency:{...frequency,weight,minCorpusCount}}:pack;
+function evaluate(set,weight,minCorpusCount=0,pairWeight=0){
+  const cfg=weight?{...pack,corpusFrequency:{...frequency,weight,minCorpusCount,...(pairWeight?{bigrams:{format:'athenaeum-adjacent-forms',schema:1,counts:pairCounts,weight:pairWeight}}:{})}}:pack;
   let correct=0,predicted=0,gold=0,exact=0,oov=0,oovCorrect=0,oracle=0,unknown=0,corpusPredicted=0,corpusCorrect=0,seenOov=0,seenOovCorrect=0;
   const started=performance.now();
   for(const c of set.out){
@@ -74,7 +83,7 @@ function evaluate(set,weight,minCorpusCount=0){
     assert.deepEqual(experiment,original,c.id+' assertion changed');
   }
   assert(gold>0&&predicted>0);
-  return {weight,minCorpusCount,corpusPredicted,corpusCorrect,seenOov,seenOovCorrect,segments:set.out.length,sentences:set.sentences,skips:set.skips,correct,predicted,gold,precision:correct/predicted,recall:correct/gold,f1:2*correct/(predicted+gold),exact,oracle,oov,oovCorrect,unknown,ms:Math.round(performance.now()-started)};
+  return {weight,minCorpusCount,pairWeight,corpusPredicted,corpusCorrect,seenOov,seenOovCorrect,segments:set.out.length,sentences:set.sentences,skips:set.skips,correct,predicted,gold,precision:correct/predicted,recall:correct/gold,f1:2*correct/(predicted+gold),exact,oracle,oov,oovCorrect,unknown,ms:Math.round(performance.now()-started)};
 }
 // Fixed candidate grid; the test set never participates in selection.
 const devResults=[0,.25,.5,.8].map(w=>evaluate(sets.dev,w));
@@ -85,5 +94,8 @@ const report={source:frequency.source,trainingSentences:train.length,vocabulary:
 // v23: use development data only. Previously inspected test results are not a new blind holdout.
 const coverageDev=[2,3,5,10].map(n=>evaluate(sets.dev,.8,n));
 report.coverageExperiment={scope:'development only; fresh independent held-out corpus required before activation',baseline:devResults.find(r=>r.weight===.8),candidates:coverageDev};
+// v24 is exploratory development evaluation; freeze v23's chosen threshold.
+const pairDev=[.1,.2,.4].map(w=>evaluate(sets.dev,.8,2,w));
+report.adjacentExperiment={scope:'development only; no fresh held-out claims',pairVocabulary:Object.keys(pairCounts).length,baseline:coverageDev[0],candidates:pairDev};
 console.log('CORPUS_EVALUATION '+JSON.stringify(report));
 if(process.env.CORPUS_REPORT)fs.writeFileSync(process.env.CORPUS_REPORT,JSON.stringify(report,null,2)+'\n');
