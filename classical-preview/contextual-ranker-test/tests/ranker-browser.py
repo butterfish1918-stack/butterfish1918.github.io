@@ -83,6 +83,7 @@ with sync_playwright() as p:
         card().get_by_text('Sentence word boundaries (experimental)',exact=True).click()
         expect(card().get_by_text('Search preference',exact=False).first).to_be_visible()
         expect(card().get_by_text('boundary-aligned cues',exact=False).first).to_be_visible()
+        expect(card().get_by_text('Joint sense hypotheses (not assertions)',exact=True).first).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
         feedback('sense');fbtn('Right').click();fbtn('Right').click()
         expect(fb().get_by_text('Already recorded for this occurrence.',exact=True)).to_be_visible()

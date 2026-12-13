@@ -1,0 +1,63 @@
+{
+  "format": "athenaeum-joint-evidence",
+  "schema": 1,
+  "version": "1.0.0",
+  "languages": {
+    "modern-mandarin-reference": {
+      "evidenceVersion": "1.0.1",
+      "grammarLinks": {
+        "use-le-event": "m-le-aspect",
+        "use-le-change": "m-le-change",
+        "use-ba-result": "m-ba",
+        "use-bei-agent": "m-bei",
+        "use-de-noun": "m-de-noun",
+        "use-de-degree": "m-de-degree",
+        "use-guo-experience": "cn-1970",
+        "use-zai-repeat": "m-zai"
+      },
+      "pairs": [
+        {
+          "id": "m-pair-hold-meeting",
+          "left": "cn-15275",
+          "right": "cn-2240",
+          "leftTerm": "开",
+          "rightTerm": "会",
+          "label": "Hold + meeting (verb–object)",
+          "source": "Original editorial pairing of existing Chinese Notes senses and profile m-e6; not independent evidence."
+        },
+        {
+          "id": "m-pair-ability-drive",
+          "left": "m-hui",
+          "right": "cn-15276",
+          "leftTerm": "会",
+          "rightTerm": "开",
+          "label": "Ability + drive (modal–predicate)",
+          "source": "Original editorial pairing of m-e24 and m-e5; not independent evidence."
+        },
+        {
+          "id": "m-pair-ability-drive-alt",
+          "left": "cn-567",
+          "right": "cn-15276",
+          "leftTerm": "会",
+          "rightTerm": "开",
+          "label": "Learned ability + drive (modal–predicate)",
+          "source": "Original editorial pairing of m-adj-2 and m-e5; not independent evidence."
+        }
+      ]
+    },
+    "classical-chinese-reference": {
+      "evidenceVersion": "1.0.0",
+      "grammarLinks": {
+        "cl-zhi-object": "cn-730",
+        "cl-zhi-direction": "cn-17936",
+        "cl-zhi-embedded": "cn-13788",
+        "cl-zhi-link": "cn-13788",
+        "cl-qi-poss": "cn-1574",
+        "cl-qi-embedded": "cn-98930",
+        "cl-yi-reason": "d-yi",
+        "cl-yi-means": "d-wu-yi"
+      },
+      "pairs": []
+    }
+  }
+}

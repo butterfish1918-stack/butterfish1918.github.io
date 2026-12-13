@@ -52,3 +52,19 @@ const realIndex=A.indexEntries([...new Set(['我','买','了','三','本','书',
 const range={start:2,end:3},without=A.rank(realIndex,modern,le,range),withRelations=A.rank(realIndex,modern,le,range,{segmentation:true});
 assert(withRelations.segmentation.paths.some(p=>p.grammarAligned>=1));delete without.segmentation;delete withRelations.segmentation;assert.deepEqual(withRelations,without);
 console.log('GRAMMAR_RELATIONS 12 targeted checks passed; existing editorial evidence, not independent linguistic evaluation');
+
+const jointData=JSON.parse(fs.readFileSync(new URL('../packs/joint-context-evidence-1.0.0.json',import.meta.url),'utf8'));
+const jPack={...modern,joint:jointData.languages['modern-mandarin-reference']};
+const jIndex=A.indexEntries([{id:'cn-15275',term:'开',meaning:'hold'},{id:'cn-15276',term:'开',meaning:'drive'},{id:'cn-3715',term:'开',meaning:'open'},{id:'cn-2240',term:'会',meaning:'meeting'},{id:'m-hui',term:'会',meaning:'ability'},{id:'cn-567',term:'会',meaning:'learned ability'},{id:'car',term:'车',meaning:'car'},{id:'door',term:'车门',meaning:'car door'},{id:'m-le-aspect',term:'了',meaning:'aspect'},{id:'m-le-change',term:'了',meaning:'change'},...['他','买','三','本','书','天气','冷'].map(term=>({id:term,term,meaning:term}))].map(e=>({...e,kind:'dictionary'})));
+const joint=(text,term,pack=jPack)=>{const start=text.indexOf(term),range={start,end:start+term.length};const s=A.rank(jIndex,pack,text,range,{segmentation:true}),plain=A.rank(jIndex,pack,text,range);const paths=s.segmentation.paths;delete s.segmentation;delete plain.segmentation;assert.deepEqual(s,plain);return paths.flatMap(p=>p.joint?.hypotheses||[]);};
+const meeting=joint('开会。','开');assert(meeting.some(h=>h.links.some(l=>l.id==='m-pair-hold-meeting')));assert(meeting.some(h=>h.assignments.some(a=>a.id==='cn-2240'&&a.score===0)));assert(!meeting.some(h=>h.links.some(l=>l.id==='m-pair-ability-drive')));
+const drive=joint('他会开车。','会');assert(drive.some(h=>h.links.some(l=>l.id==='m-pair-ability-drive'||l.id==='m-pair-ability-drive-alt')));assert(!drive.some(h=>h.links.some(l=>l.id==='m-pair-hold-meeting')));
+assert(!joint('开车门。','开').some(h=>h.links.length));
+assert(!joint('开，会。','开').some(h=>h.links.length));
+assert(!joint('会。','会').some(h=>h.assignments.length));
+const jLe=joint(le,'了');assert(jLe.some(h=>h.assignments.some(a=>a.id==='m-le-aspect'&&a.start===2)&&h.assignments.some(a=>a.id==='m-le-change'&&a.start===10)));
+assert(!joint('他走了。','了').some(h=>h.assignments.some(a=>a.id==='m-le-aspect'||a.id==='m-le-change')));
+for(const h of [...meeting,...drive,...jLe])for(const a of h.assignments){assert(a.score>=0);assert(a.score>0||h.links.some(l=>l.left.start===a.start&&l.left.id===a.id||l.right.start===a.start&&l.right.id===a.id));}
+assert.deepEqual(joint('他会开车。','会'),drive);
+assert(!A.segmentation(jIndex,'开会。',{start:0,end:1},modern).paths.some(p=>p.joint));
+console.log('JOINT_HYPOTHESES 10 targeted checks passed; constructed fixture; no assertion change');

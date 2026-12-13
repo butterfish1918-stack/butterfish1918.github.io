@@ -14,6 +14,8 @@ async function load(id,at){
   const data=JSON.parse(row.raw),url=descriptors[id];if(!url)throw Error('No pilot evidence for this language');
   const response=await fetch(url);if(!response.ok)throw Error('Evidence unavailable');const pack=await response.json();
   if(pack.format!=='athenaeum-context-evidence'||pack.schema!==1||pack.packId!==id||pack.dictionaryVersion!==data.version)throw Error('Evidence and dictionary versions differ');
+  // Optional diagnostic evidence: unavailable or mismatched sidecar never breaks ordinary ranking.
+  try{const res=await fetch('./packs/joint-context-evidence-1.0.0.json');if(res.ok){const joint=await res.json(),cfg=joint.languages?.[id];if(joint.format==='athenaeum-joint-evidence'&&joint.schema===1&&joint.version==='1.0.0'&&cfg?.evidenceVersion===pack.version&&Array.isArray(cfg.pairs)&&cfg.grammarLinks)pack.joint=cfg;}}catch{}
   const privateRow=await read(id+':private');let local=[];if(privateRow?.raw&&privateRow.sha256){const b=new TextEncoder().encode(privateRow.raw);if(b.length===privateRow.bytes&&hex(await crypto.subtle.digest('SHA-256',b))===privateRow.sha256)local=JSON.parse(privateRow.raw).entries||[];}
   const v={index:AthenaRanker.indexEntries([...data.entries,...local]),pack,revision:row.sha256+':'+pack.version+':'+(privateRow?.sha256||'no-private')};if(at===epoch)indexes.set(id,v);return v;})();
  inflight.set(id,promise);try{return await promise;}finally{if(inflight.get(id)===promise)inflight.delete(id);}
