@@ -1,0 +1,44 @@
+name: Contextual ranker dictionary mapping audit
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - 'classical-preview/contextual-ranker-test/training/sense_mapping_audit.py'
+      - 'classical-preview/contextual-ranker-test/training/test_sense_mapping_audit.py'
+      - 'classical-preview/contextual-ranker-test/training/export-dictionary-audit.mjs'
+      - '.github/workflows/contextual-ranker-mapping.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mapping-research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Regression tests
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: python -m unittest -v test_sense_mapping_audit.py
+      - name: Install corpus reader
+        run: python -m pip install 'pyarrow==19.0.1'
+      - name: Acquire pinned research and dictionary sources
+        run: |
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
+          echo '3caba1d4e7960bb6756605010ff6a5c562c42014ad19959a839ca5f797e27ec4  /tmp/cwn-train.parquet' | sha256sum -c -
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/alexamies/chinesenotes.com/165b261a2a42540b7b4aaec60859e75e6a9e72de/data/cnotes_zh_en_dict.tsv' -o /tmp/dictionary.tsv
+          test "$(git hash-object /tmp/dictionary.tsv)" = 1960bb42d707939f42c0fc6e8bc96270cead4340
+      - name: Audit candidate coverage
+        run: |
+          node classical-preview/contextual-ranker-test/training/export-dictionary-audit.mjs /tmp/dictionary.tsv /tmp/dictionary-audit.json
+          python classical-preview/contextual-ranker-test/training/sense_mapping_audit.py --train /tmp/cwn-train.parquet --dictionary /tmp/dictionary-audit.json --report sense-mapping-audit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dictionary-mapping-audit
+          path: sense-mapping-audit.json
+          if-no-files-found: error
