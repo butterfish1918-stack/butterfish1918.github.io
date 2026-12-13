@@ -1620,7 +1620,195 @@ const useReferenceEntries=packId=>{
  return state;
 };
 /* Original contrasts: stable IDs; no answers in a queued learner record. */
+/* First contextual grammar slice: original examples; narrow candidates and annotations. */
+const GRAMMAR_USES=[
+ {
+  "id": "use-le-event",
+  "name": "Verb-following 了",
+  "goal": "Describe an event",
+  "meaning": "Presents the action as a bounded event, not merely past tense.",
+  "clue": "了 follows an action verb before its quantified object.",
+  "example": "她借了两本杂志。",
+  "translation": "She borrowed two magazines.",
+  "contrast": "她借书了。 Final 了 may present a newly relevant situation.",
+  "fresh": "他订了三张票。 What does 了 do here?",
+  "answer": "It follows 订 and precedes the quantified object, marking a bounded event.",
+  "source": "Ross et al. 2024, §4.12, p. 21",
+  "requires": [
+   "mg-aspect"
+  ]
+ },
+ {
+  "id": "use-le-change",
+  "name": "Clause-final 了",
+  "goal": "Describe a new situation",
+  "meaning": "Signals a changed or newly relevant situation.",
+  "clue": "A state predicate precedes the clause-final particle.",
+  "example": "天黑了。",
+  "translation": "It is dark now.",
+  "contrast": "天很黑。 Describes a state without announcing a change.",
+  "fresh": "水凉了。 What is newly relevant?",
+  "answer": "The water is now cool; final 了 presents the new situation.",
+  "source": "Aspect construal in Mandarin, Linguistics (2022), https://doi.org/10.1515/ling-2020-0198",
+  "requires": [
+   "mg-aspect"
+  ]
+ },
+ {
+  "id": "use-ba-result",
+  "name": "把 + affected object + result",
+  "goal": "Say what happens to an object",
+  "meaning": "Brings an affected object before the verb and specifies what happens to it.",
+  "clue": "把 introduces a recognisable object followed by an action and result.",
+  "example": "请把窗户关上。",
+  "translation": "Please close the window.",
+  "contrast": "请关窗户。 Ordinary verb-object order without an explicit result complement.",
+  "fresh": "她把杯子洗干净了。 Identify the affected object and result.",
+  "answer": "杯子 is affected; 洗干净 specifies the result.",
+  "source": "Ross et al. 2024, §§20.1–20.2, pp. 126–127",
+  "requires": [
+   "mg-disposal"
+  ]
+ },
+ {
+  "id": "use-bei-agent",
+  "name": "被 + agent + action",
+  "goal": "Describe what happened to something",
+  "meaning": "Makes the affected participant the subject and introduces the agent before the action.",
+  "clue": "被 precedes an agent and a following action.",
+  "example": "门被风吹开了。",
+  "translation": "The door was blown open by the wind.",
+  "contrast": "风吹开了门。 Active wording makes the wind the subject.",
+  "fresh": "文件被同事删掉了。 Who acted on what?",
+  "answer": "同事 acted; 文件 was affected.",
+  "source": "Ross et al. 2024, §21.1, p. 132",
+  "requires": [
+   "mg-passive"
+  ]
+ },
+ {
+  "id": "use-de-noun",
+  "name": "Modifier 的 noun",
+  "goal": "Describe or identify a thing",
+  "meaning": "Links a modifier to the noun it describes.",
+  "clue": "A recognised modifier precedes 的 and a noun follows.",
+  "example": "我喜欢新买的茶杯。",
+  "translation": "I like the newly bought teacup.",
+  "contrast": "茶杯很新。 The adjective is a predicate, not a noun modifier.",
+  "fresh": "桌上有我写的信。 What is the head noun?",
+  "answer": "信 is the head noun; 我写的 describes which letter.",
+  "source": "Ross et al. 2024, §9.2, p. 48",
+  "requires": [
+   "mg-nominal"
+  ]
+ },
+ {
+  "id": "use-de-degree",
+  "name": "Verb 得 degree complement",
+  "goal": "Describe how an action is performed",
+  "meaning": "Links an action to its manner or degree.",
+  "clue": "得 follows a recognised action and introduces a degree expression.",
+  "example": "她唱得很轻。",
+  "translation": "She sings very softly.",
+  "contrast": "她轻轻地唱。 The manner expression precedes the verb.",
+  "fresh": "他写得很慢。 Why is 得 after 写?",
+  "answer": "The complement describes how slowly he writes.",
+  "source": "Oxford CTCFL Elementary Chinese Grammar, aspect 了 section point 7: https://www.ctcfl.ox.ac.uk/materials_lang-work_grammar-database_grammar-database/",
+  "requires": [
+   "mg-degree"
+  ]
+ },
+ {
+  "id": "use-guo-experience",
+  "name": "Verb 过 experiential aspect",
+  "goal": "Talk about experience",
+  "meaning": "Indicates previous experience of an action.",
+  "clue": "过 follows a recognised action verb.",
+  "example": "我读过那篇文章。",
+  "translation": "I have read that article before.",
+  "contrast": "我读了那篇文章。 Presents a particular reading event.",
+  "fresh": "她去过成都。 Is this a dated visit or experience?",
+  "answer": "Experience of having been to Chengdu; no specific visit is dated.",
+  "source": "Oxford CTCFL Elementary Chinese Grammar, section 32: https://www.ctcfl.ox.ac.uk/materials_lang-work_grammar-database_grammar-database/",
+  "requires": [
+   "mg-experiential"
+  ]
+ },
+ {
+  "id": "use-zai-repeat",
+  "name": "Prospective 再",
+  "goal": "Repeat something later",
+  "meaning": "Places another occurrence of an action in a prospective frame.",
+  "clue": "A future-time expression or request precedes 再 and an action follows.",
+  "example": "下周再讨论。",
+  "translation": "Discuss it again next week.",
+  "contrast": "昨天又讨论了。 Reports a recurrence that already took place.",
+  "fresh": "明早___打电话。 Choose 再 or 又 for a neutral request to call again.",
+  "answer": "再: this is prospective. 又 can have other future uses in different contexts.",
+  "source": "WordSwing, 又 or 再: https://hsk.wordswing.com/grammar/you-zai-again/",
+  "requires": [
+   "mg-repeat"
+  ]
+ },
+ {
+  "id": "use-cause-pair",
+  "name": "因为 … 所以 …",
+  "goal": "Explain a reason and consequence",
+  "meaning": "Connects a stated cause to its consequence.",
+  "clue": "因为 introduces a reason; 所以 introduces the consequence before the sentence boundary.",
+  "example": "因为路太滑，所以我们走得很慢。",
+  "translation": "Because the road was slippery, we walked slowly.",
+  "contrast": "路太滑，我们走得很慢。 The causal link is implicit.",
+  "fresh": "___电梯坏了，___我们走楼梯。 Supply causal connectives.",
+  "answer": "因为 introduces the reason; 所以 introduces the consequence.",
+  "source": "Settemila Lingue, Conjunctions in Mandarin Chinese: https://settemilalingue.com/en/languages/zh/grammar/conjunctions",
+  "requires": [
+   "mg-cause"
+  ]
+ },
+ {
+  "id": "use-topic-object",
+  "name": "Object topic–comment",
+  "goal": "Put the topic first",
+  "meaning": "Presents an object as topic before a comment about it.",
+  "clue": "In the annotated example, a fronted object is followed by a separate subject and a verb with understood object.",
+  "example": "这份报告，我已经读过。",
+  "translation": "As for this report, I have already read it.",
+  "contrast": "我已经读过这份报告。 Ordinary subject–verb–object order.",
+  "fresh": "那张照片，我还没看。 Which part is the topic?",
+  "answer": "那张照片 is the topic and understood object of 看.",
+  "source": "Dingxu Shi, Topic and topic-comment constructions in Mandarin Chinese, Language 76(2), 2000, abstract: https://www.cambridge.org/core/journals/language/article/abs/topic-and-topiccomment-constructions-in-mandarin-chinese/8043374775B0B35F644533F2A4D4BB33",
+  "requires": [
+   "mg-experiential"
+  ]
+ }
+];
+
+const GRAMMAR_RULES=[
+ ['use-le-event',/(买|看|读|写|吃|喝|借|订|购买|获得)(了)([一二三四五六七八九十两\d]+[本个张杯份篇页碗件][\p{Script=Han}]{1,6})/dgu,['Action','Aspect particle','Quantified object']],
+ ['use-le-change',/(冷|热|晚|黑|凉|暖和|下雨)(了)(?=[，。！？；,!?;\n]|$)/dgu,['State','Final particle']],
+ ['use-ba-result',/(把)(这本书|那本书|书|门|窗户|杯子|文件|报告|衣服)(关上|打开|洗干净|放在|放到|写完|删掉|看完|拿走)/dgu,['Object marker','Affected object','Action / result']],
+ ['use-bei-agent',/(被)(风|雨|同事|老师|他|她|他们|别人)(吹开|吹倒|删掉|拿走|批评|打破|弄坏)/dgu,['Passive marker','Agent','Action / result']],
+ ['use-de-noun',/(我写|新买|他买|她写|漂亮|红色|我|你|他|她)(的)(茶杯|信|书|衣服|报告|老师|朋友|车)/dgu,['Modifier','Linker','Head noun']],
+ ['use-de-degree',/(跑|唱|写|走|说|学|做)(得)((?:很|太|非常|特别)?(?:快|慢|好|轻|清楚|认真))/dgu,['Action','Complement linker','Degree']],
+ ['use-guo-experience',/(读|看|去|吃|学|见|听|坐)(过)(?=[\p{Script=Han}，。！？；,!?;]|$)/dgu,['Action','Experience marker']],
+ ['use-zai-repeat',/(明天|明早|下周|下次|以后|请)(?:我们|我|你)?(再)(试|讨论|说|来|去|打电话|看|做)/dgu,['Prospective frame','Recurrence','Action']],
+ ['use-cause-pair',/(因为)([^。！？；，,\n]{2,35})[，,]?(所以)([^。！？；，,\n]{2,35})/dgu,['Cause marker','Reason','Consequence marker','Result']]
+];
+const GRAMMAR_ANNOTATIONS=[
+ {text:'这份报告，我已经读过',id:'use-topic-object',parts:[['这份报告','Topic / understood object'],['我已经读过','Comment']]},
+ {text:'那张照片，我还没看',id:'use-topic-object',parts:[['那张照片','Topic / understood object'],['我还没看','Comment']]}
+];
+const grammarMatches=(source,range,whole=false)=>{
+ const out=[];const add=(id,spans,confidence='Contextual candidate')=>{const use=GRAMMAR_USES.find(u=>u.id===id);if(!use||!spans.length)return;if(!whole&&range&&!spans.some(p=>p.start<range.end&&p.end>range.start))return;out.push({use,spans,confidence});};
+ for(const [id,re,labels] of GRAMMAR_RULES){for(const m of source.matchAll(re)){const spans=m.indices.slice(1).map(([start,end],i)=>({start,end,label:labels[i],text:source.slice(start,end)}));if(id==='use-guo-experience'&&/^[去来往桥马路]/.test(source.slice(spans[1].end)))continue;add(id,spans);}}
+ for(const a of GRAMMAR_ANNOTATIONS){let at=0;while((at=source.indexOf(a.text,at))>=0){let cursor=at;const spans=a.parts.map(([text,label])=>{const i=source.indexOf(text,cursor);cursor=i+text.length;return {start:i,end:cursor,text,label};});add(a.id,spans,'Annotated occurrence');at+=a.text.length;}}
+ for(const m of source.matchAll(/(走|来|去|吃|看|写|买|读|喝)(了)(?=[。！？；，,!?;\n]|$)/dgu)){const spans=m.indices.slice(1).map(([start,end],i)=>({start,end,text:source.slice(start,end),label:i?'Ambiguous particle':'Action'}));add('use-le-event',spans,'Ambiguous — context needed');add('use-le-change',spans,'Ambiguous — context needed');}
+ return out.sort((a,b)=>a.spans[0].start-b.spans[0].start);
+};
+
 const LOOKUP_CONTRASTS=[
+ ...GRAMMAR_USES.map(u=>({id:u.id,packId:'modern-mandarin-reference',terms:[],requires:u.requires,title:u.name,ex:u.fresh,answer:u.answer,source:u.source})),
  {id:'repeat',packId:'modern-mandarin-reference',terms:['再','又'],requires:['m-zai','m-you'],title:'再 / 又',ex:'明天我们___讨论这个问题。',answer:'再: tomorrow frames a future recurrence. 又 commonly presents recurrence as occurring or already established.',source:'Constructed example; Ross et al. 2024, ch. 15 (reference guide).'},
  {id:'three-de',packId:'modern-mandarin-reference',terms:['的','地','得'],requires:['m-de-noun','m-de-manner','m-de-degree'],title:'的 / 地 / 得',ex:'他跑___很快。',answer:'得: the degree complement follows the verb. 的 modifies a noun; 地 links a pre-verbal manner expression.',source:'Constructed example; Ross et al. 2024, ch. 9 and verb phrases.'},
  {id:'modal',packId:'modern-mandarin-reference',terms:['会','會','能','可以'],requires:['m-hui','m-neng','m-keyi'],title:'会 / 能 / 可以',ex:'我___游泳，可是今天受伤了，不能下水。',answer:'会 most directly expresses learned ability; 能 expresses capacity under the circumstances; 可以 often expresses permission or feasibility.',source:'Constructed example; Liu, Pan and Gu 2021, auxiliary verbs.'},
