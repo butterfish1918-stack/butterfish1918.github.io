@@ -129,3 +129,9 @@ Version checks require both descriptors to expose a version. Explicit preset app
 | P25 | Relink plugin explicitly and open | New save required to establish baseline |
 
 The second-stage timeout cannot roll back an already replaced rack. It blocks normal playback and full save and requires reopening; it does not claim transactional rollback.
+
+| P26 | Edit composition without sending it to native, invoke Recovery snapshot | Separate composition-only draft saved; no mismatched native rack checkpoint |
+| P27 | Inspect and export composition draft | Explicit new JSON file, current session unchanged; no plugin or WAV state claimed |
+| P28 | Rotate recovery with another project and legacy/damaged slots present | Only empty slots or same-project eligible slots reused; legacy and other project files retained |
+
+Recovery v2 adds source and identity metadata; legacy v1 remains readable and protected from automatic rotation. There are 12 combined slots and 12 composition draft slots globally; if no same-project or empty slot remains, manual archival is needed. Unsaved identities use the first track ID; changes to that ID may create another group. Composition drafts are checked approximately once per minute while idle, only when the editor can provide a valid snapshot. Combined checkpoints remain five-minute idle operations. Draft export is not full session recovery and does not include browser sample buffers.
