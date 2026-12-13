@@ -52,9 +52,9 @@ const cases=rows=>{
 };
 const sets={dev:cases(dev),test:cases(test)};
 const key=t=>t.start+':'+t.end;
-function evaluate(set,weight){
-  const cfg=weight?{...pack,corpusFrequency:{...frequency,weight}}:pack;
-  let correct=0,predicted=0,gold=0,exact=0,oov=0,oovCorrect=0,oracle=0,unknown=0;
+function evaluate(set,weight,minCorpusCount=0){
+  const cfg=weight?{...pack,corpusFrequency:{...frequency,weight,minCorpusCount}}:pack;
+  let correct=0,predicted=0,gold=0,exact=0,oov=0,oovCorrect=0,oracle=0,unknown=0,corpusPredicted=0,corpusCorrect=0,seenOov=0,seenOovCorrect=0;
   const started=performance.now();
   for(const c of set.out){
     const wanted=new Set(c.gold.map(key));
@@ -65,15 +65,16 @@ function evaluate(set,weight){
     assert.equal(p.tokens.map(t=>t.text).join(''),c.text);
     const match=[...got].filter(k=>wanted.has(k)).length;
     predicted+=got.size;gold+=wanted.size;correct+=match;unknown+=p.unknown;
+    for(const t of p.tokens)if(t.kind==='corpus'){corpusPredicted++;corpusCorrect+=Number(wanted.has(key(t)));assert.equal(t.ids.length,0);assert(!index.terms.has(A.norm(t.text)));}
     exact+=Number(match===wanted.size&&got.size===wanted.size);
     oracle+=Number(result.paths.some(p=>{const g=spans(p);return g.length===wanted.size&&g.every(k=>wanted.has(k));}));
-    for(const t of c.gold)if(!index.terms.has(A.norm(t.form))){oov++;oovCorrect+=Number(got.has(key(t)));}
+    for(const t of c.gold)if(!index.terms.has(A.norm(t.form))){oov++;oovCorrect+=Number(got.has(key(t)));if((counts[A.norm(t.form)]||0)>=2){seenOov++;seenOovCorrect+=Number(got.has(key(t)));}}
     // The lexical assertion gate and grammar results must not depend on frequency.
     const original=A.rank(index,pack,c.text,c.range),experiment=A.rank(index,cfg,c.text,c.range);
     assert.deepEqual(experiment,original,c.id+' assertion changed');
   }
   assert(gold>0&&predicted>0);
-  return {weight,segments:set.out.length,sentences:set.sentences,skips:set.skips,correct,predicted,gold,precision:correct/predicted,recall:correct/gold,f1:2*correct/(predicted+gold),exact,oracle,oov,oovCorrect,unknown,ms:Math.round(performance.now()-started)};
+  return {weight,minCorpusCount,corpusPredicted,corpusCorrect,seenOov,seenOovCorrect,segments:set.out.length,sentences:set.sentences,skips:set.skips,correct,predicted,gold,precision:correct/predicted,recall:correct/gold,f1:2*correct/(predicted+gold),exact,oracle,oov,oovCorrect,unknown,ms:Math.round(performance.now()-started)};
 }
 // Fixed candidate grid; the test set never participates in selection.
 const devResults=[0,.25,.5,.8].map(w=>evaluate(sets.dev,w));
@@ -81,5 +82,8 @@ const best=[...devResults].sort((a,b)=>b.f1-a.f1||a.weight-b.weight)[0];
 const heldoutBaseline=evaluate(sets.test,0);
 const heldoutSelected=best.weight===0?heldoutBaseline:evaluate(sets.test,best.weight);
 const report={source:frequency.source,trainingSentences:train.length,vocabulary:Object.keys(counts).length,maxCount,dev:devResults,selectedWeight:best.weight,test:{baseline:heldoutBaseline,selected:heldoutSelected},scope:'UD word boundaries on reconstructed token-form strings; punctuation excluded; long or incompatible segments reported; no lexical sense or grammar accuracy claim'};
+// v23: use development data only. Previously inspected test results are not a new blind holdout.
+const coverageDev=[2,3,5,10].map(n=>evaluate(sets.dev,.8,n));
+report.coverageExperiment={scope:'development only; fresh independent held-out corpus required before activation',baseline:devResults.find(r=>r.weight===.8),candidates:coverageDev};
 console.log('CORPUS_EVALUATION '+JSON.stringify(report));
 if(process.env.CORPUS_REPORT)fs.writeFileSync(process.env.CORPUS_REPORT,JSON.stringify(report,null,2)+'\n');
