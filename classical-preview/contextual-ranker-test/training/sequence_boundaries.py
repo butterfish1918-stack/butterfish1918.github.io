@@ -106,7 +106,7 @@ def evaluate(net,examples,ids,torch):
             exact+=int(same)
     return {"segments":len(examples),"correct":correct,"predicted":pred,"gold":gold,"precision":correct/pred,"recall":correct/gold,"f1":2*correct/(pred+gold),"exact":exact}
 
-def run(train,dev,ids,initial,torch,seed):
+def run(train,dev,ids,initial,torch,seed,export_dir=None):
     from torch import nn
     from torch.nn.utils.rnn import pack_padded_sequence,pad_packed_sequence
     class Net(nn.Module):
@@ -147,6 +147,9 @@ def run(train,dev,ids,initial,torch,seed):
             total+=float(loss.detach())*sum(lengths);count+=sum(lengths)
         print("BMES_EPOCH",epoch,total/count,flush=True)
         if epoch in (6,12):checkpoints.append({"epoch":epoch,"loss":total/count,"development":evaluate(net,dev,ids,torch)})
+        if epoch==6 and export_dir:
+            from sequence_export import export_checkpoint
+            export_checkpoint(net,ids,dev,torch,export_dir)
     return {"checkpoints":checkpoints,"parameterCount":sum(p.numel() for p in net.parameters())}
 
 def main():
@@ -158,6 +161,7 @@ def main():
     p=argparse.ArgumentParser()
     for name in ("train","dev","report"):p.add_argument("--"+name,required=True)
     p.add_argument("--pseudo")
+    p.add_argument("--export-dir")
     a=p.parse_args()
     train=read_ud(a.train);dev=read_ud(a.dev)
     if not train or not dev:raise ValueError("Empty corpus")
@@ -176,7 +180,10 @@ def main():
     for c,x in zip(available,projected):initial[ids[c]]=x
     del encoder
     pseudo=[]
-    if a.pseudo:
+    if a.export_dir:
+        if a.pseudo:raise ValueError("Export uses frozen repeated-gold configuration")
+        results=[{"method":"repeated-gold",**run(train+train,dev,ids,initial,torch,0,export_dir=a.export_dir)}]
+    elif a.pseudo:
         from sense_learn import signature
         denied={signature("".join(t for t,_ in part)) for part in train+dev}
         pseudo=pseudo_runs(a.pseudo,denied)
