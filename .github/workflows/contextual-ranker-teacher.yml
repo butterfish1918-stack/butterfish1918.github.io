@@ -80,7 +80,8 @@ jobs:
           ATHENAEUM_TEACHER_REPORT: teacher-report.json
           ATHENAEUM_NEWS_LABELS: news-annotations.jsonl
           ATHENAEUM_NEWS_REPORT: news-teacher-report.json
-          ATHENAEUM_EXPANDED_PARTIAL: '1'
+          ATHENAEUM_EXPANDED_PARTIAL: '0'
+          ATHENAEUM_BALANCED_PARTIAL: '1'
           ATHENAEUM_PARTIAL_LABELS: teacher-partial.jsonl
           ATHENAEUM_NEWS_PARTIAL_LABELS: news-partial.jsonl
           CORPUS_REPORT: teacher-student-evaluation.json
