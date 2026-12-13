@@ -1558,15 +1558,16 @@ const SCHOLAR_DOCUMENTS=[...PHILO_PASSAGES.map(p=>({...p,period:'Qing',genre:p.i
 const scholarNotes=data=>data.scholarNotes&&typeof data.scholarNotes==='object'&&!Array.isArray(data.scholarNotes)?data.scholarNotes:{};
 const scholarGlosses=p=>[...PHILO_GLOSSARY.filter(g=>g.passage===p.id).map(g=>({term:g.term,quote:g.quote,meaning:g.sense,caution:g.caution})),...(p.vocab||[]).map(([term,meaning])=>({term,quote:term,meaning,caution:'Contextual editorial gloss; other occurrences may have different meanings.'}))];
 const scholarSearch=(q)=>SCHOLAR_DOCUMENTS.flatMap(p=>{const offsets=termOccurrences(p.text,q);return offsets.length?[{p,offsets}]:[];});
-const ScholarText=({entry,active,onLookup})=>{
+const ScholarText=({entry,active,onLookup,fontSize})=>{
  const terms=[...new Set([...scholarGlosses(entry).map(g=>g.quote),...HIST_REF.filter(g=>g.doc===entry.id).map(g=>g.term),active].filter(Boolean))].filter(t=>entry.text.includes(t)).sort((a,b)=>b.length-a.length);
  const spans=[];let i=0;
  while(i<entry.text.length){const term=terms.find(t=>entry.text.startsWith(t,i));if(term){spans.push({text:term,interactive:true,start:i});i+=term.length;}else{const cp=String.fromCodePoint(entry.text.codePointAt(i));const last=spans[spans.length-1];if(last&&!last.interactive)last.text+=cp;else spans.push({text:cp,interactive:false,start:i});i+=cp.length;}}
- return <div lang="zh-Hant" className="font-cn" style={{...classicalText}}>{spans.map(x=>x.interactive?<button type="button" key={x.start} aria-label={'Look up '+x.text+' at '+x.start} onClick={()=>onLookup(x.text)} style={{font:'inherit',color:active===x.text?'#fde68a':'#fda4af',borderBottom:'1px dotted currentColor',padding:0,background:'transparent',maxWidth:'100%',overflowWrap:'anywhere'}}>{x.text}</button>:<React.Fragment key={x.start}>{x.text}</React.Fragment>)}</div>;
+ return <div lang="zh-Hant" className="font-cn" style={{...classicalText,fontSize}}>{spans.map(x=>x.interactive?<button type="button" key={x.start} aria-label={'Look up '+x.text+' at '+x.start} onClick={()=>onLookup(x.text)} style={{font:'inherit',color:active===x.text?'#fde68a':'#fda4af',borderBottom:'1px dotted currentColor',padding:0,background:'transparent',maxWidth:'100%',overflowWrap:'anywhere'}}>{x.text}</button>:<React.Fragment key={x.start}>{x.text}</React.Fragment>)}</div>;
 };
 const ScholarReader=({data,persist,onNavigate})=>{
  const [selected,setSelected]=useState(SCHOLAR_DOCUMENTS[0].id),[tab,setTab]=useState('lookup'),[lookup,setLookup]=useState(''),[search,setSearch]=useState(''),[quote,setQuote]=useState(''),[note,setNote]=useState(''),[punct,setPunct]=useState(false),[status,setStatus]=useState('');
  const p=SCHOLAR_DOCUMENTS.find(x=>x.id===selected);
+ const fontSize=({small:'clamp(19px,3vw,24px)',standard:classicalText.fontSize,large:'clamp(28px,5vw,40px)'})[readingPrefs(data).font]||classicalText.fontSize;
  const stored=scholarNotes(data),notes=stored[p.id]||[];
  const indexed=[...HIST_REF,...(termIndexState(data).terms||[])].filter(x=>x.doc===p.id);
  const glosses=scholarGlosses(p);
@@ -1586,7 +1587,7 @@ const ScholarReader=({data,persist,onNavigate})=>{
  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,320px),1fr))',gap:12}}>
  <article style={{...classicalCard,padding:12}}><h3>{p.title}</h3><p>{p.period} · {p.genre}</p><ClassicalLibrarySource entry={p}/><p>{p.context}</p>
  <label><input type="checkbox" checked={punct} onChange={e=>setPunct(e.target.checked)}/> Show editorial punctuation</label>
- {punct?<ClassicalChinese>{p.punctuation}</ClassicalChinese>:<ScholarText entry={p} active={lookup} onLookup={selectLookup}/>}
+ {punct?<p lang="zh-Hant" className="font-cn" style={{...classicalText,fontSize}}>{p.punctuation}</p>:<ScholarText entry={p} active={lookup} onLookup={selectLookup} fontSize={fontSize}/>}
  <p style={{fontSize:13}}>Select an indexed phrase, or enter any exact character or phrase in the lookup panel. The punctuation view is editorial and does not alter the source.</p>
  <ClassicalButton onClick={()=>onNavigate(p.id==='cangue-reform'?'transfer':EXTENDED_CORPUS.some(x=>x.id===p.id)?'corpus':CLASSICAL_LIBRARY.some(x=>x.id===p.id)?'library':'main',p.id)}>Open learning workspace</ClassicalButton>
  </article>
@@ -1600,11 +1601,128 @@ const ScholarReader=({data,persist,onNavigate})=>{
  </aside></div><ClassicalButton onClick={exportReader}>Export scholarly reading (.txt)</ClassicalButton></section>;
 };
 
+
+/* v0.8.1 — complete Classical archive, versioned envelope, guarded replacement.
+   No Mandarin, IndexedDB, Firebase configuration or other origin storage keys. */
+const CLASSICAL_RECOVERY_KEY=CLASSICAL_KEY+'-pre-restore';
+const CLASSICAL_ARCHIVE_FORMAT='athenaeum-classical-preview';
+const archiveObject=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const archiveText=v=>typeof v==='string';
+const archiveBool=v=>typeof v==='boolean';
+const archiveNumber=v=>typeof v==='number'&&Number.isFinite(v);
+const archiveStringArray=v=>Array.isArray(v)&&v.every(archiveText);
+const archiveNumberArray=v=>Array.isArray(v)&&v.every(x=>Number.isInteger(x)&&x>=0);
+const archiveShape=(v,fields)=>archiveObject(v)&&Object.entries(fields).every(([k,test])=>test(v[k]));
+const archiveOptional=(v,fields)=>archiveObject(v)&&Object.entries(fields).every(([k,test])=>v[k]===undefined||test(v[k]));
+const archiveList=test=>v=>Array.isArray(v)&&v.every(test);
+const archiveMap=test=>v=>archiveObject(v)&&Object.values(v).every(test);
+const archiveSafeTree=(v,depth=0)=>{
+ if(depth>30)return false;
+ if(v===null||archiveText(v)||archiveBool(v)||archiveNumber(v))return true;
+ if(Array.isArray(v))return v.every(x=>archiveSafeTree(x,depth+1));
+ return archiveObject(v)&&Object.keys(v).every(k=>!['__proto__','prototype','constructor'].includes(k)&&archiveSafeTree(v[k],depth+1));
+};
+const archiveURL=v=>archiveText(v)&&(!v||!!philoSafeURL(v));
+const archiveReference=v=>archiveShape(v,{id:archiveText,title:archiveText,locator:archiveText,url:archiveURL})&&archiveOptional(v,{author:archiveText,year:archiveText,note:archiveText,kind:archiveText});
+const archivePin=v=>archiveShape(v,{id:archiveText,passageId:archiveText,quote:archiveText,source:archiveText,locator:archiveText,url:archiveURL});
+const archiveNote=v=>archiveShape(v,{id:archiveText,type:archiveText,text:archiveText,pinIds:archiveStringArray});
+const archiveLinkedNotes=v=>v.notes.every(n=>n.pinIds.every(id=>v.pins.some(p=>p.id===id)));
+const archiveReading=v=>archiveShape(v,{attempt:archiveText,submitted:archiveBool,hints:archiveNumberArray})&&archiveOptional(v,{seen:archiveNumberArray,assisted:archiveBool,rating:archiveText});
+const archiveHistory=v=>archiveShape(v,{at:archiveText,rating:archiveText,attempt:archiveText,dueAt:archiveNumber})&&archiveOptional(v,{hintsSeen:archiveNumberArray,assisted:archiveBool,note:archiveText,firstExposure:archiveBool});
+const archiveDrill=v=>archiveShape(v,{itemId:archiveText,skill:archiveText,choice:archiveNumber,correct:archiveBool,confidence:archiveText,firstEncounter:archiveBool,error:archiveText,at:archiveText,dueAt:archiveNumber})&&ADAPTIVE_ITEMS.some(q=>q.id===v.itemId&&q.skill===v.skill&&Number.isInteger(v.choice)&&v.choice>=0&&v.choice<q.choices.length&&v.correct===(v.choice===q.correct));
+const archiveSession=v=>v===null||archiveShape(v,{kind:archiveText,day:archiveText,ids:archiveStringArray,index:archiveNumber,results:archiveList(archiveDrill),completedAt:archiveText})&&['diagnostic','daily','remediation'].includes(v.kind)&&v.ids.length>0&&v.ids.every(id=>ADAPTIVE_ITEMS.some(q=>q.id===id))&&Number.isInteger(v.index)&&v.index>=0&&v.index<v.ids.length&&v.results.length>=v.index&&v.results.length<=v.index+1&&v.results.every((h,i)=>h.itemId===v.ids[i]);
+const archiveScholarNote=v=>archiveShape(v,{id:archiveText,quote:archiveText,start:archiveNumber,end:archiveNumber,note:archiveText});
+const archivePrefs=v=>archiveObject(v)&&archiveOptional(v,{compact:archiveBool,font:x=>['small','standard','large'].includes(x)});
+const archiveValidate=data=>{
+ if(!archiveSafeTree(data)||!archiveShape(data,{version:v=>v===1,attempt:archiveText,submitted:archiveBool,hints:archiveNumberArray}))throw Error('Invalid or unsupported Classical archive schema.');
+ if(data.saved!==null&&data.saved!==undefined&&!archiveShape(data.saved,{attempt:archiveText,feedback:archiveBool,note:archiveText}))throw Error('Invalid guided review record.');
+ if(data.custom!==null&&data.custom!==undefined&&(!archiveReading(data.custom)||!archiveShape(data.custom,{title:archiveText,source:archiveText,text:archiveText,hint1:archiveText,hint2:archiveText})))throw Error('Invalid custom passage record.');
+ const checks={
+  revision:archiveText,
+  notebook:archiveMap(v=>archiveShape(v,{note:archiveText})&&archiveOptional(v,{practice:p=>archiveShape(p,{attempt:archiveText,revealed:archiveBool,revision:archiveText})})),
+  libraryStudy:archiveMap(v=>archiveShape(v,{round:archiveReading,history:archiveList(h=>archiveHistory(h)&&archiveNumberArray(h.hintsSeen))})&&archiveOptional(v,{dueAt:archiveNumber})),
+  dossierStudy:archiveMap(v=>archiveShape(v,{pins:archiveList(archivePin),notes:archiveList(archiveNote),annotations:archiveMap(archiveText),recall:r=>archiveShape(r,{attempt:archiveText,submitted:archiveBool,feedback:archiveBool,familiar:archiveBool,reflection:archiveText})})&&archiveLinkedNotes(v)),
+  philology:v=>archiveShape(v,{readings:archiveMap(archiveList(r=>archiveShape(r,{id:archiveText,text:archiveText,interpretation:archiveText}))),references:archiveList(archiveReference)}),
+  personalDossiers:archiveList(v=>archiveShape(v,{id:archiveText,title:archiveText,question:archiveText,passages:archiveList(p=>archiveShape(p,{id:archiveText,title:archiveText,source:archiveText,locator:archiveText,url:archiveURL,text:archiveText,context:archiveText})),pins:archiveList(archivePin),notes:archiveList(archiveNote),references:archiveList(archiveReference)})&&archiveLinkedNotes(v)&&v.pins.every(p=>v.passages.some(t=>t.id===p.passageId&&t.text.includes(p.quote)))),
+  curriculum:archiveMap(v=>archiveOptional(v,{attempt:archiveText,submitted:archiveBool,hint:archiveBool,hintSeen:archiveBool,feedback:archiveBool,transfer:archiveText,transferSubmitted:archiveBool,transferFeedback:archiveBool,reflection:archiveText,rating:archiveText,completedAt:archiveText})),
+  adaptive:v=>archiveShape(v,{history:archiveList(archiveDrill),session:archiveSession,diagnosticDone:archiveBool,lastDaily:archiveText}),
+  extendedCorpus:archiveMap(v=>archiveReading(v)&&archiveShape(v,{vocab:archiveStringArray,seen:archiveNumberArray,revision:archiveText,rating:archiveText})&&archiveOptional(v,{familiar:archiveBool,clauseNotes:archiveMap(n=>archiveShape(n,{attempt:archiveText,revealed:archiveBool}))})),
+  historicalVocabReviews:archiveMap(v=>archiveShape(v,{dueAt:archiveNumber,history:archiveList(archiveHistory)})),
+  researchApparatus:archiveMap(v=>archiveShape(v,{witnesses:archiveList(w=>archiveShape(w,{id:archiveText,title:archiveText,locator:archiveText,url:archiveURL,text:archiveText})),alignments:archiveList(a=>archiveShape(a,{id:archiveText,base:archiveText,witnessId:archiveText,variant:archiveText,translation:archiveText,note:archiveText,kind:archiveText,baseStart:archiveNumber,baseEnd:archiveNumber}))})&&v.alignments.every(a=>!a.witnessId||v.witnesses.some(w=>w.id===a.witnessId&&w.text.includes(a.variant)))),
+  historicalReference:v=>archiveShape(v,{terms:archiveList(t=>archiveShape(t,{id:archiveText,doc:archiveText,term:archiveText,type:archiveText,meaning:archiveText}))}),
+  scholarNotes:archiveMap(archiveList(archiveScholarNote)),
+  readingPreferences:archivePrefs
+ };
+ for(const [k,test] of Object.entries(checks))if(data[k]!==undefined&&!test(data[k]))throw Error('Invalid archive section: '+k+'.');
+ // Preserve unknown fields within valid records; reject unknown top-level sections
+ // so an unrelated archive cannot silently introduce unsupported state.
+ for(const k of Object.keys(data))if(!['version','attempt','submitted','hints','saved','custom',...Object.keys(checks)].includes(k))throw Error('Unknown archive section: '+k+'.');
+ return data;
+};
+const archiveEnvelope=data=>({format:CLASSICAL_ARCHIVE_FORMAT,backupVersion:1,exportedAt:new Date().toISOString(),archive:data});
+const archiveParse=raw=>{
+ if(raw.length>4*1024*1024)throw Error('Backup exceeds the 4 MiB text limit.');
+ let value;try{value=JSON.parse(raw);}catch{throw Error('Invalid JSON.');}
+ if(value?.format!==undefined){if(value.format!==CLASSICAL_ARCHIVE_FORMAT||value.backupVersion!==1)throw Error('Wrong backup format or unsupported backup version.');value=value.archive;}
+ return archiveValidate(value);
+};
+const archiveCounts=data=>[
+ ['Construction notes',Object.keys(data.notebook||{}).length],
+ ['Historical review events',Object.values(data.libraryStudy||{}).reduce((n,r)=>n+r.history.length,0)],
+ ['Personal dossiers',(data.personalDossiers||[]).length],
+ ['Bibliography entries',(data.philology?.references||[]).length],
+ ['Curriculum cycles',Object.values(data.curriculum||{}).filter(r=>r.completedAt).length],
+ ['Scored grammar responses',(data.adaptive?.history||[]).length],
+ ['Extended reading records',Object.keys(data.extendedCorpus||{}).length],
+ ['Vocabulary review events',Object.values(data.historicalVocabReviews||{}).reduce((n,r)=>n+r.history.length,0)],
+ ['Aligned research annotations',Object.values(data.researchApparatus||{}).reduce((n,r)=>n+r.alignments.length,0)],
+ ['Scholarly reader notes',Object.values(data.scholarNotes||{}).reduce((n,r)=>n+r.length,0)]
+];
+const readingPrefs=data=>({compact:false,font:'standard',...data.readingPreferences});
+const ArchiveDesk=({data,persist,onRestore})=>{
+ const [raw,setRaw]=useState(''),[candidate,setCandidate]=useState(null),[confirmed,setConfirmed]=useState(false),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
+ const prefs=readingPrefs(data);
+ const stage=text=>{setRaw(text);setCandidate(null);setConfirmed(false);setStatus('');};
+ const inspect=text=>{try{const validated=archiveParse(text);setCandidate(validated);setConfirmed(false);setStatus('Backup validated. No changes have been made.');}catch(e){setCandidate(null);setConfirmed(false);setStatus(e.message||'Backup rejected.');}};
+ const readFile=async file=>{if(!file)return;setBusy(true);try{if(file.size>4*1024*1024)throw Error('Backup exceeds the 4 MiB file limit.');const content=await file.text();stage(content);inspect(content);}catch(e){stage('');setStatus(e.message||'Unable to read backup file.');}finally{setBusy(false);}};
+ const prior=()=>{try{return localStorage.getItem(CLASSICAL_RECOVERY_KEY);}catch{return null;}};
+ const restore=()=>{if(!candidate||!confirmed)return;try{onRestore(candidate);stage('');setStatus('Classical archive restored. Previous saved archive retained as a recovery copy.');}catch(e){setStatus(e.message||'Restore failed; current archive retained.');}};
+ return <section style={classicalCard}><h2>Classical archive and preferences</h2><p>Back up the complete local Classical archive, including attempts, review histories, dossiers, translations, references and settings. Mandarin, cloud credentials and other applications are excluded. Backup files can contain private research notes and links; store them securely.</p>
+ <h3>Current archive</h3>{archiveCounts(data).map(([label,n])=><p key={label}>{label}: {n}</p>)}
+ <ClassicalButton onClick={()=>classicalDownload(JSON.stringify(archiveEnvelope(data),null,2),'athenaeum-classical-backup.json')}>Download complete Classical backup (.json)</ClassicalButton>
+ <h3>Restore a backup</h3><p>Restore replaces this entire Classical archive, not a merge. Validate before confirming. A local pre-restore copy must be saved successfully before replacement; if browser storage is full, restoration is refused.</p>
+ <label>Choose backup JSON<input type="file" accept=".json,application/json" aria-label="Choose backup JSON" disabled={busy} style={classicalField} onChange={e=>{const f=e.target.files?.[0];e.target.value='';readFile(f);}}/></label>
+ <label>Or paste backup JSON<textarea aria-label="Backup JSON" style={classicalField} rows={5} value={raw} onChange={e=>stage(e.target.value)}/></label>
+ <ClassicalButton disabled={!raw.trim()||busy} onClick={()=>inspect(raw)}>Validate backup</ClassicalButton>
+ {candidate&&<div style={{border:'1px solid #57534e',padding:12,marginTop:12}}><h4>Replacement preview</h4>{archiveCounts(candidate).map(([label,n])=><p key={label}>{label}: {n}</p>)}<label style={{display:'block'}}><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> Replace the current Classical archive with this backup.</label><ClassicalButton disabled={!confirmed||busy} onClick={restore}>Restore validated archive</ClassicalButton></div>}
+ <h3>Recovery copy</h3><p>The recovery copy contains the saved archive immediately before the last successful or attempted replacement. Download it for a durable backup; it can be validated and restored like any other archive. Invalid original data can be downloaded for manual recovery.</p>
+ <div style={{display:'flex',flexWrap:'wrap',gap:8}}><ClassicalButton disabled={prior()===null} onClick={()=>classicalDownload(prior()||'','athenaeum-classical-pre-restore.json')}>Download previous saved archive</ClassicalButton><ClassicalButton disabled={prior()===null} onClick={()=>{const text=prior()||'';stage(text);inspect(text);}}>Validate previous saved archive</ClassicalButton><ClassicalButton onClick={()=>{try{const original=localStorage.getItem(CLASSICAL_KEY);if(original===null){setStatus('No saved archive exists.');return;}classicalDownload(original,'athenaeum-classical-raw.json');}catch{setStatus('Browser storage could not be read.');}}}>Download raw saved archive</ClassicalButton></div>
+ <h3>Reading preferences</h3><label>Chinese reading size<select aria-label="Chinese reading size" style={classicalField} value={prefs.font} onChange={e=>persist({readingPreferences:{...prefs,font:e.target.value}})}><option value="small">Small</option><option value="standard">Standard</option><option value="large">Large</option></select></label><label><input type="checkbox" checked={prefs.compact} onChange={e=>persist({readingPreferences:{...prefs,compact:e.target.checked}})}/> Compact workspace navigation</label>
+ {status&&<p role="status">{status}</p>}</section>;
+};
+const CLASSICAL_NAV_GROUPS=[
+ ['Read',[['main','Guided reading'],['scholar','Scholarly reader'],['library','Historical library'],['corpus','Extended reading']]],
+ ['Research',[['research','Advanced research'],['historicalReference','Historical reference'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study']]],
+ ['Learn',[['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]],
+ ['Manage',[['archive','Archive and preferences']]]
+];
+const CLASSICAL_REVIEW_GROUPS=[
+ ['Review',[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['vocabReview','Historical vocabulary review'],['adaptive','Adaptive study'],['notebook','Construction notebook']]],
+ ['Manage',[['archive','Archive and preferences']]]
+];
+const ClassicalNav=({review,panel,compact,onSelect})=>{
+ const groups=review?CLASSICAL_REVIEW_GROUPS:CLASSICAL_NAV_GROUPS;
+ return <nav aria-label="Classical workspaces" style={{display:'grid',gap:8,margin:'12px 0 18px'}}>
+ {compact?<label>Workspace<select aria-label="Classical workspace selector" style={classicalField} value={groups.some(([,items])=>items.some(([id])=>id===panel))?panel:''} onChange={e=>onSelect(e.target.value)}><option value="" disabled>Choose workspace</option>{groups.map(([title,items])=><optgroup key={title} label={title}>{items.map(([id,label])=><option key={id} value={id}>{label}</option>)}</optgroup>)}</select></label>:groups.map(([title,items])=><div key={title} style={{display:'flex',flexWrap:'wrap',gap:6,alignItems:'center'}}><span style={{fontSize:13,color:'#a8a29e',minWidth:65}}>{title}</span>{items.map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>onSelect(id)}>{label}</ClassicalButton>)}</div>)}
+ </nav>;
+};
+
 const ClassicalDesk = ({view,navigate}) => {
     const [initial] = useState(classicalRead);
     const [data,setData] = useState(initial.data);
     const current = useRef(initial.data);
     const [error,setError] = useState(initial.error);
+    const writeLocked=useRef(!!initial.error);
     const [note,setNote] = useState(initial.data.saved?.note || '');
     const [authoring,setAuthoring] = useState(false);
     const [draft,setDraft] = useState({title:'',source:'',text:'',hint1:'',hint2:''});
@@ -1615,9 +1733,21 @@ const ClassicalDesk = ({view,navigate}) => {
     useEffect(() => () => {if (speech.current) window.speechSynthesis?.cancel();},[]);
     const persist = patch => {
         const next = {...current.current,...patch}; current.current=next; setData(next);
-        if (initial.error) return;
+        if (writeLocked.current) return;
         try {localStorage.setItem(CLASSICAL_KEY,JSON.stringify(next));setError('');}
         catch {setError('Local save failed. Changes are on screen only; export your notes before leaving.');}
+    };
+    const restoreArchive = candidate => {
+        const validated=archiveValidate(candidate);
+        const next=JSON.stringify(validated);
+        let previous;
+        try {
+            previous=localStorage.getItem(CLASSICAL_KEY);
+            // Keep the existing saved bytes, even if damaged. No other key is changed.
+            localStorage.setItem(CLASSICAL_RECOVERY_KEY,previous===null?JSON.stringify(classicalEmpty()):previous);
+            localStorage.setItem(CLASSICAL_KEY,next);
+        } catch {throw Error('Restore refused: could not save recovery copy or replacement. Existing archive remains intact.');}
+        writeLocked.current=false;current.current=validated;setData(validated);setNote(validated.saved?.note||'');setAuthoring(false);setError('');
     };
     const playModern = () => {
         if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {setAudioStatus('Speech synthesis unavailable.');return;}
@@ -1644,7 +1774,7 @@ const ClassicalDesk = ({view,navigate}) => {
     const exportCustom=()=>classicalDownload([custom.title,'Source: '+custom.source,'Status: learner-supplied; not independently verified.','','TRANSCRIPTION (as entered)',custom.text,'','MANUAL ANNOTATIONS','Hint 1: '+custom.hint1,'Hint 2: '+custom.hint2,'','INITIAL READING',custom.attempt||'(not yet attempted)'].join('\n'),'classical-passage.txt');
     const toggleHint=i=>persist({hints:data.hints.includes(i)?data.hints.filter(x=>x!==i):[...data.hints,i]});
     const review=view==='classical-review';
-    return <main aria-label={review?'Classical review':'Classical Desk'} style={{width:'100%',maxWidth:850,margin:'0 auto',padding:'clamp(12px, 4vw, 32px)',overflowWrap:'anywhere',lineHeight:1.6}}>
+    return <main aria-label={review?'Classical review':'Classical Desk'} style={{width:'100%',maxWidth:panel==='scholar'?1320:850,margin:'0 auto',padding:'clamp(12px, 4vw, 32px)',overflowWrap:'anywhere',lineHeight:1.6}}>
         <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:16}}>
             <ClassicalButton onClick={()=>navigate(review?'pain':'reader')}>{review?'Back to Mandarin PAIN':'Back to Mandarin reader'}</ClassicalButton>
             <ClassicalButton onClick={()=>navigate(review?'classical-reader':'classical-review')}>{review?'Open Classical Desk':'Open Classical review in PAIN'}</ClassicalButton>
@@ -1652,10 +1782,9 @@ const ClassicalDesk = ({view,navigate}) => {
         <h1 className="font-heading" style={{color:'#f5f5f4',fontSize:30,margin:'0 0 6px'}}>{review?'PAIN · Classical review':'Athenaeum · Classical Desk'}</h1>
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
-        <nav aria-label="Classical workspaces" style={{display:'flex',flexWrap:'wrap',gap:8,margin:'12px 0 18px'}}>
-            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['vocabReview','Historical vocabulary review'],['adaptive','Adaptive study'],['notebook','Construction notebook']]:[['main','Guided reading'],['scholar','Scholarly reader'],['library','Historical library'],['corpus','Extended reading'],['research','Advanced research'],['historicalReference','Historical reference'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study'],['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>{setLibraryTarget('');setPanel(id);}}>{label}</ClassicalButton>)}
-        </nav>
-        {panel==='scholar'?<ScholarReader data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        <ClassicalNav review={review} panel={panel} compact={readingPrefs(data).compact} onSelect={id=>{setLibraryTarget('');setPanel(id);}}/>
+
+        {panel==='archive'?<ArchiveDesk data={data} persist={persist} onRestore={restoreArchive}/>:panel==='scholar'?<ScholarReader data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -3827,7 +3956,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.8 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.8.1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
