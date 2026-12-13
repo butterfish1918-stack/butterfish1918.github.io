@@ -1,7 +1,8 @@
 import tempfile
+import json
 import unittest
 from pathlib import Path
-from sequence_boundaries import B,M,E,S,TRANS,decode,spans,read_ud
+from sequence_boundaries import B,M,E,S,TRANS,decode,spans,read_ud,pseudo_runs
 
 class BoundarySequenceTests(unittest.TestCase):
     def test_legal_decode(self):
@@ -12,6 +13,16 @@ class BoundarySequenceTests(unittest.TestCase):
         self.assertEqual(decode([[100,100,100,0]]),[S])
         self.assertEqual(decode([]),[])
         self.assertEqual(spans([B,E,S]),{(0,2),(2,3)})
+    def test_pseudo_import(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"pseudo.jsonl"
+            row={"boundaryEvidence":"exact-span agreement: spacy+ jieba","offsetUnit":"Unicode code point","tokens":[{"form":"銀行","start":0,"end":2},{"form":"開門","start":2,"end":4}]}
+            path.write_text(json.dumps(row)+"\n"+json.dumps(row)+"\n",encoding="utf-8")
+            self.assertEqual(pseudo_runs(path,set()),[[("銀行開門",(B,E,B,E))]])
+            self.assertEqual(pseudo_runs(path,{"銀行開門"}),[])
+            row["tokens"][1]["start"]=1
+            path.write_text(json.dumps(row),encoding="utf-8")
+            with self.assertRaises(ValueError):pseudo_runs(path,set())
     def test_ud_runs(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"sample.conllu"
