@@ -26,6 +26,63 @@
   const amb=pack.grammar?.ambiguous;if(amb)for(const m of text.matchAll(new RegExp(amb.pattern,'dgu'))){const spans=m.indices.slice(1).map(([a,b],i)=>exactSpan(text,a,b,amb.labels[i]));for(const id of amb.ids)add(id,spans,'Ambiguous — context needed');}
   return out.sort((a,b)=>a.spans[0].start-b.spans[0].start);
  }
+
+ // Bounded k-best dictionary lattice. Costs are search heuristics, not probabilities.
+ // UTF-16 offsets always refer to the immutable original source.
+ function segmentation(index,text,r,pack={}){
+  const hard=/[。！？!?；;\r\n]/u,separator=/[\p{P}\p{Z}\s]/u;
+  const offsets=[0];for(const ch of text)offsets.push(offsets.at(-1)+ch.length);
+  if(!r||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start>=r.end||!offsets.includes(r.start)||!offsets.includes(r.end))return {status:'unavailable',reason:'selection splits a Unicode character or is invalid',paths:[]};
+  let start=r.start,end=r.end;
+  while(start>0&&!hard.test(text[start-1]))start--;
+  while(end<text.length&&!hard.test(text[end]))end++;
+  if(end<text.length&&hard.test(text[end]))end++;
+  const pos=offsets.filter(n=>n>=start&&n<=end);
+  if(pos.length>161)return {status:'unavailable',reason:'sentence exceeds 160 Unicode characters',paths:[]};
+  const last=pos.length-1,states=Array.from({length:pos.length},()=>new Map());
+  const order=(a,b)=>a.cost-b.cost||a.unknown-b.unknown||a.key.localeCompare(b.key);
+  const insert=(i,flags,path)=>{const list=states[i].get(flags)||[];list.push(path);list.sort(order);if(list.length>6)list.pop();states[i].set(flags,list);};
+  insert(0,0,{cost:0,unknown:0,tokens:[],key:''});
+  for(let i=0;i<last;i++){
+   const a=pos[i],ch=text.slice(a,pos[i+1]),edges=[];
+   if(separator.test(ch))edges.push({j:i+1,kind:'literal',cost:0,ids:[]});
+   else{
+    for(let j=i+1;j<=last&&pos[j]-a<=12;j++){
+     const unit=text.slice(pos[j-1],pos[j]);if(separator.test(unit))break;
+     const term=norm(text.slice(a,pos[j])),entries=index.terms.get(term);
+     if(entries?.length)edges.push({j,kind:'dictionary',cost:1,ids:entries.slice(0,8).map(e=>e.id),candidateCount:entries.length});
+     if(!index.prefix.has(term))break;
+    }
+    if(!edges.some(e=>e.j===i+1))edges.push({j:i+1,kind:'unknown',cost:6,ids:[]});
+   }
+   for(const [flags,paths] of states[i])for(const path of paths)for(const e of edges){
+    const b=pos[e.j],exact=a===r.start&&b===r.end,overlap=a<r.end&&b>r.start,cross=overlap&&(a<r.start||b>r.end);
+    const token={...exactSpan(text,a,b,e.kind),kind:e.kind,ids:e.ids,candidateCount:e.candidateCount||0};
+    insert(e.j,flags|(exact?1:0)|(cross?2:0),{cost:path.cost+e.cost,unknown:path.unknown+Number(e.kind==='unknown'),tokens:[...path.tokens,token],key:path.key+','+b});
+   }
+  }
+  // A contextual profile is compatible only when its nonempty cue spans align
+  // with boundaries in the same candidate path. Use only as a tie-breaker.
+  const profiles=new Map(),hits=new Map();
+  for(const p of pack.profiles||[]){const k=norm(p.term);if(!profiles.has(k))profiles.set(k,[]);profiles.get(k).push(p);}
+  function evidence(t){
+   const key=t.start+':'+t.end;if(hits.has(key))return hits.get(key);
+   const entries=index.terms.get(norm(t.text))||[],ids=new Set(entries.map(e=>e.id));
+   const h=(profiles.get(norm(t.text))||[]).filter(p=>p.weight>=3&&ids.has(p.id)&&!p.adjacent).map(p=>profileMatch(p,text,t)).filter(Boolean);
+   hits.set(key,h);return h;
+  }
+  const all=[...states[last].values()].flat().map(x=>{
+   const bounds=new Set([start,...x.tokens.map(t=>t.end)]);
+   const compatible=x.tokens.filter(t=>t.kind==='dictionary'&&evidence(t).some(h=>h.evidence.every(s=>!s.segment&&bounds.has(s.start)&&bounds.has(s.end)))).length;
+   const selection=x.tokens.some(t=>t.start===r.start&&t.end===r.end)?'exact':x.tokens.some(t=>t.start<r.end&&t.end>r.start&&(t.start<r.start||t.end>r.end))?'overlapping':'split';
+   return {...x,compatible,selection};
+  }).sort((a,b)=>a.cost-b.cost||a.unknown-b.unknown||b.compatible-a.compatible||a.key.localeCompare(b.key));
+  const chosen=[];const add=x=>{if(x&&!chosen.some(y=>y.key===x.key))chosen.push(x);};
+  add(all[0]);for(const kind of ['exact','overlapping','split'])add(all.find(x=>x.selection===kind));
+  for(const x of all){if(chosen.length>=6)break;add(x);}
+  return {status:'candidate-paths',range:{start,end},method:'dictionary coverage and token count; boundary-aligned editorial cues break ties; no probability or verified parse',
+   paths:chosen.map(({cost,unknown,tokens,selection,compatible})=>({cost,unknown,tokens,selection,compatible}))};
+ }
  function rank(index,pack,text,r,opts={}){
   if(!r||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end>text.length||r.start>=r.end)return {status:'ordinary',senses:[],grammar:[],boundaries:[]};
   const term=norm(text.slice(r.start,r.end)),c=clause(text,r),exact=index.terms.get(term)||[],grammar=grammarMatches(pack,text,r,!!opts.whole);
@@ -46,7 +103,7 @@
   boundaries.sort((a,b)=>(b.end-b.start)-(a.end-a.start)||a.start-b.start);
   const ambiguousGrammar=grammar.some(m=>m.confidence.startsWith('Ambiguous'));
   const status=ambiguousGrammar&&!opts.whole?'ambiguous':baseGate&&senses[0]?.id===baseTop?.id?'supported':supported.length>1?'alternatives':exact.length?'ordinary':'missing';
-  return {status,senses:senses.slice(0,32),candidateIds:senses.map(s=>s.id),top:status==='supported'?senses[0]:null,grammar,boundaries:boundaries.slice(0,16),fixedRange:{start:r.start,end:r.end},unresolvedActor:(pack.unresolvedActors||[]).some(a=>{const at=text.indexOf(a.text);return at>=0&&(!a.unless||!text.includes(a.unless))&&(opts.whole||at<r.end&&at+a.text.length>r.start);}),grammarUses:pack.grammar?.uses||[],ambiguousGrammar};
+  return {status,segmentation:opts.segmentation?segmentation(index,text,r,pack):undefined,senses:senses.slice(0,32),candidateIds:senses.map(s=>s.id),top:status==='supported'?senses[0]:null,grammar,boundaries:boundaries.slice(0,16),fixedRange:{start:r.start,end:r.end},unresolvedActor:(pack.unresolvedActors||[]).some(a=>{const at=text.indexOf(a.text);return at>=0&&(!a.unless||!text.includes(a.unless))&&(opts.whole||at<r.end&&at+a.text.length>r.start);}),grammarUses:pack.grammar?.uses||[],ambiguousGrammar};
  }
- root.AthenaRanker={indexEntries,rank,grammarMatches,norm};
+ root.AthenaRanker={indexEntries,rank,grammarMatches,norm,segmentation};
 })(typeof self!=='undefined'?self:globalThis);

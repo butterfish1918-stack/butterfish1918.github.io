@@ -14,6 +14,8 @@ jobs:
         run: |
           curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/alexamies/chinesenotes.com/165b261a2a42540b7b4aaec60859e75e6a9e72de/data/cnotes_zh_en_dict.tsv' -o /tmp/contextual-dictionary.tsv
           test "$(git hash-object /tmp/contextual-dictionary.tsv)" = 1960bb42d707939f42c0fc6e8bc96270cead4340
+      - name: Sentence segmentation unit tests
+        run: node classical-preview/contextual-ranker-test/tests/segmentation.mjs
       - name: Frozen baseline benchmark
         run: CLASSICAL_DICTIONARY_TSV=/tmp/contextual-dictionary.tsv node classical-preview/contextual-ranker-test/tests/baseline.mjs
       - name: Evaluate frozen holdout and separate feedback replay

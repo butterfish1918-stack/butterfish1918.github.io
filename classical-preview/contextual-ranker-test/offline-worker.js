@@ -1,5 +1,5 @@
 /* Classical preview only. The cached shell is versioned as a unit. */
-const CACHE='contextual-ranker-test-shell-v18-contextual-ranker';
+const CACHE='contextual-ranker-test-shell-v19-contextual-ranker';
 const scope=new URL(self.registration.scope);
 const url=p=>new URL(p,scope).href;
 const shell=['./index.html','./src/App.jsx','./vendor/react.development.js','./vendor/react-dom.development.js','./vendor/babel.min.js','./vendor/lucide.js','./icons/pain-icon.svg','./context-worker.js','./context-ranker.js','./packs/modern-context-evidence-1.0.1.json','./packs/classical-context-evidence-1.0.0.json'].map(url);
