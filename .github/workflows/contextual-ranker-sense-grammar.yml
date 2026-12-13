@@ -52,7 +52,7 @@ jobs:
         env:
           OPENBLAS_NUM_THREADS: '1'
           OMP_NUM_THREADS: '1'
-        run: python classical-preview/contextual-ranker-test/training/sense_grammar.py --cwn /tmp/cwn-train.parquet --ud-train /tmp/ud-train.conllu --model /tmp/joint-export/model.json --report sense-grammar-report.json --script-ablation
+        run: python classical-preview/contextual-ranker-test/training/sense_grammar.py --cwn /tmp/cwn-train.parquet --ud-train /tmp/ud-train.conllu --model /tmp/joint-export/model.json --report sense-grammar-report.json --script-ablation --constraint-ablation
       - uses: actions/upload-artifact@v4
         with:
           name: sense-grammar-fusion-reports
