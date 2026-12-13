@@ -635,9 +635,34 @@ const CLASSICAL_RATINGS = [
     {id:'independent',label:'Understood independently',days:7}
 ];
 const classicalDate = value => value ? new Date(value).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}) : 'Not scheduled';
+
+// Release audit, 13 December 2026. Check the accessible transcription, not
+// a manuscript. Distinguish a direct reread, a search extract, and an unavailable page.
+const SOURCE_AUDIT={
+ 'justice-1907':['Search extract checked','Traditional Wikisource extract matches the quotation after layout spacing is removed.'],
+ 'cangue-reform':['Search extract checked','Wikisource extract matches the quotation and referral context.'],
+ 'lin-1839-trade':['Search extract checked','Wikisource extract matches the short quotation; it overlaps the extended reading.'],
+ 'lin-1839-extended':['Search extract checked','Wikisource extract matches the longer quotation. Other transmitted versions differ; do not conflate them.'],
+ 'analects-217':['Transcription reread','Wikisource, 爲政 2.17; character forms 女 and 爲 retained.'],
+ 'mencius-1a7':['Transcription reread','Wikisource traditional display, 梁惠王上 7; wording matches.'],
+ 'xunzi-learning':['Transcription reread','Current Wikisource page agrees with the stored main text and variant 至. Pinned historical revision was not reopened.'],
+ 'shiji-chen-she':['Transcription reread','Wikisource traditional display, 卷48 opening biography; wording matches.'],
+ 'yongzheng-personal-responsibility':['Recheck outstanding','Earlier transcription record retained; source was not reopened successfully in this audit.'],
+ 'maizhu-relief':['Recheck outstanding','Earlier transcription record retained; source was not reopened successfully in this audit.'],
+ 'maizhu-1730-extended':['Recheck outstanding','Earlier mirror-based transcription retained; mirror and comparison edition were not reopened successfully in this audit.']
+};
+const sourceAuditText=entry=>SOURCE_AUDIT[entry.id]||['Earlier source record','This source was not rechecked in the current audit.'];
+const exposureMap=data=>data.readingExposure&&typeof data.readingExposure==='object'&&!Array.isArray(data.readingExposure)?data.readingExposure:{};
+const exposureRelated=id=>id==='lin-1839-trade'||id==='lin-1839-extended'?['lin-1839-trade','lin-1839-extended']:id==='maizhu-relief'||id==='maizhu-1730-extended'?['maizhu-relief','maizhu-1730-extended']:[id];
+const previousExposure=(data,id)=>{
+ const logged=exposureRelated(id).some(k=>!!exposureMap(data)[k]);
+ const practice=exposureRelated(id).some(k=>{const x=data.extendedCorpus?.[k],y=data.libraryStudy?.[k];return !!(x?.submitted||y?.round?.submitted||y?.history?.length);});
+ return logged?'Prior scholarly-reader exposure recorded':practice?'Related or previous learning record exists':'No prior exposure recorded here; novelty not established';
+};
+const ReadingExposureNotice=({value})=><p style={{fontSize:14,color:'#d6d3d1'}}>Familiarity: {value}. This is not a guarantee of an unseen text.</p>;
 const ClassicalLibrarySource = ({entry}) => <div style={{fontSize:14,overflowWrap:'anywhere'}}>
     <p><strong>Historical transcription:</strong> <a href={entry.url} target="_blank" rel="noreferrer" style={{color:'#fda4af',textDecoration:'underline'}}>{entry.work}</a></p>
-    <p>{entry.locator}</p><p style={{color:'#b8b0aa'}}>Wording checked against the Wikisource transcription, 13 December 2026; layout spacing removed. Editorial punctuation and explanations are separate. Original scan/edition not collated.</p>
+    <p>{entry.locator}</p><p style={{color:'#b8b0aa'}}>{sourceAuditText(entry)[0]} — {sourceAuditText(entry)[1]} Editorial punctuation and explanations are separate. Original scan/edition not collated.</p>
 </div>;
 const ClassicalLibrary = ({data,persist,mode,initialSelected=''}) => {
     const [selected,setSelected]=useState(initialSelected);
@@ -660,13 +685,13 @@ const ClassicalLibrary = ({data,persist,mode,initialSelected=''}) => {
         if(!active||!round.submitted||!round.seen?.includes(2)||currentRating)return;
         if(rating.id==='independent'&&round.assisted)return;
         const now=Date.now(), next=now+rating.days*86400000;
-        const event={at:new Date(now).toISOString(),rating:rating.id,attempt:round.attempt,hintsSeen:[...new Set(round.seen||[])],assisted:!!round.assisted,note:assessmentNote.trim(),firstExposure:history.length===0,dueAt:next};
+        const event={at:new Date(now).toISOString(),rating:rating.id,attempt:round.attempt,hintsSeen:[...new Set(round.seen||[])],assisted:!!round.assisted,note:assessmentNote.trim(),firstExposure:history.length===0,priorExposure:round.priorExposure||'Not recorded in earlier version',dueAt:next};
         update(active,{round:{...round,rating:rating.id},history:[...history,event],dueAt:next});setClock(now);
     };
     const startRepeat=()=>{if(!currentRating||!due(active))return;update(active,{round:freshClassicalRound()});setAssessmentNote('');};
     const exportHistory=()=>classicalDownload(CLASSICAL_LIBRARY.filter(x=>store[x.id]).map(x=>{
         const r=store[x.id];
-        return [x.title,x.text,x.work,x.locator,x.url,'Next review: '+classicalDate(r.dueAt),...(r.history||[]).map(h=>[h.at,h.rating,h.firstExposure?'First encounter':'Repeat encounter','Initial reading: '+h.attempt,'Hints opened: '+h.hintsSeen.join(', '),'Assistance self-report: '+(h.assisted?'Yes':'No'),'Reflection: '+h.note].join('\n'))].join('\n');
+        return [x.title,x.text,x.work,x.locator,x.url,'Next review: '+classicalDate(r.dueAt),...(r.history||[]).map(h=>[h.at,h.rating,h.firstExposure?'First assessed cycle':'Repeat assessed cycle','Familiarity: '+(h.priorExposure||'Not recorded in earlier version'),'Initial reading: '+h.attempt,'Hints opened: '+h.hintsSeen.join(', '),'Assistance self-report: '+(h.assisted?'Yes':'No'),'Reflection: '+h.note].join('\n'))].join('\n');
     }).join('\n\n---\n\n'),'classical-review-history.txt');
     return <section style={classicalCard}>
         <h2>{mode==='schedule'?'Scheduled historical reviews':'Historical passage library'}</h2>
@@ -680,11 +705,12 @@ const ClassicalLibrary = ({data,persist,mode,initialSelected=''}) => {
         {!entries.length && <p>No scheduled items yet. Save a construction or open the Historical library first.</p>}
         {active && <div style={{marginTop:18}}>
             <h3>{mode==='schedule'&&!round.submitted?'Historical reading':active.title}</h3>
-            <p>{history.length===0?'First recorded encounter':'Repeat encounter — this passage is no longer unseen.'}</p>
+            <p>{history.length===0?'First assessed cycle':'Repeat assessed cycle — this passage is familiar.'}</p>
+            <ReadingExposureNotice value={round.priorExposure||previousExposure(data,active.id)}/>
             {mode==='library'&&<><p>{active.context}</p><ClassicalLibrarySource entry={active}/><p>The source link may reveal answers.</p></>}
             <ClassicalChinese>{active.text}</ClassicalChinese>
             <label>Historical reading attempt<textarea aria-label="Historical reading attempt" style={classicalField} rows={4} readOnly={round.submitted} value={round.attempt} onChange={e=>updateRound({attempt:e.target.value})}/></label>
-            {!round.submitted?<ClassicalButton disabled={!round.attempt.trim()} onClick={()=>updateRound({submitted:true})}>Record historical reading</ClassicalButton>:<>
+            {!round.submitted?<ClassicalButton disabled={!round.attempt.trim()} onClick={()=>updateRound({submitted:true,priorExposure:previousExposure(data,active.id)})}>Record historical reading</ClassicalButton>:<>
                 {mode==='schedule'&&<><p>{active.context}</p><ClassicalLibrarySource entry={active}/></>}
                 {[['Editorial punctuation',active.punctuation],['Grammar and omitted subjects',active.grammar],['Modern paraphrase and translation',active.modern+' — '+active.translation+' '+active.connection]].map(([label,value],i)=><div key={label} style={{marginTop:10}}>
                     <ClassicalButton aria-expanded={round.hints.includes(i)} onClick={()=>updateRound({hints:round.hints.includes(i)?round.hints.filter(n=>n!==i):[...round.hints,i],seen:[...new Set([...(round.seen||[]),i])]})}>{round.hints.includes(i)?'Hide ':'Reveal '}{label}</ClassicalButton>
@@ -701,7 +727,7 @@ const ClassicalLibrary = ({data,persist,mode,initialSelected=''}) => {
                     <ClassicalButton disabled={!due(active)} onClick={startRepeat}>Begin next review</ClassicalButton>
                 </>}
             </>}
-            {history.length>0&&<details style={{marginTop:16}}><summary>Assessment history ({history.length})</summary>{history.map((h,i)=><div key={i}><p>{classicalDate(h.at)} · {CLASSICAL_RATINGS.find(r=>r.id===h.rating)?.label} · {h.firstExposure?'First encounter':'Repeat'}</p><p>{h.attempt}</p>{h.note&&<p>{h.note}</p>}</div>)}</details>}
+            {history.length>0&&<details style={{marginTop:16}}><summary>Assessment history ({history.length})</summary>{history.map((h,i)=><div key={i}><p>{classicalDate(h.at)} · {CLASSICAL_RATINGS.find(r=>r.id===h.rating)?.label} · {h.firstExposure?'First assessed cycle':'Repeat'}</p><p>{h.attempt}</p>{h.note&&<p>{h.note}</p>}</div>)}</details>}
         </div>}
         {Object.keys(store).length>0&&<div style={{marginTop:16}}><ClassicalButton onClick={exportHistory}>Export historical review history (.txt)</ClassicalButton></div>}
     </section>;
@@ -1417,7 +1443,7 @@ const ExtendedReading=({data,persist,initialSelected=''})=>{
  const update=patch=>persist({extendedCorpus:{...store,[selected]:{...r,...patch}}});
  const vocab=EXTENDED_CORPUS.flatMap(x=>(store[x.id]?.vocab||[]).map(term=>({p:x,term,meaning:x.vocab.find(v=>v[0]===term)?.[1]||''})));
  const [revealed,setRevealed]=useState({});
- const exportCorpus=()=>classicalDownload(['EXTENDED HISTORICAL READING','Online transcriptions, not manuscript collation. Assessments are self-reported.','',...EXTENDED_CORPUS.filter(x=>store[x.id]).flatMap(x=>{const a=store[x.id];return [x.title,x.period+' | '+x.genre,x.work,x.locator,x.url,x.text,'First reading: '+a.attempt,'Previously familiar: '+(a.familiar?'Yes':'Not reported'),'Assistance: '+(a.assisted?'Yes':'Not reported'),'Annotations revealed: '+a.seen.join(', '),'Revised reading: '+a.revision,'Self-assessment: '+a.rating,'Saved vocabulary: '+a.vocab.join(', '),...Object.entries(a.clauseNotes||{}).map(([i,n])=>'Clause '+(Number(i)+1)+': '+n.attempt+' | Analysis revealed: '+(n.revealed?'Yes':'No')),''];})].join('\n'),'extended-historical-reading.txt');
+ const exportCorpus=()=>classicalDownload(['EXTENDED HISTORICAL READING','Online transcriptions, not manuscript collation. Assessments are self-reported.','',...EXTENDED_CORPUS.filter(x=>store[x.id]).flatMap(x=>{const a=store[x.id];return [x.title,x.period+' | '+x.genre,x.work,x.locator,x.url,x.text,'First reading: '+a.attempt,'Previously familiar: '+(a.familiar?'Yes':'Not reported'),'Prior exposure: '+(a.priorExposure||'Not recorded in earlier version'),'Assistance: '+(a.assisted?'Yes':'Not reported'),'Annotations revealed: '+a.seen.join(', '),'Revised reading: '+a.revision,'Self-assessment: '+a.rating,'Saved vocabulary: '+a.vocab.join(', '),...Object.entries(a.clauseNotes||{}).map(([i,n])=>'Clause '+(Number(i)+1)+': '+n.attempt+' | Analysis revealed: '+(n.revealed?'Yes':'No')),''];})].join('\n'),'extended-historical-reading.txt');
  return <section style={classicalCard}><h2>Extended historical reading</h2><p>Read across early philosophical texts, Han historiography and later imperial documents. Period describes the received textual tradition or composition, not necessarily the events described. Levels are editorial estimates.</p>
  <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>{[['read','Corpus reader'],['vocab','Historical vocabulary'],['compare','Cross-period comparison']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>setTab(id)}>{label}</ClassicalButton>)}</div>
  {tab==='read'&&<>
@@ -1427,9 +1453,10 @@ const ExtendedReading=({data,persist,initialSelected=''})=>{
  <div style={{display:'grid',gap:8}}>{entries.map(x=><ClassicalButton key={x.id} aria-pressed={selected===x.id} onClick={()=>setSelected(x.id)}>{x.title} · Level {x.level}{store[x.id]?.rating?' · Assessed':''}</ClassicalButton>)}</div>
  {p&&<><h3>{p.title}</h3><p>{p.period} · {p.genre}</p><p>{p.context}</p><ClassicalLibrarySource entry={p}/><p>Source links and context may assist your interpretation. No novelty is guaranteed; mark earlier familiarity below.</p>
  <ClassicalChinese>{p.text}</ClassicalChinese>
+ <ReadingExposureNotice value={r.priorExposure||previousExposure(data,p.id)}/>
  <label><input type="checkbox" disabled={r.submitted} checked={r.familiar} onChange={e=>update({familiar:e.target.checked})}/> I have encountered this text before.</label>
  <label>Independent reading attempt<textarea aria-label="Independent reading attempt" style={classicalField} rows={5} readOnly={r.submitted} value={r.attempt} onChange={e=>update({attempt:e.target.value})}/></label>
- {!r.submitted?<ClassicalButton disabled={!r.attempt.trim()} onClick={()=>update({submitted:true})}>Record extended reading</ClassicalButton>:<>
+ {!r.submitted?<ClassicalButton disabled={!r.attempt.trim()} onClick={()=>update({submitted:true,priorExposure:previousExposure(data,p.id)})}>Record extended reading</ClassicalButton>:<>
  {[['Punctuation',p.punctuation],['Grammatical analysis',p.grammar],['Translation',p.translation]].map(([label,content],i)=><div key={label} style={{marginTop:10}}><ClassicalButton aria-expanded={r.hints.includes(i)} onClick={()=>update({hints:r.hints.includes(i)?r.hints.filter(n=>n!==i):[...r.hints,i],seen:[...new Set([...r.seen,i])]})}>{r.hints.includes(i)?'Hide ':'Reveal '}{label}</ClassicalButton>{r.hints.includes(i)&&<p>{content}</p>}</div>)}
  {p.clauses&&<ClauseReading key={p.id} entry={p} record={r} update={update}/>}
  <h4>Contextual vocabulary</h4>{p.vocab.map(([term,meaning])=><div key={term}><p><strong lang="zh-Hant">{term}</strong> — {meaning}</p><ClassicalButton disabled={r.vocab.includes(term)} onClick={()=>update({vocab:[...r.vocab,term]})}>{r.vocab.includes(term)?'Saved: ':'Save vocabulary: '}{term}</ClassicalButton></div>)}
@@ -1564,6 +1591,7 @@ const ScholarText=({entry,active,onLookup,fontSize})=>{
 const ScholarReader=({data,persist,onNavigate})=>{
  const [selected,setSelected]=useState(SCHOLAR_DOCUMENTS[0].id),[tab,setTab]=useState('lookup'),[lookup,setLookup]=useState(''),[search,setSearch]=useState(''),[quote,setQuote]=useState(''),[note,setNote]=useState(''),[punct,setPunct]=useState(false),[status,setStatus]=useState('');
  const p=SCHOLAR_DOCUMENTS.find(x=>x.id===selected);
+ useEffect(()=>{const map=exposureMap(data);if(!map[selected])persist({readingExposure:{...map,[selected]:new Date().toISOString()}});},[selected]);
  const fontSize=({small:'clamp(19px,3vw,24px)',standard:classicalText.fontSize,large:'clamp(28px,5vw,40px)'})[readingPrefs(data).font]||classicalText.fontSize;
  const stored=scholarNotes(data),notes=stored[p.id]||[];
  const indexed=[...HIST_REF,...(termIndexState(data).terms||[])].filter(x=>x.doc===p.id);
@@ -1648,6 +1676,7 @@ const archiveValidate=data=>{
   researchApparatus:archiveMap(v=>archiveShape(v,{witnesses:archiveList(w=>archiveShape(w,{id:archiveText,title:archiveText,locator:archiveText,url:archiveURL,text:archiveText})),alignments:archiveList(a=>archiveShape(a,{id:archiveText,base:archiveText,witnessId:archiveText,variant:archiveText,translation:archiveText,note:archiveText,kind:archiveText,baseStart:archiveNumber,baseEnd:archiveNumber}))})&&v.alignments.every(a=>!a.witnessId||v.witnesses.some(w=>w.id===a.witnessId&&w.text.includes(a.variant)))),
   historicalReference:v=>archiveShape(v,{terms:archiveList(t=>archiveShape(t,{id:archiveText,doc:archiveText,term:archiveText,type:archiveText,meaning:archiveText}))}),
   scholarNotes:archiveMap(archiveList(archiveScholarNote)),
+  readingExposure:archiveMap(archiveText),
   readingPreferences:archivePrefs
  };
  for(const [k,test] of Object.entries(checks))if(data[k]!==undefined&&!test(data[k]))throw Error('Invalid archive section: '+k+'.');
@@ -1703,7 +1732,7 @@ const ArchiveDesk=({data,persist,onRestore})=>{
 
 /* Offline installation is opt-in and scoped to the preview. Static resources
    only; the research archive remains in localStorage, never in Cache Storage. */
-const OFFLINE_CACHE='classical-preview-shell-v091';
+const OFFLINE_CACHE='classical-preview-shell-v092';
 const offlineScope=()=>new URL('./',window.location.href).href;
 const offlineAssets=()=>['./index.html','./src/App.jsx','../vendor/react.development.js','../vendor/react-dom.development.js','../vendor/babel.min.js','../vendor/lucide.js','../icons/pain-icon.svg'].map(p=>new URL(p,offlineScope()).href);
 const offlineSupported=()=>window.isSecureContext&&'serviceWorker' in navigator&&'caches' in window;
@@ -1742,6 +1771,14 @@ const OfflineControls=()=>{
  };
  return <section><h3>Offline application shell</h3><p>Install while connected to retain the preview interface and built-in readings for offline reload. External dictionaries, source links, remote fonts and cloud services are not cached. The browser or another application on this origin may evict cached files; keep separate research backups.</p><p role="status">{status}</p><div style={{display:'flex',flexWrap:'wrap',gap:8}}><ClassicalButton disabled={busy||!offlineSupported()} onClick={enable}>Install or repair offline shell</ClassicalButton><ClassicalButton disabled={busy||!installed} onClick={remove}>Remove offline shell</ClassicalButton><ClassicalButton disabled={busy} onClick={refresh}>Check offline status</ClassicalButton></div></section>;
 };
+const LANGUAGE_MODULES=[
+ {id:'mandarin',label:'Mandarin',status:'Existing separate preview',storage:'classical-preview-mandarin-v2',languageTag:'zh-Hans'},
+ {id:'classical-chinese',label:'Classical Chinese',status:'Implemented in this preview',storage:CLASSICAL_KEY,languageTag:'zh-Hant'},
+ {id:'french',label:'French',status:'Planned; not implemented',storage:'athenaeum-french-v1',languageTag:'fr'},
+ {id:'latin',label:'Latin',status:'Planned; not implemented',storage:'athenaeum-latin-v1',languageTag:'la'},
+ {id:'ancient-greek',label:'Ancient Greek',status:'Planned; not implemented',storage:'athenaeum-ancient-greek-v1',languageTag:'grc'}
+];
+const LanguageRoadmap=()=> <section style={classicalCard}><h2>Language modules</h2><p>Registry for future isolated language archives. This does not create any new archive or enable unfinished modules.</p>{LANGUAGE_MODULES.map(m=><article key={m.id}><h3>{m.label}</h3><p>{m.status}</p><p>Language tag: {m.languageTag}</p></article>)}</section>;
 const CLASSICAL_GUIDE=[
  ['Start learning','Use Guided reading to record a first interpretation, reveal optional assistance and save a construction. PAIN offers transfer practice, historical review and contextual vocabulary.'],
  ['Study progressively','Curriculum provides six learning cycles. Adaptive study uses selected-answer grammar drills and self-assessments to suggest practice. A completed cycle or correct drill is not proof of mastery.'],
@@ -1757,11 +1794,11 @@ const CLASSICAL_NAV_GROUPS=[
  ['Read',[['main','Guided reading'],['scholar','Scholarly reader'],['library','Historical library'],['corpus','Extended reading']]],
  ['Research',[['research','Advanced research'],['historicalReference','Historical reference'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study']]],
  ['Learn',[['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]],
- ['Manage',[['archive','Archive and preferences'],['help','User guide']]]
+ ['Manage',[['archive','Archive and preferences'],['help','User guide'],['languages','Language modules']]]
 ];
 const CLASSICAL_REVIEW_GROUPS=[
  ['Review',[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['vocabReview','Historical vocabulary review'],['adaptive','Adaptive study'],['notebook','Construction notebook']]],
- ['Manage',[['archive','Archive and preferences'],['help','User guide']]]
+ ['Manage',[['archive','Archive and preferences'],['help','User guide'],['languages','Language modules']]]
 ];
 const ClassicalNav=({review,panel,compact,onSelect})=>{
  const groups=review?CLASSICAL_REVIEW_GROUPS:CLASSICAL_NAV_GROUPS;
@@ -1855,7 +1892,7 @@ const ClassicalDesk = ({view,navigate}) => {
         <ClassicalNav review={review} panel={panel} compact={readingPrefs(data).compact} onSelect={id=>{setLibraryTarget('');setPanel(id);}}/>
         <div ref={workspaceContent} tabIndex={-1} role="region" aria-label="Selected workspace content" className="classical-content">
 
-        {panel==='help'?<ClassicalHelp/>:panel==='archive'?<ArchiveDesk data={data} persist={persist} onRestore={restoreArchive}/>:panel==='scholar'?<ScholarReader data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='languages'?<LanguageRoadmap/>:panel==='help'?<ClassicalHelp/>:panel==='archive'?<ArchiveDesk data={data} persist={persist} onRestore={restoreArchive}/>:panel==='scholar'?<ScholarReader data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -4028,7 +4065,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.9.1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.9.2 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
