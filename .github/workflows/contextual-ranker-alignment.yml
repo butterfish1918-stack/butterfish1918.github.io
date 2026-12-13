@@ -1,0 +1,50 @@
+name: Contextual ranker bilingual alignment
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - 'classical-preview/contextual-ranker-test/training/sense_alignment.py'
+      - 'classical-preview/contextual-ranker-test/training/test_sense_alignment.py'
+      - '.github/workflows/contextual-ranker-alignment.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  alignment-research:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned encoder and corpus reader
+        run: |
+          python -m pip install 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'pyarrow==19.0.1' 'numpy==1.26.4' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'safetensors==0.5.3'
+          python -m pip check
+      - name: Regression tests
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: python -m unittest -v test_sense_alignment.py test_sense_mapping_audit.py
+      - name: Acquire pinned corpus and dictionary
+        run: |
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
+          echo '3caba1d4e7960bb6756605010ff6a5c562c42014ad19959a839ca5f797e27ec4  /tmp/cwn-train.parquet' | sha256sum -c -
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/alexamies/chinesenotes.com/165b261a2a42540b7b4aaec60859e75e6a9e72de/data/cnotes_zh_en_dict.tsv' -o /tmp/dictionary.tsv
+          test "$(git hash-object /tmp/dictionary.tsv)" = 1960bb42d707939f42c0fc6e8bc96270cead4340
+      - name: Rank possible correspondences without approval
+        env:
+          ATHENAEUM_ALIGNMENT: '1'
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: |
+          node classical-preview/contextual-ranker-test/training/export-dictionary-audit.mjs /tmp/dictionary.tsv /tmp/dictionary-alignment.json
+          python classical-preview/contextual-ranker-test/training/sense_alignment.py --train /tmp/cwn-train.parquet --dictionary /tmp/dictionary-alignment.json --report sense-alignment-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bilingual-alignment-report
+          path: sense-alignment-report.json
+          if-no-files-found: error
