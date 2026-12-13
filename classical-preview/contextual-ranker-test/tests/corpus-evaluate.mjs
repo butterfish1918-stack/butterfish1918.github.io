@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { trainBoundaries,characterBoundaries } from './character-boundaries.mjs';
+import { trainBoundaries,characterBoundaries,decodeBoundaries } from './character-boundaries.mjs';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 await import('../context-ranker.js');
@@ -137,20 +137,26 @@ assert.deepEqual(characterBoundaries('研究历史。',fixtureModel,{'研究':3,
 const unicode=characterBoundaries('𠮷，龘。',fixtureModel,{},new Map());
 assert.deepEqual(unicode.map(t=>[t.start,t.end]),[[0,2],[3,4]]);
 assert(unicode.every(t=>t.ids.length===0));
-const evaluateBoundaries=(model,set)=>{
+const evaluateBoundaries=(model,set,decoder=null)=>{
  let correct=0,predicted=0,gold=0,exact=0,oov=0,oovCorrect=0;
+ const breakdown=Object.create(null);
  const started=performance.now();
  for(const c of set.out){
-  const spans=characterBoundaries(c.text,model,counts,index.terms),wanted=new Set(c.gold.map(key)),got=new Set(spans.map(key));
+  const spans=decoder?decodeBoundaries(c.text,model,counts,index.terms,decoder):characterBoundaries(c.text,model,counts,index.terms),wanted=new Set(c.gold.map(key)),got=new Set(spans.map(key));
   assert.equal(got.size,spans.length);
   assert(spans.every(t=>t.text===c.text.slice(t.start,t.end)&&!t.ids.length));
   const match=[...got].filter(k=>wanted.has(k)).length;
   correct+=match;predicted+=got.size;gold+=wanted.size;
   exact+=Number(match===wanted.size&&got.size===wanted.size);
-  for(const t of c.gold)if(!index.terms.has(A.norm(t.form))){oov++;oovCorrect+=Number(got.has(key(t)));}
+  for(const t of c.gold){
+  const known=index.terms.has(A.norm(t.form)),seen=!!counts[A.norm(t.form)],length=[...t.form].length;
+  const group=(known?'dictionary':seen?'corpus-only':'unseen')+':'+(length>=4?'4+':length);
+  const row=breakdown[group]??={gold:0,correct:0};row.gold++;row.correct+=Number(got.has(key(t)));
+  if(!known){oov++;oovCorrect+=Number(got.has(key(t)));}
+ }
  }
  assert(gold>0&&predicted>0);
- return {epochs:model.epochs,trainingGaps:model.trainingGaps,features:Object.keys(model.weights).length,correct,predicted,gold,precision:correct/predicted,recall:correct/gold,f1:2*correct/(predicted+gold),exact,oov,oovCorrect,ms:Math.round(performance.now()-started)};
+ return {decoder,breakdown,epochs:model.epochs,trainingGaps:model.trainingGaps,features:Object.keys(model.weights).length,correct,predicted,gold,precision:correct/predicted,recall:correct/gold,f1:2*correct/(predicted+gold),exact,oov,oovCorrect,ms:Math.round(performance.now()-started)};
 };
 const characterResults=[];
 for(const epochs of [4,8,12]){
@@ -158,6 +164,20 @@ for(const epochs of [4,8,12]){
  characterResults.push(evaluateBoundaries(model,sets.dev));
 }
 report.characterExperiment={scope:'development only; separate research model, no reader integration',baseline:pairDev[2],candidates:characterResults};
+// Freeze v26 at eight epochs; tune only on development data.
+const decoderModel=trainBoundaries(train,counts,index.terms,{epochs:8});
+const baselineDecoder={bias:0,lexicalWeight:0,maxSpan:24};
+const tinyDecoded=decodeBoundaries('研究历史。',fixtureModel,{'研究':3,'历史':3},new Map(),baselineDecoder);
+assert.deepEqual(tinyDecoded,characterBoundaries('研究历史。',fixtureModel,{'研究':3,'历史':3},new Map()));
+assert.deepEqual(decodeBoundaries('𠮷，龘。',fixtureModel,{},new Map(),baselineDecoder).map(t=>[t.start,t.end]),[[0,2],[3,4]]);
+assert.throws(()=>decodeBoundaries('研究',fixtureModel,{},new Map(),{bias:NaN}));
+const decoderCandidates=[];
+for(const bias of [0,-.25,-.5,-1,-2])for(const lexicalWeight of [0,.5,1,2]){
+ const cfg={bias,lexicalWeight,maxSpan:24};
+ decoderCandidates.push(evaluateBoundaries(decoderModel,sets.dev,cfg));
+}
+const decoderBest=[...decoderCandidates].sort((a,b)=>b.f1-a.f1||Math.abs(a.decoder.bias)-Math.abs(b.decoder.bias)||a.decoder.lexicalWeight-b.decoder.lexicalWeight)[0];
+report.structuredExperiment={scope:'development only; no deployment or new held-out claim',baseline:characterResults[1],selected:decoderBest,candidates:decoderCandidates};
 report.targets={segmentationF1:.95,contextualSensePrecision:.95,contextualSenseCoverageFloor:.9,independentEvaluationRequired:true};
 console.log('CORPUS_EVALUATION '+JSON.stringify(report));
 if(process.env.CORPUS_REPORT)fs.writeFileSync(process.env.CORPUS_REPORT,JSON.stringify(report,null,2)+'\n');
