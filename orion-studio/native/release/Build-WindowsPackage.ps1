@@ -22,7 +22,7 @@ foreach($mode in @('Standalone','Integrated')){
  $src=if($mode -eq 'Standalone'){OneExe $Standalone}else{OneExe $Integrated}
  Copy-Item -LiteralPath $src -Destination (Join-Path $dir 'ORION.exe')
 }
-foreach($name in @('Install-ORION.ps1','Launch-ORION.ps1','Verify-ORION.ps1','Uninstall-ORION.ps1','WINDOWS-QUICKSTART.md','ACCEPTANCE-TESTS.md')){
+foreach($name in @('Install-ORION.ps1','Launch-ORION.ps1','Verify-ORION.ps1','Uninstall-ORION.ps1','WINDOWS-QUICKSTART.md','ACCEPTANCE-TESTS.md','OPERATING-MANUAL.md','RELEASE-GATES.md')){
  Copy-Item -LiteralPath (Join-Path $here $name) -Destination $root
 }
 @{ product='ORION Studio'; version='1.0-preview'; commit=$Commit; platform='Windows x64'; packagedUtc=[DateTime]::UtcNow.ToString('o') } | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $root 'build.json')

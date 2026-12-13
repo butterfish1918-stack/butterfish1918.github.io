@@ -13,3 +13,6 @@ Open audio settings, select interface and output, start at 44.1 or 48 kHz and a 
 
 ## Known limitations
 Physical audio, MIDI, plugin compatibility, real optical-drive extraction, vinyl capture, and installed launch still require hands-on verification. Archive backups use non-cryptographic FNV-1a for ordinary corruption checks, not adversarial integrity. Package SHA-256 is separate. No automatic cloud sync, signed installer, or crash isolation guarantee. Existing projects should be backed up.
+
+## Further documentation
+Read OPERATING-MANUAL.md for studio workflows and troubleshooting, RELEASE-GATES.md for release criteria and ACCEPTANCE-TESTS.md for hands-on checks.

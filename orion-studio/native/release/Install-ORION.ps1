@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Path $base -Force | Out-Null
 $stage=Join-Path $base ('.stage-'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
 try{
- foreach($n in @('Standalone','Integrated','Install-ORION.ps1','Launch-ORION.ps1','Verify-ORION.ps1','Uninstall-ORION.ps1','WINDOWS-QUICKSTART.md','ACCEPTANCE-TESTS.md','SHA256.json','build.json')){
+ foreach($n in @('Standalone','Integrated','Install-ORION.ps1','Launch-ORION.ps1','Verify-ORION.ps1','Uninstall-ORION.ps1','WINDOWS-QUICKSTART.md','ACCEPTANCE-TESTS.md','OPERATING-MANUAL.md','RELEASE-GATES.md','SHA256.json','build.json')){
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $n) -Destination $stage -Recurse
  }
  & (Join-Path $stage 'Verify-ORION.ps1') -Root $stage

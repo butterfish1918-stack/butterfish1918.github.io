@@ -14,7 +14,7 @@ foreach($mode in @('Standalone','Integrated')){
 }
 $link=Join-Path ([Environment]::GetFolderPath('Programs')) ("ORION Studio "+$b.commit.Substring(0,12)+".lnk")
 if(Test-Path -LiteralPath $link){Remove-Item -LiteralPath $link -Force}
-foreach($n in @('Install-ORION.ps1','Launch-ORION.ps1','Verify-ORION.ps1','Uninstall-ORION.ps1','WINDOWS-QUICKSTART.md','ACCEPTANCE-TESTS.md','SHA256.json','build.json')){
+foreach($n in @('Install-ORION.ps1','Launch-ORION.ps1','Verify-ORION.ps1','Uninstall-ORION.ps1','WINDOWS-QUICKSTART.md','ACCEPTANCE-TESTS.md','OPERATING-MANUAL.md','RELEASE-GATES.md','SHA256.json','build.json')){
  $f=Join-Path $expected $n;if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $f -Force}
 }
 if(@(Get-ChildItem -LiteralPath $expected -Force).Count -eq 0){Remove-Item -LiteralPath $expected}
