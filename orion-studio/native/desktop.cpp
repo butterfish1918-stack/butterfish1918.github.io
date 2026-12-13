@@ -20,6 +20,7 @@
 #include "audio_health.hpp"
 #include "performance_profile.hpp"
 #include "release_update.hpp"
+#include "release_update_io.hpp"
 #include "read_ahead.hpp"
 #include "effect_audition.hpp"
 #include "plugin_library.hpp"
@@ -68,6 +69,8 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <BinaryData.h>
 #endif
+
+static std::optional<orion::VerifiedInstaller> installerAfterShutdown;
 
 class PluginWindow final:public juce::DocumentWindow {
  public:PluginWindow(juce::String name,juce::AudioProcessorEditor* editor):DocumentWindow(name,juce::Colour(0xff222b28),closeButton){setUsingNativeTitleBar(true);setContentOwned(editor,true);centreWithSize(getWidth(),getHeight());setVisible(true);}
@@ -191,7 +194,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   composer=std::make_unique<ComposerView>(opts);addAndMakeVisible(*composer);composer->goToURL(W::getResourceProviderRoot());
  }
 #endif
- std::array<juce::TextButton,7> workspaceTabs;orion::Workspace workspace=orion::Workspace::Recording;orion::StudioProfile studioProfile;orion::TapeSheet tapeSheet;juce::ToggleButton expandComposer{"Expand composition"};juce::Label workspaceHint;juce::TextButton previousWorkspace{"Previous"},nextWorkspace{"Next"},studioNavigator{"Studio navigator"},contextTools{"Context tools"},sessionOverview{"Overview"},archiveDesk{"Archive & Restoration"},updateDesk{"Check updates"};bool compositionExpanded=false;
+ std::array<juce::TextButton,7> workspaceTabs;orion::Workspace workspace=orion::Workspace::Recording;orion::StudioProfile studioProfile;orion::TapeSheet tapeSheet;juce::ToggleButton expandComposer{"Expand composition"};juce::Label workspaceHint;juce::TextButton previousWorkspace{"Previous"},nextWorkspace{"Next"},studioNavigator{"Studio navigator"},contextTools{"Context tools"},sessionOverview{"Overview"},archiveDesk{"Archive & Restoration"},updateDesk{"Check updates"};std::shared_ptr<orion::UpdateTransfer> updateTransfer;std::optional<orion::VerifiedInstaller> preparedUpdate;bool compositionExpanded=false;
  juce::ComboBox trackChoice,recordSource;juce::Label title,info,pluginInfo,recordInfo,routeLabel,trackLabel,recordLabel;
  std::unique_ptr<juce::FileChooser> chooser;
  std::unique_ptr<orion::Engine> engine=std::make_unique<orion::Engine>();
@@ -1380,11 +1383,39 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   if(out!=outputPort){if(externalOut)externalOut->stopBackgroundThread();externalOut=std::move(newOut);outputPort=out;if(externalOut)externalOut->startBackgroundThread();}
   {const juce::ScopedLock l(lock);hardware=cfg;channels[track].midiChannel=channel;incomingCC=-1;incomingTransport=0;lastAppliedCC=-1;midiInputQueue.reset(sampleRate);}
  }
+ bool updateIdle(){
+  const juce::ScopedLock l(lock);if(transport||countIn.active||reviewPlaying||printing||captureActive.load()||loadingPlugin||vinylDeskOpen)return false;
+#if ORION_EMBEDDED
+  if(pendingPackage)return false;
+#endif
+  return true;
+ }
+ void offerInstallUpdate(){
+  if(!preparedUpdate)return;
+  if(!updateIdle()){setInfo("Update ready. Stop playback, finish recording and close the vinyl desk before installing.");return;}
+  auto safe=juce::Component::SafePointer<Player>(this);
+  juce::AlertWindow::showOkCancelBox(juce::MessageBoxIconType::WarningIcon,"Install verified ORION update","The installer has passed its published SHA-256 check. It is unsigned. Save your project, finish all archive operations and close other studio windows before proceeding. Choose Install and exit only after saving; ORION will close and the setup wizard will open. No changes are made to your project files by the installer.","Install and exit","Later",this,juce::ModalCallbackFunction::create([safe](int result){
+   if(!safe||result!=1||!safe->preparedUpdate)return;if(!safe->updateIdle()){safe->setInfo("Finish active studio operations before installing.");return;}
+   try{orion::verifyDownloadedInstaller(*safe->preparedUpdate);installerAfterShutdown=safe->preparedUpdate;juce::JUCEApplication::getInstance()->systemRequestedQuit();}catch(const std::exception& e){safe->preparedUpdate.reset();safe->updateDesk.setButtonText("Check updates");safe->setInfo("Update rejected: "+juce::String(e.what()));}
+  }));
+ }
+ void downloadPublishedUpdate(std::string version,uint64_t size){
+  if(!updateIdle()){setInfo("Stop the studio before starting update download.");return;}
+  if(updateTransfer)return;auto transfer=std::make_shared<orion::UpdateTransfer>();transfer->total=size;updateTransfer=transfer;updateDesk.setEnabled(true);updateDesk.setButtonText("Cancel update");setInfo("Downloading ORION "+juce::String(version)+"...");
+  auto safe=juce::Component::SafePointer<Player>(this);auto root=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ORION Studio").getChildFile("Updates");
+  bool started=juce::Thread::launch([safe,root,version,transfer]{
+   std::optional<orion::VerifiedInstaller> ready;juce::String error;
+   try{ready=orion::downloadUpdate(version,root,*transfer);}catch(const std::exception& e){error=juce::String(e.what());}
+   juce::MessageManager::callAsync([safe,transfer,ready,error]{if(!safe||safe->updateTransfer!=transfer)return;safe->updateTransfer.reset();if(ready){safe->preparedUpdate=ready;safe->updateDesk.setButtonText("Install update");safe->setInfo("Verified update ready. Save your project, then select Install update.");}else{safe->updateDesk.setButtonText("Check updates");safe->setInfo("Update not installed: "+error);juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"ORION update",error);}});
+  });
+  if(!started){updateTransfer.reset();updateDesk.setButtonText("Check updates");setInfo("Cannot start update download.");}
+ }
  void checkUpdates(){
-  if(transport||countIn.active||reviewPlaying||printing||captureActive.load()||loadingPlugin){setInfo("Stop transport and finish recording before checking updates.");return;}
+  if(updateTransfer){updateTransfer->cancel=true;setInfo("Cancelling update download...");return;}if(preparedUpdate){offerInstallUpdate();return;}
+  if(!updateIdle()){setInfo("Stop transport and finish studio operations before checking updates.");return;}
   updateDesk.setEnabled(false);setInfo("Checking published ORION Windows releases...");auto safe=juce::Component::SafePointer<Player>(this);
   bool started=juce::Thread::launch([safe]{
-   juce::String message,link;
+   juce::String message;std::string found;uint64_t size=0;
    try{
     const std::string current=ORION_RELEASE_VERSION;auto best=orion::parseReleaseVersion(current);if(!best)throw std::runtime_error("Invalid installed version");
     juce::URL url("https://api.github.com/repos/butterfish1918-stack/butterfish1918.github.io/releases?per_page=100");int status=0;
@@ -1392,12 +1423,11 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
     if(!stream||status!=200)throw std::runtime_error("Release service unavailable");
     juce::MemoryBlock bytes;stream->readIntoMemoryBlock(bytes,2*1024*1024+1);if(bytes.getSize()>2*1024*1024)throw std::runtime_error("Release response exceeds limit");
     auto data=juce::JSON::parse(juce::String::fromUTF8(static_cast<const char*>(bytes.getData()),int(bytes.getSize())));auto* releases=data.getArray();if(!releases)throw std::runtime_error("Invalid release response");
-    std::string found;
-    for(auto& entry:*releases){auto* o=entry.getDynamicObject();if(!o||bool(o->getProperty("draft")))continue;auto tag=o->getProperty("tag_name").toString().toStdString();const std::string prefix="orion-studio-v";if(tag.compare(0,prefix.size(),prefix)!=0)continue;auto ver=tag.substr(prefix.size());auto parsed=orion::parseReleaseVersion(ver);if(!parsed||!(*best<*parsed))continue;auto assets=o->getProperty("assets");auto* list=assets.getArray();if(!list)continue;bool installer=false,checksum=false;auto expected=orion::releaseInstallerName(ver);for(auto& item:*list)if(auto* asset=item.getDynamicObject()){auto name=asset->getProperty("name").toString().toStdString();installer|=name==expected;checksum|=name==expected+".sha256";}if(installer&&checksum){best=parsed;found=ver;}}
+    for(auto& entry:*releases){auto* o=entry.getDynamicObject();if(!o||bool(o->getProperty("draft")))continue;auto tag=o->getProperty("tag_name").toString().toStdString();const std::string prefix="orion-studio-v";if(tag.compare(0,prefix.size(),prefix)!=0)continue;auto version=tag.substr(prefix.size());auto parsed=orion::parseReleaseVersion(version);if(!parsed||!(*best<*parsed))continue;auto assets=o->getProperty("assets");auto* list=assets.getArray();if(!list)continue;uint64_t installer=0;bool checksum=false;auto expected=orion::releaseInstallerName(version);for(auto& item:*list)if(auto* asset=item.getDynamicObject()){auto name=asset->getProperty("name").toString().toStdString();auto n=juce::int64(asset->getProperty("size"));if(name==expected&&n>0&&uint64_t(n)<=orion::updateInstallerLimit)installer=uint64_t(n);if(name==expected+".sha256"&&n>0&&n<=512)checksum=true;}if(installer&&checksum){best=parsed;found=version;size=installer;}}
     if(found.empty())message="No newer published ORION Windows installer found. Installed: "+juce::String(current);
-    else{message="ORION "+juce::String(found)+" is available. Save your session, close ORION and run the new setup executable. The installer updates the existing installation. Review release notes and checksum before running.";link="https://github.com/butterfish1918-stack/butterfish1918.github.io/releases/tag/orion-studio-v"+juce::String(found);}
-   }catch(const std::exception& e){message="Update check failed: "+juce::String(e.what())+". You can inspect the releases page manually.";link="https://github.com/butterfish1918-stack/butterfish1918.github.io/releases";}
-   juce::MessageManager::callAsync([safe,message,link]{if(!safe)return;safe->updateDesk.setEnabled(true);safe->setInfo(message);if(link.isEmpty())juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,"ORION Studio updates",message);else juce::AlertWindow::showOkCancelBox(juce::MessageBoxIconType::InfoIcon,"ORION Studio updates",message,"Open release page","Later",safe.getComponent(),juce::ModalCallbackFunction::create([link](int result){if(result==1)juce::URL(link).launchInDefaultBrowser();}));});
+    else message="ORION "+juce::String(found)+" is available ("+juce::String(double(size)/(1024*1024),1)+" MiB). Download the installer and verify its SHA-256? Installation requires separate confirmation.";
+   }catch(const std::exception& e){message="Update check failed: "+juce::String(e.what());found.clear();}
+   juce::MessageManager::callAsync([safe,message,found,size]{if(!safe)return;safe->updateDesk.setEnabled(true);safe->setInfo(message);if(found.empty())juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,"ORION Studio updates",message);else juce::AlertWindow::showOkCancelBox(juce::MessageBoxIconType::InfoIcon,"ORION Studio updates",message,"Download update","Later",safe.getComponent(),juce::ModalCallbackFunction::create([safe,found,size](int result){if(safe&&result==1)safe->downloadPublishedUpdate(found,size);}));});
   });if(!started){updateDesk.setEnabled(true);setInfo("Cannot start update check.");}
  }
  void showDiagnostics(){
@@ -2782,6 +2812,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
  layoutWorkspace();
  }
  ~Player() override {
+  if(updateTransfer)updateTransfer->cancel=true;
 #if ORION_EMBEDDED
  composer.reset();
 #endif
@@ -2894,6 +2925,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   }catch(...){countIn.clear();rehearsal=false;health.pluginFaults.fetch_add(1,std::memory_order_relaxed);renderFault=true;transport=false;if(printing)printing->failed=true;if(writer)recordingFault=true;b.clearActiveBufferRegion();}
  }
  void timerCallback() override {
+  if(updateTransfer&&!updateTransfer->cancel.load())updateDesk.setButtonText("Cancel "+juce::String(int(100*updateTransfer->received.load()/std::max<uint64_t>(1,updateTransfer->total)))+"%");
   if(deviceWatch.poll(orion::deviceMillis())){if(captureActive.load())recordingFault=true;if(printActive.load())printDropout=true;}
   if(deviceWatch.notice.load()){const juce::ScopedTryLock l(lock);if(l.isLocked()&&deviceWatch.notice.exchange(false)){if(writer)recordingFault=true;resetLocked();setInfo("Audio device stopped, changed or stalled. Partial recordings retained; recheck device and restart manually.");}}
   finishPrint();serviceHardware();servicePassage();{const juce::ScopedTryLock l(lock);if(l.isLocked()&&!reviewReaders.empty()&&!reviewPlaying){reviewReaders.clear();playingReductionPreview.reset();setInfo(reviewFailed?"Take review stopped: WAV read failure.":"Take review finished.");}}
@@ -3240,6 +3272,6 @@ class App final:public juce::JUCEApplication {
 #endif
  centreWithSize(getWidth(),getHeight());setVisible(true);}void closeButtonPressed()override{juce::JUCEApplication::getInstance()->systemRequestedQuit();}};
  std::unique_ptr<Window> window;
- public:const juce::String getApplicationName()override{return "ORION Native Preview";}const juce::String getApplicationVersion()override{return ORION_RELEASE_VERSION;}void initialise(const juce::String&)override{window=std::make_unique<Window>();}void shutdown()override{window.reset();}
+ public:const juce::String getApplicationName()override{return "ORION Native Preview";}const juce::String getApplicationVersion()override{return ORION_RELEASE_VERSION;}void initialise(const juce::String&)override{window=std::make_unique<Window>();}void shutdown()override{window.reset();if(installerAfterShutdown){auto ready=*installerAfterShutdown;installerAfterShutdown.reset();try{orion::verifyDownloadedInstaller(ready);if(!ready.file.startAsProcess())throw std::runtime_error("Could not launch verified setup");}catch(const std::exception& e){ready.file.getSiblingFile("Update-error.txt").replaceWithText(juce::String(e.what()));}}}
 };
 START_JUCE_APPLICATION(App)
