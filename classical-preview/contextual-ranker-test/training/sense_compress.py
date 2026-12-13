@@ -54,6 +54,8 @@ def add_word(stats,word,v,clf,z,examples,reference,np):
         entry=compile_word(word,v,clf,s["cap"],np)
         probs=probabilities(entry,z,v,np)
         s["words"].append(entry)
+        active={entry["features"][i] for row in entry["rows"] for i,q in row["weights"] if q}
+        active_cols={v.vocabulary_[f] for f in active}
         for j,r in enumerate(examples):
             order=np.argsort(-probs[j],kind="stable")
             best,second=order[:2]
@@ -61,7 +63,7 @@ def add_word(stats,word,v,clf,z,examples,reference,np):
             s["covered"]+=1;s["correct"]+=int(ok)
             s["referenceAgreement"]+=int(best==original[j])
             s["referenceCorrect"]+=int(entry["classes"][original[j]]==r["gold"])
-            if z[j].nnz==0:continue
+            if not active_cols.intersection(z[j].indices):continue
             margin=float(probs[j,best]-probs[j,second])
             for m,g in s["gates"].items():
                 if margin>=float(m):g["asserted"]+=1;g["correct"]+=int(ok)
