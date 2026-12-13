@@ -601,6 +601,115 @@ const ClassicalFoundations = ({data,persist,mode}) => {
     </section>;
 };
 
+
+/* Historical library and evidence-based local review. Original prototype records
+   remain untouched. Each exercise has an append-only history of assessed attempts. */
+const CLASSICAL_LIBRARY = [
+    {id:'lin-1839-trade',foundation:'conditional',title:'Trade and dependence',work:'林則徐致維多利亞女王照會',locator:'1839, paragraph beginning 我天朝四海為家; passage beginning 貴國若不得此.',
+     url:'https://zh.wikisource.org/w/index.php?title='+encodeURIComponent('林則徐致維多利亞女王照會')+'&oldid=2545520',
+     context:'A diplomatic communication attributed to Lin Zexu, addressed to the British monarch during the opium prohibition. The preceding sentence names rhubarb, tea and silk as valuable Chinese products; the following claim about British dependence is the author’s argument, not an established economic fact.',
+     text:'貴國若不得此則無以為命',punctuation:'貴國若不得此，則無以為命。',
+     grammar:'若 introduces the condition; 則 introduces the result. 貴國 supplies the subject of both clauses. 此 refers to the goods named just before the excerpt. 無以 means having no means by which to do something.',
+     modern:'如果貴國得不到這些物產，就沒有辦法維持生計。',translation:'If your country could not obtain these goods, it would have no means of sustaining its livelihood.',
+     connection:'The original memorial warns of an unintended consequence of legal reform. This diplomatic text uses the same conditional structure to argue that Britain depends on Chinese products.'},
+    {id:'yongzheng-personal-responsibility',foundation:'reason',title:'Personal responsibility in a memorial',work:'硃批諭㫖 (四庫全書本)/卷174之06',locator:'Memorial headed 奏為奏明事 near the end of 卷174之06, between the report of 張復’s dismissal and the explanation of their acquaintance.',
+     url:'https://zh.wikisource.org/w/index.php?title='+encodeURIComponent('硃批諭㫖_(四庫全書本)/卷174之06')+'&oldid=777422',
+     context:'An official reports that the handling of his salt-administration proposal led to imperial inquiries and the dismissal of a ministry officer. He expresses distress that the emperor has been troubled on his account. The source uses typographic brackets around 臣; these are retained here.',
+     text:'但以微〈臣〉之故致於上費天心煩勞聖慮',punctuation:'但以微〈臣〉之故，致於上費天心、煩勞聖慮……',
+     grammar:'以微臣之故 is a causal phrase: on account of this humble servant. 微臣 is the memorialist’s self-reference. The latter part respectfully describes trouble caused to the emperor; the precise syntactic division is editorial.',
+     modern:'只是因為微臣的事情，讓皇上費心勞神。',translation:'But on account of this humble servant, the emperor has been caused trouble and concern.',
+     connection:'The earlier legal memorial gives a policy motive with 以…之故. Here the same frame attributes an unwelcome consequence to the memorialist himself.'},
+    {id:'maizhu-relief',foundation:'ellipsis',title:'Organising famine relief',work:'硃批諭㫖 (四庫全書本)/卷213之4',locator:'邁柱, 雍正八年十一月二十九日 (1730), following memorial introduced by 同日又, opening 奏竊〈臣〉自長沙回署.',
+     url:'https://zh.wikisource.org/wiki/'+encodeURIComponent('硃批諭㫖_(四庫全書本)/卷213之4'),
+     context:'The Huguang governor-general reports on refugees from flood-stricken areas. After receiving news of further refugees in Huangzhou prefecture, he describes ordering grain relief and plans to arrange their return. The transcription’s 来 and brackets around 臣 are retained.',
+     text:'〈臣〉立即行司委員運穀前往各該縣按口賑恤俟来春一體咨送回籍',
+     punctuation:'〈臣〉立即行司委員運穀，前往各該縣按口賑恤，俟来春一體咨送回籍。',
+     grammar:'臣 is the initiating official. 行司委員 indicates directing the responsible office to appoint personnel; those personnel transport grain and administer relief. Later clauses omit explicit subjects, and the refugees are the understood people being sent home. 来 is retained from the source.',
+     modern:'我立即下令有關衙門派員運送糧食，到各縣按人口賑濟，等到來年春天再統一協調送災民回鄉。',
+     translation:'I immediately directed the office to appoint personnel to transport grain to the counties concerned and distribute relief per person, then arrange for the refugees to return home the following spring.',
+     connection:'In the penal-reform memorial the actor of 除 is implicit. Here one overt first-person actor introduces several actions, but the actual agents and recipients of later verbs must be recovered from context.'}
+];
+const classicalLibraryState = data => data.libraryStudy && typeof data.libraryStudy==='object' && !Array.isArray(data.libraryStudy) ? data.libraryStudy : {};
+const freshClassicalRound = () => ({attempt:'',submitted:false,hints:[],seen:[],assisted:false});
+const classicalRecord = (data,id) => classicalLibraryState(data)[id] || {round:freshClassicalRound(),history:[]};
+const CLASSICAL_RATINGS = [
+    {id:'again',label:'Not understood yet',days:1},
+    {id:'assisted',label:'Understood with assistance',days:3},
+    {id:'independent',label:'Understood independently',days:7}
+];
+const classicalDate = value => value ? new Date(value).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}) : 'Not scheduled';
+const ClassicalLibrarySource = ({entry}) => <div style={{fontSize:14,overflowWrap:'anywhere'}}>
+    <p><strong>Historical transcription:</strong> <a href={entry.url} target="_blank" rel="noreferrer" style={{color:'#fda4af',textDecoration:'underline'}}>{entry.work}</a></p>
+    <p>{entry.locator}</p><p style={{color:'#b8b0aa'}}>Wording checked against the Wikisource transcription, 13 December 2026; layout spacing removed. Editorial punctuation and explanations are separate. Original scan/edition not collated.</p>
+</div>;
+const ClassicalLibrary = ({data,persist,mode}) => {
+    const [selected,setSelected]=useState('');
+    const [assessmentNote,setAssessmentNote]=useState('');
+    const [clock,setClock]=useState(Date.now());
+    useEffect(()=>{const refresh=()=>setClock(Date.now());const timer=setInterval(refresh,60000);window.addEventListener('focus',refresh);return()=>{clearInterval(timer);window.removeEventListener('focus',refresh);};},[]);
+    const store=classicalLibraryState(data);
+    const active=CLASSICAL_LIBRARY.find(x=>x.id===selected);
+    const record=active?classicalRecord(data,active.id):null;
+    const round=record?.round||freshClassicalRound();
+    const history=record?.history||[];
+    const currentRating=round.rating;
+    const enrolled=entry=>Boolean(store[entry.id]||classicalNotebook(data)[entry.foundation]||(entry.foundation==='conditional'&&data.saved));
+    const entries=mode==='schedule'?CLASSICAL_LIBRARY.filter(enrolled):CLASSICAL_LIBRARY;
+    const due=entry=>!store[entry.id]?.dueAt||store[entry.id].dueAt<=clock;
+    const update=(entry,patch)=>persist({libraryStudy:{...store,[entry.id]:{...classicalRecord(data,entry.id),...patch}}});
+    const updateRound=patch=>update(active,{round:{...round,...patch}});
+    const choose=entry=>{setSelected(entry.id);setAssessmentNote('');};
+    const grade=rating=>{
+        if(!active||!round.submitted||!round.seen?.includes(2)||currentRating)return;
+        if(rating.id==='independent'&&round.assisted)return;
+        const now=Date.now(), next=now+rating.days*86400000;
+        const event={at:new Date(now).toISOString(),rating:rating.id,attempt:round.attempt,hintsSeen:[...new Set(round.seen||[])],assisted:!!round.assisted,note:assessmentNote.trim(),firstExposure:history.length===0,dueAt:next};
+        update(active,{round:{...round,rating:rating.id},history:[...history,event],dueAt:next});setClock(now);
+    };
+    const startRepeat=()=>{if(!currentRating||!due(active))return;update(active,{round:freshClassicalRound()});setAssessmentNote('');};
+    const exportHistory=()=>classicalDownload(CLASSICAL_LIBRARY.filter(x=>store[x.id]).map(x=>{
+        const r=store[x.id];
+        return [x.title,x.text,x.work,x.locator,x.url,'Next review: '+classicalDate(r.dueAt),...(r.history||[]).map(h=>[h.at,h.rating,h.firstExposure?'First encounter':'Repeat encounter','Initial reading: '+h.attempt,'Hints opened: '+h.hintsSeen.join(', '),'Assistance self-report: '+(h.assisted?'Yes':'No'),'Reflection: '+h.note].join('\n'))].join('\n');
+    }).join('\n\n---\n\n'),'classical-review-history.txt');
+    return <section style={classicalCard}>
+        <h2>{mode==='schedule'?'Scheduled historical reviews':'Historical passage library'}</h2>
+        <p>{mode==='schedule'?'Review entries appear when you save the corresponding construction or study a library passage. Dates are local; outcomes are self-assessed, not automatically graded.':'Three additional Qing passages. Read in context, keep your first interpretation, and compare separately revealable annotations.'}</p>
+        {mode==='schedule' && <p role="status">{entries.filter(due).length} due · {entries.filter(x=>!due(x)).length} scheduled for later</p>}
+        <div style={{display:'grid',gap:8}}>
+            {entries.map((x,i)=><ClassicalButton key={x.id} aria-pressed={selected===x.id} onClick={()=>choose(x)}>
+                {mode==='schedule'?'Historical review '+(i+1):x.title} · {store[x.id]?.dueAt?(due(x)?'Due now':classicalDate(store[x.id].dueAt)):'New'}
+            </ClassicalButton>)}
+        </div>
+        {!entries.length && <p>No scheduled items yet. Save a construction or open the Historical library first.</p>}
+        {active && <div style={{marginTop:18}}>
+            <h3>{mode==='schedule'&&!round.submitted?'Historical reading':active.title}</h3>
+            <p>{history.length===0?'First recorded encounter':'Repeat encounter — this passage is no longer unseen.'}</p>
+            {mode==='library'&&<><p>{active.context}</p><ClassicalLibrarySource entry={active}/><p>The source link may reveal answers.</p></>}
+            <ClassicalChinese>{active.text}</ClassicalChinese>
+            <label>Historical reading attempt<textarea aria-label="Historical reading attempt" style={classicalField} rows={4} readOnly={round.submitted} value={round.attempt} onChange={e=>updateRound({attempt:e.target.value})}/></label>
+            {!round.submitted?<ClassicalButton disabled={!round.attempt.trim()} onClick={()=>updateRound({submitted:true})}>Record historical reading</ClassicalButton>:<>
+                {mode==='schedule'&&<><p>{active.context}</p><ClassicalLibrarySource entry={active}/></>}
+                {[['Editorial punctuation',active.punctuation],['Grammar and omitted subjects',active.grammar],['Modern paraphrase and translation',active.modern+' — '+active.translation+' '+active.connection]].map(([label,value],i)=><div key={label} style={{marginTop:10}}>
+                    <ClassicalButton aria-expanded={round.hints.includes(i)} onClick={()=>updateRound({hints:round.hints.includes(i)?round.hints.filter(n=>n!==i):[...round.hints,i],seen:[...new Set([...(round.seen||[]),i])]})}>{round.hints.includes(i)?'Hide ':'Reveal '}{label}</ClassicalButton>
+                    {round.hints.includes(i)&&<p style={{whiteSpace:'pre-wrap'}}>{value}</p>}
+                </div>)}
+                {!currentRating?<div style={{marginTop:18,borderTop:'1px solid #44403c',paddingTop:12}}>
+                    <h3>Assess your first interpretation</h3>
+                    <p>Compare with the translation first. Record how well the original attempt matched it, not how familiar the answer looks after reading it.</p>
+                    <label style={{display:'block',marginBottom:8}}><input type="checkbox" checked={!!round.assisted} onChange={e=>updateRound({assisted:e.target.checked})}/> I used outside help or needed the annotations to understand the passage.</label>
+                    <label>Reflection (optional)<textarea aria-label="Historical review reflection" rows={2} style={classicalField} value={assessmentNote} onChange={e=>setAssessmentNote(e.target.value)}/></label>
+                    <div style={{display:'flex',flexWrap:'wrap',gap:8}}>{CLASSICAL_RATINGS.map(r=><ClassicalButton key={r.id} disabled={!round.seen?.includes(2)||(r.id==='independent'&&round.assisted)} onClick={()=>grade(r)}>{r.label} · {r.days}d</ClassicalButton>)}</div>
+                </div>:<>
+                    <p role="status">Assessment saved. Next review: {classicalDate(record.dueAt)}.</p>
+                    <ClassicalButton disabled={!due(active)} onClick={startRepeat}>Begin next review</ClassicalButton>
+                </>}
+            </>}
+            {history.length>0&&<details style={{marginTop:16}}><summary>Assessment history ({history.length})</summary>{history.map((h,i)=><div key={i}><p>{classicalDate(h.at)} · {CLASSICAL_RATINGS.find(r=>r.id===h.rating)?.label} · {h.firstExposure?'First encounter':'Repeat'}</p><p>{h.attempt}</p>{h.note&&<p>{h.note}</p>}</div>)}</details>}
+        </div>}
+        {Object.keys(store).length>0&&<div style={{marginTop:16}}><ClassicalButton onClick={exportHistory}>Export historical review history (.txt)</ClassicalButton></div>}
+    </section>;
+};
+
 const ClassicalDesk = ({view,navigate}) => {
     const [initial] = useState(classicalRead);
     const [data,setData] = useState(initial.data);
@@ -653,9 +762,9 @@ const ClassicalDesk = ({view,navigate}) => {
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
         <nav aria-label="Classical workspaces" style={{display:'flex',flexWrap:'wrap',gap:8,margin:'12px 0 18px'}}>
-            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['notebook','Construction notebook']]:[['main','Guided reading'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
+            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
         </nav>
-        {panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {(panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel} data={data} persist={persist} mode={panel}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -2827,7 +2936,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.2 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.2.1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
