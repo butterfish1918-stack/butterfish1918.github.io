@@ -565,10 +565,7 @@ jobs:
                   expect(btn('Daily session completed')).to_be_disabled()
                   btn('Recommended passages').click()
                   expect(page.get_by_role('heading',name='Recommended historical passages',exact=True)).to_be_visible()
-                  expect(page.get_by_role('heading',name=re.compile(r'Organising famine relief · Level 3
-              browser.close()
-          PY
-))).to_be_visible()
+                  expect(page.get_by_role('heading',name=re.compile(r'Organising famine relief · Level 3'))).to_be_visible()
                   btn('Open recommended passage: Organising famine relief').click()
                   expect(page.get_by_text('〈臣〉立即行司委員運穀前往各該縣按口賑恤俟来春一體咨送回籍',exact=True)).to_be_visible()
                   check_width(page)
