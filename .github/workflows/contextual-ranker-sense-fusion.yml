@@ -1,0 +1,64 @@
+name: Contextual ranker static grammar fusion
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - '.github/workflows/contextual-ranker-sense-fusion.yml'
+      - 'classical-preview/contextual-ranker-test/training/sense_fusion.py'
+      - 'classical-preview/contextual-ranker-test/training/test_sense_fusion.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  export-research:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'opencc-python-reimplemented==0.1.7' 'pyarrow==19.0.1' 'numpy==1.26.4' 'scikit-learn==1.6.1' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'safetensors==0.5.3'
+          python -m pip check
+      - name: Regression tests
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: |
+          python -m unittest -v test_sequence_boundaries.py test_joint_sequence.py test_sense_grammar.py test_sense_fusion.py test_sense_static.py test_sense_distill.py
+          node test-sequence-sidecar.mjs
+          node test-joint-sidecar.mjs
+      - name: Acquire pinned corpus
+        run: |
+          base='https://raw.githubusercontent.com/UniversalDependencies/UD_Chinese-GSDSimp/r2.18'
+          curl --fail --location --retry 3 "$base/zh_gsdsimp-ud-train.conllu" -o /tmp/ud-train.conllu
+          test "$(git hash-object /tmp/ud-train.conllu)" = cd7f5c6f1e81f04c8eaa81d2a96c42611dd43a54
+          curl --fail --location --retry 3 "$base/zh_gsdsimp-ud-dev.conllu" -o /tmp/ud-dev.conllu
+          test "$(git hash-object /tmp/ud-dev.conllu)" = 675d7494ab79442a924a78808b7ab4ff9f9a8132
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
+          echo '3caba1d4e7960bb6756605010ff6a5c562c42014ad19959a839ca5f797e27ec4  /tmp/cwn-train.parquet' | sha256sum -c -
+      - name: Reproduce and export frozen joint checkpoint
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python classical-preview/contextual-ranker-test/training/joint_sequence.py --train /tmp/ud-train.conllu --dev /tmp/ud-dev.conllu --export-dir /tmp/joint-export --report joint-training-report.json
+      - name: Compare portable inference to PyTorch
+        run: node classical-preview/contextual-ranker-test/training/test-joint-sidecar.mjs /tmp/joint-export/model.json /tmp/joint-export/fixtures.json joint-parity-report.json
+      - name: Compare matched static semantic and grammatical fusion variants
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python classical-preview/contextual-ranker-test/training/sense_fusion.py --cwn /tmp/cwn-train.parquet --ud-train /tmp/ud-train.conllu --model /tmp/joint-export/model.json --report sense-fusion-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: static-grammar-fusion-reports
+          path: |
+            /tmp/joint-export/export-report.json
+            joint-training-report.json
+            joint-parity-report.json
+            sense-fusion-report.json
+          if-no-files-found: error
