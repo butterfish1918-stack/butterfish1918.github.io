@@ -204,3 +204,10 @@ Audition is direct WAV playback, not a real-time assembled comp or a production 
 | E25 | Change roll zoom and octave, inspect velocity lane and native send | Visible note geometry follows existing pattern data; native snapshot still uses original timing model |
 
 Piano roll is shared by browser and embedded desktop. The timing grid remains sixteenth-note steps; quantise aligns existing starts to a coarser selected grid. Duration blocks are clipped visually at the pattern end, without changing stored note duration. Selection and display controls are transient. Browser DOM and Windows WebView2 interaction tests remain pending.
+
+| E26 | Select tool, drag rectangle across note bodies; Shift-add; cancel drag | Selected notes intersect region; no composition edits until a command |
+| E27 | Copy/cut and paste at header cursor in another pattern; attempt collision | Internal clipboard preserves relative starts, pitch, cents, lengths and velocities; collision rejected; cut/paste undoable separately |
+| E28 | Drag velocity bar for selected chord; release; undo | Relative velocity changes applied as one edit; bounded 1–127 |
+| E29 | Humanise with same seed/amount on identical source; accent grid; octave transpose; create variation | Deterministic velocity changes, no timing jitter; independent new pattern, arrangement unchanged |
+
+Internal clipboard only (not OS clipboard); velocity editing changes selected notes relatively and shows visible bars subject to horizontal space. Humanisation changes velocity only, not sub-step timing. New variation duplicates the entire pattern with deterministic velocity changes without placing it into the arrangement. Manual WebView2 acceptance outstanding.

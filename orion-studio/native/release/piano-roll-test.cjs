@@ -13,3 +13,12 @@ assert.throws(()=>run([0],{kind:'move',steps:-2,pitch:0}),/bounds/);
 assert.throws(()=>run([0],{kind:'resize',steps:-2}),/bounds/);
 assert.equal(notes[0].step,1);assert.equal(notes[0].dur,2);assert.equal(notes[0].vel,90);
 console.log('Piano roll script syntax and atomic edit model fixtures passed');
+
+const extra=vm.runInNewContext(code+'\n({copyRollNotes,pasteRollNotes,boxRollNotes,rollVelocityDelta})');
+const copied=extra.copyRollNotes(notes,[0,1]);assert.equal(copied[0].step,0);assert.equal(copied[1].step,2);assert.equal(copied[0].cents,12);
+const pasted=extra.pasteRollNotes(notes,copied,16,8);assert.equal(pasted.notes.length,4);assert.equal(pasted.selection[1].step,10);
+assert.throws(()=>extra.pasteRollNotes(notes,copied,16,1),/collide/);assert.throws(()=>extra.pasteRollNotes(notes,copied,16,15),/bounds/);
+assert.equal(extra.boxRollNotes(notes,16,2,3,60,60).join(','),'0');
+const h=run([0,1],{kind:'humanize',seed:1977,amount:8});assert.equal(JSON.stringify(h),JSON.stringify(run([0,1],{kind:'humanize',seed:1977,amount:8})));assert.ok(Math.abs(h.selection[0].vel-90)<=8);assert.equal(h.selection[0].step,1);
+assert.equal(run([0,1],{kind:'accent',grid:1,amount:12}).selection[0].vel,102);assert.equal(notes[0].vel,90);
+console.log('Clipboard, rectangle selection, deterministic velocity humanisation and accents passed');
