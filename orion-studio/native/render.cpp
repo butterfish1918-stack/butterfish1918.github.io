@@ -36,6 +36,7 @@
 #include "archive_inspection.hpp"
 #include "archive_restoration.hpp"
 #include "archive_editions.hpp"
+#include "archive_album.hpp"
 #include "recovery.hpp"
 #include "recording_recovery.hpp"
 #include "print.hpp"
@@ -102,7 +103,13 @@ static void testExternalEditions(){
  bool rejected=false;try{e.kind="original";writeEdition(e);}catch(...){rejected=true;}check(rejected,"External edition cannot declare itself original");
  std::cout<<"External edition provenance and metrics passed\n";
 }
-static void selfTest(){testCd();testVinyl();testArchiveInspection();testArchiveRestoration();testAdvancedRestoration();testSpectralRestoration();testExternalEditions();auto e=std::make_unique<Engine>();std::array<float,256> l{},r{};for(int mode=0;mode<engineCount;mode++){Session s;s.bars=1;s.bpm=120;Sound t;t.mode=mode;s.tracks.push_back(t);s.notes.push_back({0,0,4,60,100,25});e->load(s,48000);e->start();double energy=0;for(int block=0;block<120;block++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){check(std::isfinite(l[j])&&std::isfinite(r[j]),"Nonfinite sample");energy+=l[j]*l[j]+r[j]*r[j];}}check(energy>1e-8,"Silent mode");e->stop();e->process(l.data(),r.data(),256);check(std::all_of(l.begin(),l.end(),[](float v){return v==0;}),"Stop not silent");std::cout<<"mode "<<mode<<" energy "<<energy<<"\n";}
+static void testArchiveAlbum(){
+ AssetFingerprint f;f.bytes=4096;AlbumPlan p{f.name(),"Artist","Album","1974","LP-1",4,1000,parseAlbumTracks("0 | First\n320 | Second\n720 | Third")};auto a=readAlbum(writeAlbum(p));check(a.firstNumber==4&&a.tracks.size()==3&&trackEnd(a,0)==320&&trackEnd(a,2)==1000,"Gapless album boundaries and plan");
+ bool bad=false;try{a.tracks[1].start=0;writeAlbum(a);}catch(...){bad=true;}check(bad,"Reject overlapping or empty tracks");
+ bad=false;try{parseAlbumTracks("-1 | Invalid");}catch(...){bad=true;}check(bad,"Reject negative start");
+ std::cout<<"Album plan validation passed\n";
+}
+static void selfTest(){testCd();testVinyl();testArchiveInspection();testArchiveRestoration();testAdvancedRestoration();testSpectralRestoration();testExternalEditions();testArchiveAlbum();auto e=std::make_unique<Engine>();std::array<float,256> l{},r{};for(int mode=0;mode<engineCount;mode++){Session s;s.bars=1;s.bpm=120;Sound t;t.mode=mode;s.tracks.push_back(t);s.notes.push_back({0,0,4,60,100,25});e->load(s,48000);e->start();double energy=0;for(int block=0;block<120;block++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){check(std::isfinite(l[j])&&std::isfinite(r[j]),"Nonfinite sample");energy+=l[j]*l[j]+r[j]*r[j];}}check(energy>1e-8,"Silent mode");e->stop();e->process(l.data(),r.data(),256);check(std::all_of(l.begin(),l.end(),[](float v){return v==0;}),"Stop not silent");std::cout<<"mode "<<mode<<" energy "<<energy<<"\n";}
  std::istringstream input("ORION_RENDER 1 120 2 .7 1 1\n0 .55 0 3200 .015 .12 .18 1 1 .2 .35 .2 .4 .3 4 0 1 0 1 0\n0 16 4 69 100 25\n");auto s=readSession(input);e->load(s,48000);e->start();for(int k=0;k<700;k++){e->process(l.data(),r.data(),256);if(k<375)check(std::all_of(l.begin(),l.end(),[](float x){return x==0;}),"Early trigger");}bool rejected=false;try{std::istringstream bad("ORION_RENDER 1 0 1 1 1 0");readSession(bad);}catch(...){rejected=true;}check(rejected,"Bad input accepted");
  // Verify fractional tuning by counting positive crossings after the attack.
  Session tone;tone.bars=1;tone.bpm=120;Sound pure;pure.mode=Sine;pure.cutoff=16000;tone.tracks.push_back(pure);tone.notes.push_back({0,0,16,69,100,25});e->load(tone,48000);e->start();int crossings=0;float prev=0;for(int k=0;k<375;k++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){int i=k*256+j;if(i>=24000&&i<72000&&prev<=0&&l[j]>0)crossings++;prev=l[j];}}check(std::abs(crossings-440*std::pow(2.,25./1200))<2,"Microtonal pitch inaccurate");std::cout<<"Microtonal 440 Hz +25 cents: "<<crossings<<" crossings per second\n";
