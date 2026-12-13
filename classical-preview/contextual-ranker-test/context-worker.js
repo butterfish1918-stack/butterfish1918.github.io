@@ -3,7 +3,7 @@ importScripts('./context-ranker.js');
 const indexes=new Map(),inflight=new Map();
 let epoch=0;
 const dbName='contextual-ranker-test-language-packs-v1';
-const descriptors={'modern-mandarin-reference':'./packs/modern-context-evidence-1.0.0.json'};
+const descriptors={'modern-mandarin-reference':'./packs/modern-context-evidence-1.0.0.json','classical-chinese-reference':'./packs/classical-context-evidence-1.0.0.json'};
 const read=async id=>{const db=await new Promise((resolve,reject)=>{const q=indexedDB.open(dbName,1);q.onupgradeneeded=()=>q.result.createObjectStore('downloads',{keyPath:'id'});q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});try{return await new Promise((resolve,reject)=>{const q=db.transaction('downloads','readonly').objectStore('downloads').get(id);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});}finally{db.close();}};
 const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 async function load(id,at){
