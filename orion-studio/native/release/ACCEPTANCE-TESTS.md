@@ -71,3 +71,8 @@ Device recall, mono capture, meters and take naming are not implemented by this 
 | D10 | Enable both physical inputs, record each mono then pair with distinct tones | Each mono file contains its own signal; stereo file preserves L/R physical order |
 | D11 | Record master and premaster, then vinyl after mono recording | All remain two-channel WAV; no stale mono configuration |
 | D12 | Change or disconnect device during file selection or capture | Explicit source reselection required; existing partial recording retained |
+
+| D13 | Open Input meters before recording; send distinct levels to enabled inputs | Independent raw input peak and RMS, named physical source, peak hold and clip latch; reset clears hold |
+| D14 | Stop input or disconnect interface, then change physical channels | No stale meter presented as live; new route clears prior readings; no software input monitoring enabled |
+
+Raw meters are pre-processing and do not change gain, monitoring or the recording format. Signal indication uses a -60 dBFS RMS threshold, not a guarantee of recording suitability. Peak hold is latched until explicit reset or route change. The interface direct-monitor control is hardware-specific and remains outside ORION.
