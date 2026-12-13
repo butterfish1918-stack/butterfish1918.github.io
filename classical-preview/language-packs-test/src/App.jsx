@@ -5270,7 +5270,7 @@ const App = () => {
             <div className="fixed right-0 top-0 bottom-0 z-50 flex items-stretch justify-end bg-black/40 backdrop-blur-sm animate-in fade-in duration-300 pointer-events-auto no-print p-3 w-full sm:w-[420px]">
               <div className="relative w-full bg-zinc-950 border border-stone-800 shadow-2xl p-1 rounded-sm overflow-y-auto custom-scrollbar">
                 <div className="p-6 md:p-8 relative overflow-hidden">
-                  <button onClick={closeModal} className="absolute top-2 right-2 md:top-4 md:right-4 text-stone-600 hover:text-rose-600 p-2"><X className="w-5 h-5" /></button>
+                  <button aria-label="Close reader lookup" onClick={closeModal} className="absolute top-2 right-2 md:top-4 md:right-4 text-stone-600 hover:text-rose-600 p-2"><X className="w-5 h-5" /></button>
                   
                   <div className="flex flex-col sm:flex-row items-center gap-4 md:gap-6 mb-6 md:mb-8 text-center sm:text-left pt-4 sm:pt-0">
                     <div className="w-20 h-20 md:w-24 md:h-24 bg-black border border-stone-800 flex items-center justify-center shadow-inner shadow-rose-950/30 shrink-0 rounded-sm">
