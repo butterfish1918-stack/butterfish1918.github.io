@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042"]
 permissions:
   contents: read
 jobs:
@@ -430,6 +430,53 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
                   assert not errors, errors
                   print('v0.4.1 personal dossiers, exact imported transcription, cited notes, local references and persistence passed',size,flush=True)
+                  btn('Curriculum').click()
+                  expect(page.get_by_text('0 of 6 learning cycles completed',exact=True)).to_be_visible()
+                  btn('6. Qing documentary reading · Prerequisites').click()
+                  expect(page.get_by_text('Complete first: Clause relations and omitted actors.',exact=True)).to_be_visible()
+                  expect(page.get_by_label('Curriculum first reading',exact=True)).to_have_count(0)
+                  btn('1. Clause structure and word function · Ready').click()
+                  btn('Show reading references').click()
+                  expect(page.get_by_text('Vogelsang (2021), lesson 1, §§1.2–1.4, pp. 5–13',exact=True)).to_be_visible()
+                  expect(btn('Reveal curriculum hint')).to_have_count(0)
+                  expect(btn('Record curriculum reading')).to_be_disabled()
+                  unit_titles=['Clause structure and word function','Nominal and verbal predication','Modifiers and nominalization','Particles in context: 之 and 以','Clause relations and omitted actors','Qing documentary reading']
+                  for i,title in enumerate(unit_titles):
+                      btn(str(i+1)+'. '+title+' · Ready').click()
+                      expect(page.get_by_label('Curriculum second reading',exact=True)).to_have_count(0)
+                      page.get_by_label('Curriculum first reading',exact=True).fill('First analysis '+str(i+1))
+                      btn('Record curriculum reading').click()
+                      expect(page.get_by_label('Curriculum first reading',exact=True)).to_have_attribute('readonly','')
+                      if i==0:
+                          btn('Reveal curriculum hint').click()
+                          btn('Hide curriculum hint').click()
+                      btn('Reveal curriculum explanation').click()
+                      expect(btn('Record second reading')).to_be_disabled()
+                      page.get_by_label('Curriculum second reading',exact=True).fill('Second analysis '+str(i+1))
+                      btn('Record second reading').click()
+                      btn('Reveal second explanation').click()
+                      expect(btn('Needs more practice')).to_be_disabled()
+                      page.get_by_label('Curriculum reflection',exact=True).fill('Reflection '+str(i+1))
+                      btn('Needs more practice' if i==0 else 'Understood with help').click()
+                      expect(page.get_by_text(str(i+1)+' of 6 learning cycles completed',exact=True)).to_be_visible()
+                      check_width(page)
+                  expect(page.get_by_text('Previously available historical excerpt.',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export curriculum progress (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Reflection 6' in exported and 'Hint consulted: Yes' in exported and 'Completion means a recorded learning cycle' in exported
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Curriculum').click()
+                  expect(page.get_by_text('6 of 6 learning cycles completed',exact=True)).to_be_visible()
+                  expect(page.get_by_label('Curriculum first reading',exact=True)).to_have_value('First analysis 1')
+                  expect(page.get_by_label('Curriculum reflection',exact=True)).to_have_value('Reflection 1')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).curriculum.clause.hintSeen",KEY)
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).personalDossiers[0].passages.length",KEY)==2
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.4.2 curriculum prerequisites, six learning cycles, reflection, reference locators and persistence passed',size,flush=True)
                   context.close()
               browser.close()
           PY
