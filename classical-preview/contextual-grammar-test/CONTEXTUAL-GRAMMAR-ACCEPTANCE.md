@@ -1,0 +1,8 @@
+# Contextual Chinese grammar — first slice (experimental)
+Source revision: 410623252c23ef903fdeed449f80b14cc43eb8db.
+This isolated preview does not replace the working Mandarin shared-lookup preview or the production root application. Browser storage and offline cache identifiers are separate. Old archives are not automatically migrated.
+## First slice
+Ten stable Mandarin use IDs, nine narrow slot/order rules, two exact-text topic annotations, and competing readings of verb-final 了. The first slice uses the existing installed language pack as a prerequisite; its contextual rules and original illustrations currently reside in the application shell, not a new data-only pack schema. The 20 existing grammar headings remain available, as do both complete licensed dictionaries.
+Reference evidence: prior body-text consultation of Ross et al., Modern Mandarin Chinese Grammar (2024), §§4.12, 9.2, 20.1–20.2, 21.1; Oxford CTCFL online grammar sections on 了 and 过 (including degree complements); Linguistics DOI 10.1515/ling-2020-0198 for final 了; WordSwing for prospective 再; Settemila Lingue conjunctions for 因为…所以; Shi (2000) abstract for the topic-comment relation. Constructed sentences and contrasts are original; the limited exact topic annotations are editorial, not independently attested source quotations.
+## Tests
+Focused rule tests passed on the prior revision; revised browser acceptance run: https://github.com/butterfish1918-stack/butterfish1918.github.io/actions/runs/49129220736. Treat this as a test build until integrated acceptance passes. Do not promote to production or claim 80–100 reviewed uses.

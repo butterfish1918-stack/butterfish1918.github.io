@@ -1,0 +1,659 @@
+{
+  "format": "athenaeum-language-pack",
+  "schema": 1,
+  "id": "classical-chinese-reference",
+  "version": "1.0.0",
+  "language": "zh-Hant",
+  "entries": [
+    {
+      "id": "d-zhi",
+      "kind": "dictionary",
+      "term": "之",
+      "reading": "zhī",
+      "meaning": "Object pronoun; linking particle; verb meaning go to. Determine its role from syntax.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-qi",
+      "kind": "dictionary",
+      "term": "其",
+      "reading": "qí",
+      "meaning": "Third-person possessive or demonstrative; sometimes marks conjecture.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-yi",
+      "kind": "dictionary",
+      "term": "以",
+      "reading": "yǐ",
+      "meaning": "Use, take, by means of, because of, or in order to.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-er",
+      "kind": "dictionary",
+      "term": "而",
+      "reading": "ér",
+      "meaning": "Connects predicates or clauses; sequence, contrast, manner or coordination.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-zhe",
+      "kind": "dictionary",
+      "term": "者",
+      "reading": "zhě",
+      "meaning": "Nominalising particle: a person, thing or case characterised by the preceding expression.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-ye",
+      "kind": "dictionary",
+      "term": "也",
+      "reading": "yě",
+      "meaning": "Clause-final particle marking a judgement, explanation or identification.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-suo",
+      "kind": "dictionary",
+      "term": "所",
+      "reading": "suǒ",
+      "meaning": "Before a verb, forms a nominal expression referring to its object or associated circumstance.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-ruo",
+      "kind": "dictionary",
+      "term": "若",
+      "reading": "ruò",
+      "meaning": "If; like or as; sometimes a second-person reference.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-ze",
+      "kind": "dictionary",
+      "term": "則",
+      "reading": "zé",
+      "meaning": "Then; in that case; marks a consequence or contrast.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-nai",
+      "kind": "dictionary",
+      "term": "乃",
+      "reading": "nǎi",
+      "meaning": "Then, only then, or indeed.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-gu",
+      "kind": "dictionary",
+      "term": "故",
+      "reading": "gù",
+      "meaning": "Reason, cause, former; as a connective, therefore.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-yu",
+      "kind": "dictionary",
+      "term": "於",
+      "reading": "yú",
+      "meaning": "At, in, to, from, or than.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-wei",
+      "kind": "dictionary",
+      "term": "為",
+      "reading": "wéi / wèi",
+      "meaning": "Do, make, become, regard as; for or on behalf of; also in passives.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-wu",
+      "kind": "dictionary",
+      "term": "無",
+      "reading": "wú",
+      "meaning": "Not have, lack, there is no; sometimes a prohibition.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-bu",
+      "kind": "dictionary",
+      "term": "不",
+      "reading": "bù",
+      "meaning": "General verbal or adjectival negation.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-fei",
+      "kind": "dictionary",
+      "term": "非",
+      "reading": "fēi",
+      "meaning": "Not be, be wrong; often negates a classification.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-mo",
+      "kind": "dictionary",
+      "term": "莫",
+      "reading": "mò",
+      "meaning": "No one, nothing; sometimes prohibitive.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-wei-not",
+      "kind": "dictionary",
+      "term": "未",
+      "reading": "wèi",
+      "meaning": "Not yet; negates up to the relevant time.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-fu",
+      "kind": "dictionary",
+      "term": "弗",
+      "reading": "fú",
+      "meaning": "Negative particle before verbs; distribution varies by period.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-he",
+      "kind": "dictionary",
+      "term": "何",
+      "reading": "hé",
+      "meaning": "What, which, why or how.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-hu",
+      "kind": "dictionary",
+      "term": "乎",
+      "reading": "hū",
+      "meaning": "Question or exclamation particle; also a preposition.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-yan",
+      "kind": "dictionary",
+      "term": "焉",
+      "reading": "yān",
+      "meaning": "Clause-final particle or locative/pronominal expression.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-zhu",
+      "kind": "dictionary",
+      "term": "諸",
+      "reading": "zhū",
+      "meaning": "Various or all; sometimes a contraction involving 之 and 於 or 乎.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-gou",
+      "kind": "dictionary",
+      "term": "苟",
+      "reading": "gǒu",
+      "meaning": "If, supposing; also merely or carelessly.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-sui",
+      "kind": "dictionary",
+      "term": "雖",
+      "reading": "suī",
+      "meaning": "Although, even if.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-qie",
+      "kind": "dictionary",
+      "term": "且",
+      "reading": "qiě",
+      "meaning": "Moreover, for the moment, or about to.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-ji",
+      "kind": "dictionary",
+      "term": "既",
+      "reading": "jì",
+      "meaning": "Already; after a completed event; in pairs, both.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-chang",
+      "kind": "dictionary",
+      "term": "嘗",
+      "reading": "cháng",
+      "meaning": "Once, formerly, have ever; also taste or try.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-fu-again",
+      "kind": "dictionary",
+      "term": "復",
+      "reading": "fù",
+      "meaning": "Return, restore, again.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-chen",
+      "kind": "dictionary",
+      "term": "臣",
+      "reading": "chén",
+      "meaning": "Subject or minister; deferential first person in memorials.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-zou",
+      "kind": "dictionary",
+      "term": "奏",
+      "reading": "zòu",
+      "meaning": "Submit a report or memorial to the ruler; the report itself.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-zhi-edict",
+      "kind": "dictionary",
+      "term": "旨",
+      "reading": "zhǐ",
+      "meaning": "Intention or purport; imperial instruction.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-feng",
+      "kind": "dictionary",
+      "term": "奉",
+      "reading": "fèng",
+      "meaning": "Receive or obey respectfully; act in accordance with an instruction.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-yu-edict",
+      "kind": "dictionary",
+      "term": "諭",
+      "reading": "yù",
+      "meaning": "Instruct or notify; imperial or official directive.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-fu-relief",
+      "kind": "dictionary",
+      "term": "撫",
+      "reading": "fǔ",
+      "meaning": "Pacify, comfort or administer; may abbreviate a governor's title.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-zhen",
+      "kind": "dictionary",
+      "term": "賑",
+      "reading": "zhèn",
+      "meaning": "Relieve distress, especially by supplying food during famine.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-ji-register",
+      "kind": "dictionary",
+      "term": "籍",
+      "reading": "jí",
+      "meaning": "Register, recorded affiliation, place of registration.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-an",
+      "kind": "dictionary",
+      "term": "按",
+      "reading": "àn",
+      "meaning": "According to, inspect, investigate.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-yi-already",
+      "kind": "dictionary",
+      "term": "已",
+      "reading": "yǐ",
+      "meaning": "Already; stop or cease.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-jiu",
+      "kind": "dictionary",
+      "term": "就",
+      "reading": "jiù",
+      "meaning": "Approach, take up, accomplish.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-yin",
+      "kind": "dictionary",
+      "term": "因",
+      "reading": "yīn",
+      "meaning": "Follow, rely on, because of, or consequently.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-wu-yi",
+      "kind": "dictionary",
+      "term": "無以",
+      "reading": "wú yǐ",
+      "meaning": "Have no means or way to perform the following action.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-you-yi",
+      "kind": "dictionary",
+      "term": "有以",
+      "reading": "yǒu yǐ",
+      "meaning": "Have a means, reason or basis for doing something.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-nai-he",
+      "kind": "dictionary",
+      "term": "奈何",
+      "reading": "nài hé",
+      "meaning": "What is to be done? How can one deal with it?",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-he-yi",
+      "kind": "dictionary",
+      "term": "何以",
+      "reading": "hé yǐ",
+      "meaning": "By what means? On what grounds? Why?",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-suo-yi",
+      "kind": "dictionary",
+      "term": "所以",
+      "reading": "suǒ yǐ",
+      "meaning": "That by which something is done, or the reason why.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "d-yi-wei",
+      "kind": "dictionary",
+      "term": "以為",
+      "reading": "yǐ wéi",
+      "meaning": "Consider, regard as, take something to be.",
+      "example": "",
+      "translation": "",
+      "source": "Original editorial reference; selected senses, not an exhaustive historical dictionary."
+    },
+    {
+      "id": "g-conditional",
+      "kind": "grammar",
+      "term": "若…則…",
+      "reading": "Conditional consequence",
+      "meaning": "若 introduces a condition and 則 its consequence. Subjects may be recovered from discourse.",
+      "example": "若不學，則不知。",
+      "translation": "If one does not study, one will not know.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-instrument",
+      "kind": "grammar",
+      "term": "以 + noun + verb",
+      "reading": "Instrument or means",
+      "meaning": "以 can introduce the means used to perform an action. Distinguish reason and purpose.",
+      "example": "以筆書之。",
+      "translation": "Write it with a brush.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-causal",
+      "kind": "grammar",
+      "term": "以…之故",
+      "reading": "Reason or cause",
+      "meaning": "以 introduces the reason; 之故 marks it as a cause.",
+      "example": "以雨之故，不行。",
+      "translation": "Because of the rain, they did not set out.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-judgement",
+      "kind": "grammar",
+      "term": "…者，…也",
+      "reading": "Nominal judgement",
+      "meaning": "者 introduces or nominalises the topic; 也 marks the judgement.",
+      "example": "師者，教人也。",
+      "translation": "A teacher is one who teaches people.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-nominal",
+      "kind": "grammar",
+      "term": "所 + verb",
+      "reading": "Object nominalisation",
+      "meaning": "所 before a verb can refer to what is acted upon.",
+      "example": "所見不同。",
+      "translation": "What they saw was different.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-relative",
+      "kind": "grammar",
+      "term": "verb + 者",
+      "reading": "Agent or case nominalisation",
+      "meaning": "者 can designate the person or case described by the preceding expression.",
+      "example": "知之者少。",
+      "translation": "Those who know it are few.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-linker",
+      "kind": "grammar",
+      "term": "noun + 之 + noun",
+      "reading": "Attributive relation",
+      "meaning": "之 connects a modifier and head noun; possession, description or association.",
+      "example": "國之法。",
+      "translation": "The laws of the state.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-embedded",
+      "kind": "grammar",
+      "term": "subject + 之 + predicate",
+      "reading": "Embedded proposition",
+      "meaning": "之 can mark a subject-predicate expression as a constituent of a larger sentence.",
+      "example": "民之不安，君之憂也。",
+      "translation": "The people's unease is the ruler's concern.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-object-front",
+      "kind": "grammar",
+      "term": "何以",
+      "reading": "Interrogative object fronting",
+      "meaning": "An interrogative object may precede its governing verb or preposition.",
+      "example": "何以知之？",
+      "translation": "How do you know it?",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-negative-front",
+      "kind": "grammar",
+      "term": "不 + pronoun + verb",
+      "reading": "Pronominal object fronting",
+      "meaning": "In some early Classical constructions a pronominal object precedes a negated verb; not universal across periods.",
+      "example": "不我知。",
+      "translation": "They do not know me.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-ellipsis",
+      "kind": "grammar",
+      "term": "省略",
+      "reading": "Omitted subjects and objects",
+      "meaning": "Recover omitted participants from discourse and check for a change of subject.",
+      "example": "入而坐。",
+      "translation": "He entered and sat down.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-passive",
+      "kind": "grammar",
+      "term": "為…所…",
+      "reading": "Passive construction",
+      "meaning": "為 introduces the agent and 所 marks the verb phrase in this passive pattern.",
+      "example": "為人所欺。",
+      "translation": "Was deceived by someone.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-concession",
+      "kind": "grammar",
+      "term": "雖…然…",
+      "reading": "Concession and contrast",
+      "meaning": "雖 introduces a concession; 然 or another connective may introduce contrast.",
+      "example": "雖遠，然可至。",
+      "translation": "Although far away, it can nevertheless be reached.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-comparison",
+      "kind": "grammar",
+      "term": "於",
+      "reading": "Comparison",
+      "meaning": "於 may introduce the standard of comparison after a descriptive predicate.",
+      "example": "青於藍。",
+      "translation": "Bluer than indigo.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-means",
+      "kind": "grammar",
+      "term": "無以 + verb",
+      "reading": "Lack of means",
+      "meaning": "無以 indicates no way or means to perform an action.",
+      "example": "無以報之。",
+      "translation": "There is no means to repay it.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-serial",
+      "kind": "grammar",
+      "term": "而",
+      "reading": "Clause linkage",
+      "meaning": "而 links clauses or predicates; infer contrast, succession or manner from their relationship.",
+      "example": "學而思。",
+      "translation": "Study and reflect.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-question",
+      "kind": "grammar",
+      "term": "乎",
+      "reading": "Interrogative particle",
+      "meaning": "Clause-final 乎 can mark a question.",
+      "example": "可乎？",
+      "translation": "Is it permissible?",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    },
+    {
+      "id": "g-prohibition",
+      "kind": "grammar",
+      "term": "勿 / 毋",
+      "reading": "Prohibitive negation",
+      "meaning": "勿 and 毋 commonly forbid an action.",
+      "example": "勿忘之。",
+      "translation": "Do not forget it.",
+      "source": "Original editorial explanation and illustrative example; not a textbook quotation."
+    }
+  ]
+}
