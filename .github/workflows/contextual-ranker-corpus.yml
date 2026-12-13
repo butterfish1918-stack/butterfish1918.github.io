@@ -6,6 +6,7 @@ on:
       - 'classical-preview/contextual-ranker-test/context-ranker.js'
       - 'classical-preview/contextual-ranker-test/tests/corpus-evaluate.mjs'
       - 'classical-preview/contextual-ranker-test/tests/character-boundaries.mjs'
+      - 'classical-preview/contextual-ranker-test/tests/corpus-import.mjs'
       - 'classical-preview/contextual-ranker-test/tests/segmentation.mjs'
       - '.github/workflows/contextual-ranker-corpus.yml'
   workflow_dispatch:
@@ -33,6 +34,8 @@ jobs:
             curl --fail --location --retry 3 --max-time 120 "$base/zh_gsdsimp-ud-$split.conllu" -o "$file"
             test "$(git hash-object "$file")" = "$sha"
           done
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/UniversalDependencies/UD_Chinese-CFL/r2.18/zh_cfl-ud-test.conllu' -o /tmp/ud-cfl-test.conllu
+          test "$(git hash-object /tmp/ud-cfl-test.conllu)" = 029ae40a23928c11d09a8745ef92acea1b494d5b
           curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/alexamies/chinesenotes.com/165b261a2a42540b7b4aaec60859e75e6a9e72de/data/cnotes_zh_en_dict.tsv' -o /tmp/contextual-dictionary.tsv
           test "$(git hash-object /tmp/contextual-dictionary.tsv)" = 1960bb42d707939f42c0fc6e8bc96270cead4340
       - name: Regression suite
@@ -40,6 +43,7 @@ jobs:
       - name: Evaluate train-only frequency prior with dev selection and held-out test
         env:
           UD_CORPUS_DIR: /tmp/ud-gsdsimp
+          UD_CFL_FILE: /tmp/ud-cfl-test.conllu
           CLASSICAL_DICTIONARY_TSV: /tmp/contextual-dictionary.tsv
           CORPUS_REPORT: corpus-report.json
         run: node classical-preview/contextual-ranker-test/tests/corpus-evaluate.mjs
