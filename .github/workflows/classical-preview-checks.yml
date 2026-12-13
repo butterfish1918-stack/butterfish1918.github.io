@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08", "deploy/classical-preview-v081", "deploy/classical-preview-v09"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08", "deploy/classical-preview-v081", "deploy/classical-preview-v09", "deploy/classical-preview-v091"]
 permissions:
   contents: read
 jobs:
@@ -945,6 +945,47 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
                   assert not errors, errors
                   print('v0.9 startup validation, damaged-archive preservation, stale-tab save protection, recovery and user guide passed',size,flush=True)
+                  skip=btn('Skip to workspace content')
+                  skip.focus()
+                  assert page.evaluate("getComputedStyle(document.activeElement).outlineStyle")=='solid'
+                  page.keyboard.press('Enter')
+                  expect(page.get_by_role('region',name='Selected workspace content',exact=True)).to_be_focused()
+                  assert not errors, errors
+                  print('v0.9.1 keyboard focus and skip navigation passed',size,flush=True)
                   context.close()
+              # Dedicated context allows service workers; other regression tests remain isolated.
+              offline_context=browser.new_context(viewport={'width':1280,'height':900},accept_downloads=True,service_workers='allow')
+              offline_page=offline_context.new_page()
+              offline_page.goto('http://127.0.0.1:8765/classical-preview/')
+              ob=lambda name: offline_page.get_by_role('button',name=name,exact=True)
+              expect(ob('Classical Desk')).to_be_visible(timeout=30000)
+              ob('Classical Desk').click()
+              offline_page.get_by_label('Your initial reading',exact=True).fill('Offline retention test.')
+              ob('Archive and preferences').click()
+              ob('Install or repair offline shell').click()
+              offline_page.wait_for_function("navigator.serviceWorker.controller?.scriptURL.endsWith('/classical-preview/offline-worker.js')",timeout=30000)
+              ob('Check offline status').click()
+              expect(offline_page.get_by_text('Offline shell ready.',exact=True)).to_be_visible(timeout=30000)
+              assert offline_page.evaluate("async()=>{const r=await navigator.serviceWorker.getRegistration();return r.scope.endsWith('/classical-preview/');}")
+              assert offline_page.evaluate("async()=>{const c=await caches.open('classical-preview-shell-v091');return (await c.keys()).length;}")==7
+              offline_context.set_offline(True)
+              offline_page.reload(wait_until='domcontentloaded')
+              expect(ob('Classical Desk')).to_be_visible(timeout=30000)
+              ob('Classical Desk').click()
+              expect(offline_page.get_by_label('Your initial reading',exact=True)).to_have_value('Offline retention test.')
+              ob('Scholarly reader').click()
+              offline_page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+              expect(offline_page.get_by_role('heading',name='Famine relief and repatriation',exact=True)).to_be_visible()
+              ob('Archive and preferences').click()
+              with offline_page.expect_download() as dl:
+                  ob('Download complete Classical backup (.json)').click()
+              assert json.loads(pathlib.Path(dl.value.path()).read_text())['archive']['attempt']=='Offline retention test.'
+              offline_context.set_offline(False)
+              ob('Remove offline shell').click()
+              expect(offline_page.get_by_text('Offline shell removed. Reload while online. Research data has not been changed.',exact=True)).to_be_visible(timeout=30000)
+              assert offline_page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).attempt",KEY)=='Offline retention test.'
+              assert not offline_page.evaluate("async()=>await caches.has('classical-preview-shell-v091')")
+              offline_context.close()
+              print('v0.9.1 scoped offline installation, disconnected reload, research access, backup and removal passed',flush=True)
               browser.close()
           PY
