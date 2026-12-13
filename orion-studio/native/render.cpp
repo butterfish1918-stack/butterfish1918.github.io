@@ -128,7 +128,7 @@ static void testArchiveCompletion(){
 }
 static void testDeviceWatch(){
  check(validDeviceFormat(48000,256,2,2)&&!validDeviceFormat(0,256,2,2)&&!validDeviceFormat(48000,256,2,1),"Device format validation");
- DeviceWatch w;w.begin(100,48000,256,true);check(w.ready(110)&&!w.poll(1100)&&w.poll(1101)&&!w.ready(1101)&&!w.poll(1200)&&w.stalls==1,"Callback watchdog one event per stall");w.beat(1300);check(!w.poll(1300)&&w.ready(1300),"Callback recovery permits manual restart");w.end();check(!w.ready(1301)&&w.stops==1&&w.notice,"Device stop latch");w.begin(1400,48000,256,false);check(!w.ready(1400),"Invalid setup rejected");
+ DeviceWatch w;w.begin(100,48000,256,true);check(w.ready(110)&&!w.poll(1100)&&w.poll(1101)&&!w.ready(1101)&&!w.poll(1200)&&w.stalls==1,"Callback watchdog one event per stall");w.beat(1300);check(!w.poll(1300)&&!w.ready(1300),"Recovered callbacks remain gated until notice handled");w.notice=false;check(w.ready(1300),"Callback recovery permits manual restart after notice");check(!validDeviceFormat(384000,256,2,2),"Unsupported engine sample rate rejected");w.end();check(!w.ready(1301)&&w.stops==1&&w.notice,"Device stop latch");w.begin(1400,48000,256,false);check(!w.ready(1400),"Invalid setup rejected");
  std::cout<<"Device lifecycle and callback watchdog passed\n";
 }
 static void testPluginCrashJournal(){
