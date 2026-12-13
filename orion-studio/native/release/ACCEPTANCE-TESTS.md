@@ -211,3 +211,11 @@ Piano roll is shared by browser and embedded desktop. The timing grid remains si
 | E29 | Humanise with same seed/amount on identical source; accent grid; octave transpose; create variation | Deterministic velocity changes, no timing jitter; independent new pattern, arrangement unchanged |
 
 Internal clipboard only (not OS clipboard); velocity editing changes selected notes relatively and shows visible bars subject to horizontal space. Humanisation changes velocity only, not sub-step timing. New variation duplicates the entire pattern with deterministic velocity changes without placing it into the arrangement. Manual WebView2 acceptance outstanding.
+
+| E30 | Apply connected MIDI ports; send incoming clock and stop clock | Observed BPM appears after sufficient pulses and disappears after silence; project BPM stays unchanged |
+| E31 | Enable outgoing clock, then incoming Start/Stop | Mutually exclusive toggles; incoming Start/Stop follows local BPM only; input loss after external start stops playback |
+| E32 | Use Stop / MIDI panic while idle or playing | Clear queued output, send Stop, sustain-off, All Notes Off and All Sound Off on all 16 channels; local recording stopped and partial file retained |
+| E33 | Select physical return; choose Record return + play; cancel file chooser or disconnect before confirmation | Cancel leaves playback stopped; recheck source/device/ports; writer created before local playback starts; failed launch preserves partial WAV |
+| E34 | Choose master return, disable output or enable incoming Start/Stop; attempt Record return + play | Preflight blocks unsupported launch; ordinary manual raw recording remains available |
+
+Incoming MIDI clock is observed only, not tempo-following. External Start/Stop is serviced on the UI timer. Hardware capture starts the WAV writer before playback but does not compensate round-trip latency or auto-import/auto-stop the WAV. Monitor physical return through the interface; align manually in timeline. Actual MIDI devices and Windows GUI remain untested.

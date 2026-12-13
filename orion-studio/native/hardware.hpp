@@ -7,6 +7,15 @@ inline void validateHardware(const HardwareSettings& h,int tracks){
  if(h.inputTrack< -1||h.inputTrack>=tracks||h.cc< -1||h.cc>127||h.ccChannel<0||h.ccChannel>16)throw std::runtime_error("Invalid hardware MIDI settings");
 }
 inline void validateMidiChannel(int ch){if(ch<0||ch>16)throw std::runtime_error("Invalid external MIDI channel");}
+// Incoming MIDI clock is observed, not used to resample or slave the audio transport.
+inline uint64_t clockPeriodEstimate(uint64_t previous,uint64_t elapsed) noexcept{
+ if(elapsed<8000||elapsed>85000)return 0; // roughly 30–300 BPM at 24 PPQN
+ return previous?(previous*7+elapsed)/8:elapsed;
+}
+inline double observedClockBpm(uint64_t now,uint64_t last,uint64_t period,unsigned count) noexcept{
+ if(!last||now<last||now-last>500000||!period||count<6)return 0.;
+ return 60000000./(24.*period);
+}
 struct HardwareEvent{uint64_t frame=0;uint8_t status=0,data1=0,data2=0,size=3;};
 inline std::vector<HardwareEvent> hardwareEvents(const Session& s,double sr,const std::array<int,16>& routes,const std::array<Performer,16>& performers,uint32_t ensemble,bool clock){
  validate(s);if(!std::isfinite(sr)||sr<8000||sr>192000)throw std::runtime_error("Invalid hardware sample rate");
