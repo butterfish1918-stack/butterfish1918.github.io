@@ -78,3 +78,18 @@ for(const c of cueCases.cases){
  for(const span of result.top?.evidence||[])assert.equal(c.text.slice(span.start,span.end),span.text,c.id+' evidence offset');
 }
 console.log('COMPOUND_CUE_REGRESSION '+JSON.stringify({passed:cueCases.cases.length,negative:cueCases.cases.filter(c=>!c.expected).length,positive:cueCases.cases.filter(c=>c.expected).length,sourceStatus:cueCases.sourceStatus}));
+
+// v31: descriptive regression metrics only; these constructed cases have been inspected repeatedly.
+const exampleRows=fixture.cases.filter(c=>c.type==='sense'&&c.split==='heldout').map(c=>{
+ const ordinary=AthenaRanker.rank(index,pack,c.text,c.range,{whole:!!c.whole});
+ const result=AthenaRanker.rank(index,pack,c.text,c.range,{whole:!!c.whole,senseExamples:true});
+ const {senseExamples:examples,...unchanged}=result;assert.deepEqual(unchanged,ordinary);
+ for(const x of examples)for(const h of x.evidence)for(const s of h.spans)assert.equal(c.text.slice(s.start,s.end),s.text);
+ const answerable=c.policy==='supported'||c.policy==='compatible';
+ const first=examples[0],second=examples[1],unique=first&&(!second||first.score>second.score)?first.id:null;
+ return {id:c.id,answerable,accepted:c.acceptable,ordinary:ordinary.top?.id||null,unique:unique||null,candidates:examples.map(x=>x.id)};
+});
+const answerable=exampleRows.filter(r=>r.answerable),negative=exampleRows.filter(r=>!r.answerable);
+const baseClaims=answerable.filter(r=>r.ordinary),proposals=answerable.filter(r=>r.unique);
+const both=answerable.filter(r=>r.unique&&r.ordinary);
+console.log('SENSE_EXAMPLE_EVALUATION '+JSON.stringify({scope:'Previously inspected constructed regression; no independent semantic accuracy or calibration claim',cases:exampleRows.length,answerable:answerable.length,negative:negative.length,existing:{claims:baseClaims.length,correct:baseClaims.filter(r=>r.accepted.includes(r.ordinary)).length,falseAssertions:negative.filter(r=>r.ordinary).length},exampleDiagnostic:{answerableWithCandidates:answerable.filter(r=>r.candidates.length).length,uniqueProposals:proposals.length,correctUnique:proposals.filter(r=>r.accepted.includes(r.unique)).length,negativeUnique:negative.filter(r=>r.unique).length,newCorrectCandidate:answerable.filter(r=>!r.ordinary&&r.unique&&r.accepted.includes(r.unique)).length,agreement:both.filter(r=>r.unique===r.ordinary).length,disagreement:both.filter(r=>r.unique!==r.ordinary).length},assertionChanges:0,rows:exampleRows}));
