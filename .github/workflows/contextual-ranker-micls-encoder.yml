@@ -1,0 +1,42 @@
+name: Contextual ranker shared encoder
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - 'classical-preview/contextual-ranker-test/training/micls_encoder.py'
+      - 'classical-preview/contextual-ranker-test/training/test_micls_encoder.py'
+      - '.github/workflows/contextual-ranker-micls-encoder.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  encoder-research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned encoder and classifier
+        run: |
+          python -m pip install 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'numpy==1.26.4' 'scikit-learn==1.6.1' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'safetensors==0.5.3'
+          python -m pip check
+      - name: Regression tests
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: python -m unittest -v test_micls_learn.py test_micls_transfer.py test_sense_encoder.py test_micls_encoder.py
+      - name: Acquire pinned training partition
+        run: |
+          curl --fail --location --retry 3 --max-time 240 --max-filesize 50000000 'https://huggingface.co/datasets/wyy209/MiCLS/resolve/dc4713c88a89d5c8c63d4ef104421047ffabb2b5/train.tsv' -o /tmp/micls-train.tsv
+          echo '8c0bf6bfcfb6ab51cf6d8702deae4d21e444edaca4cf705d5f2ddd49fa40608b  /tmp/micls-train.tsv' | sha256sum -c -
+      - name: Compare shared encoder and lexical ranking
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python classical-preview/contextual-ranker-test/training/micls_encoder.py --train /tmp/micls-train.tsv --report micls-encoder-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: micls-encoder-report
+          path: micls-encoder-report.json
+          if-no-files-found: error
