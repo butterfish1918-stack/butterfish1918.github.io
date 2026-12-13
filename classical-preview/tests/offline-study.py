@@ -114,6 +114,21 @@ with sync_playwright() as p:
         expect(pp.get_by_role('heading',name='Offline evidence fixture',exact=True)).to_be_visible()
         pb('Personal research notes').click()
         expect(pp.get_by_text('Preserve this note.',exact=True)).to_be_visible()
+        # A non-default historical reading must open again even after manual selection of another passage.
+        pb('Historical library').click()
+        pb('Organising famine relief · New').click()
+        pb('Pin for offline study').click()
+        expect(pp.get_by_text(READY,exact=True)).to_be_visible()
+        summary=pp.get_by_text('Pinned offline study (3)',exact=True)
+        if not summary.locator('xpath=..').evaluate('(el)=>el.open'):
+            summary.click()
+        pb('Open pin: Organising famine relief').click()
+        expect(pp.get_by_role('heading',name='Organising famine relief',exact=True)).to_be_visible()
+        pb('Trade and dependence · New').click()
+        expect(pp.get_by_role('heading',name='Trade and dependence',exact=True)).to_be_visible()
+        pb('Open pin: Organising famine relief').click()
+        expect(pp.get_by_role('heading',name='Organising famine relief',exact=True)).to_be_visible()
+        expect(pb('Reveal Editorial punctuation')).to_have_count(0)
         assert pp.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
         assert not errors,errors
         pc.set_offline(False)
