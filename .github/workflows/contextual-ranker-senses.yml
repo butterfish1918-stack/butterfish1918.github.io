@@ -1,0 +1,36 @@
+name: Contextual ranker sense learning
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - 'classical-preview/contextual-ranker-test/training/sense_learn.py'
+      - 'classical-preview/contextual-ranker-test/training/test_sense_learn.py'
+      - '.github/workflows/contextual-ranker-senses.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sense-research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Regression tests
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: python -m unittest -v test_sense_learn.py
+      - name: Install parquet reader
+        run: python -m pip install 'pyarrow==19.0.1'
+      - name: Acquire pinned CWN training partition only
+        run: |
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
+          sha256sum /tmp/cwn-train.parquet
+      - name: Train and evaluate contextual sense classifier
+        run: python classical-preview/contextual-ranker-test/training/sense_learn.py --train /tmp/cwn-train.parquet --report cwn-research-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cwn-research-report
+          path: cwn-research-report.json
+          if-no-files-found: error
