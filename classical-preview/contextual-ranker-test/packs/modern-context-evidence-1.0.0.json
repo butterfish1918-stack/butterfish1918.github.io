@@ -1,0 +1,1056 @@
+{
+  "format": "athenaeum-context-evidence",
+  "schema": 1,
+  "version": "1.0.0",
+  "packId": "modern-mandarin-reference",
+  "dictionaryVersion": "1.1.0",
+  "prior": "No corpus frequency data available; only a weak exact-script preference, not a frequency estimate.",
+  "profiles": [
+    {
+      "key": "m-e1",
+      "term": "行",
+      "id": "cn-11500",
+      "left": "(?:办法|这样|这个|那样)$",
+      "right": "^(?:吗|不行|吧|。)",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-11500; original editorial context rule"
+    },
+    {
+      "key": "m-e2",
+      "term": "行",
+      "id": "cn-1261",
+      "left": "(?:这|那|一|哪)一?$",
+      "right": "^(?:做|工作|干|业|里)",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-1261; original editorial context rule"
+    },
+    {
+      "key": "m-e3",
+      "term": "打",
+      "id": "cn-11751",
+      "left": null,
+      "right": "^(?:篮球|网球|乒乓球|排球|羽毛球)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-11751; original editorial context rule"
+    },
+    {
+      "key": "m-e4",
+      "term": "打",
+      "id": "cn-11755",
+      "left": null,
+      "right": "^(?:字|印|在纸上|在电脑上)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-11755; original editorial context rule"
+    },
+    {
+      "key": "m-e5",
+      "term": "开",
+      "id": "cn-15276",
+      "left": null,
+      "right": "^(?:货车|汽车|卡车|车|出租车|公交车)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-15276; original editorial context rule"
+    },
+    {
+      "key": "m-e6",
+      "term": "开",
+      "id": "cn-15275",
+      "left": null,
+      "right": "^(?:个(?:短|小)?会|会|会议|大会|研讨会)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-15275; original editorial context rule"
+    },
+    {
+      "key": "m-e7",
+      "term": "开",
+      "id": "cn-3715",
+      "left": null,
+      "right": "^(?:门|窗|窗户|箱子)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-3715; original editorial context rule"
+    },
+    {
+      "key": "m-e8",
+      "term": "上",
+      "id": "cn-586",
+      "left": null,
+      "right": "^(?:楼|山|坡|车)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-586; original editorial context rule"
+    },
+    {
+      "key": "m-e9",
+      "term": "上",
+      "id": "cn-33668",
+      "left": null,
+      "right": "^(?:个月|星期|周|一年|次)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-33668; original editorial context rule"
+    },
+    {
+      "key": "m-e10",
+      "term": "下",
+      "id": "cn-580",
+      "left": null,
+      "right": "^(?:星期|周|个月|次|一年)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-580; original editorial context rule"
+    },
+    {
+      "key": "m-e11",
+      "term": "下",
+      "id": "cn-582",
+      "left": "(?:落|滑|掉|降)$",
+      "right": null,
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-582; original editorial context rule"
+    },
+    {
+      "key": "m-e12",
+      "term": "过",
+      "id": "cn-1970",
+      "left": "(?:读|看|听|吃|去|见|学)$",
+      "right": "^(?!去|来|往|桥|河|马路)",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-1970; original editorial context rule"
+    },
+    {
+      "key": "m-e13",
+      "term": "过",
+      "id": "cn-829",
+      "left": null,
+      "right": "^(?:河|桥|马路|街|境)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-829; original editorial context rule"
+    },
+    {
+      "key": "m-e14",
+      "term": "还",
+      "id": "cn-99861",
+      "left": null,
+      "right": "^(?:没|没有|在|未|是|不能)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-99861; original editorial context rule"
+    },
+    {
+      "key": "m-e15",
+      "term": "还",
+      "id": "cn-33341",
+      "left": null,
+      "right": "^(?:给|钱|债|书)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-33341; original editorial context rule"
+    },
+    {
+      "key": "m-e16",
+      "term": "得",
+      "id": "cn-9459",
+      "left": null,
+      "right": "^(?:早点|赶紧|马上|先|走|去|注意|努力)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-9459; original editorial context rule"
+    },
+    {
+      "key": "m-e17",
+      "term": "得",
+      "id": "m-de-degree",
+      "left": "(?:跑|唱|写|说|走|做|学)$",
+      "right": "^(?:很|太|非常|特别)?(?:快|慢|好|轻|清楚|认真)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense m-de-degree; original editorial context rule"
+    },
+    {
+      "key": "m-e18",
+      "term": "地",
+      "id": "m-de-manner",
+      "left": "(?:认真|仔细|慢慢|轻轻|高兴|安静|努力)$",
+      "right": "^[\\p{Script=Han}]",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense m-de-manner; original editorial context rule"
+    },
+    {
+      "key": "m-e19",
+      "term": "地",
+      "id": "cn-803",
+      "left": "(?:这块|那块|一块|土地|耕)$",
+      "right": null,
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-803; original editorial context rule"
+    },
+    {
+      "key": "m-e20",
+      "term": "的",
+      "id": "m-de-noun",
+      "left": "(?:我|你|他|她|我们|漂亮|新买|我写)$",
+      "right": "^(?:书|信|车|茶杯|衣服|报告|朋友|老师)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense m-de-noun; original editorial context rule"
+    },
+    {
+      "key": "m-e21",
+      "term": "的",
+      "id": "cn-41105",
+      "left": "(?:红|蓝|白|黑|贵|便宜)$",
+      "right": "^(?:比|贵|便宜|好|不好|。)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-41105; original editorial context rule"
+    },
+    {
+      "key": "m-e22",
+      "term": "把",
+      "id": "m-ba",
+      "left": null,
+      "right": "^(?:文件|这本书|那本书|书|门|窗户|杯子|报告|衣服)(?:放|关|打开|洗|写|删|看|拿)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense m-ba; original editorial context rule"
+    },
+    {
+      "key": "m-e23",
+      "term": "把",
+      "id": "cn-1531",
+      "left": "(?:一|两|三|这|那|几)$",
+      "right": "^(?:剪刀|刀|伞|椅子|钥匙)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-1531; original editorial context rule"
+    },
+    {
+      "key": "m-e24",
+      "term": "会",
+      "id": "m-hui",
+      "left": null,
+      "right": "^(?:游泳|唱歌|说|写|骑|开车|弹琴|做饭)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense m-hui; original editorial context rule"
+    },
+    {
+      "key": "m-e25",
+      "term": "会",
+      "id": "cn-2240",
+      "left": "(?:的|个|这个|那个|今天|下午)$",
+      "right": "^(?:取消|结束|开始|延期|开完)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-2240; original editorial context rule"
+    },
+    {
+      "key": "m-e26",
+      "term": "能",
+      "id": "m-neng",
+      "left": null,
+      "right": "^(?:走路|走|做|来|去|说|完成|吃|喝)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense m-neng; original editorial context rule"
+    },
+    {
+      "key": "m-e27",
+      "term": "能",
+      "id": "cn-39463",
+      "left": "(?:太阳|风|核|热|电)$",
+      "right": null,
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-39463; original editorial context rule"
+    },
+    {
+      "key": "m-e28",
+      "term": "要",
+      "id": "cn-335",
+      "left": null,
+      "right": "^(?:一杯|一个|一份|两杯|茶|咖啡)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-335; original editorial context rule"
+    },
+    {
+      "key": "m-e29",
+      "term": "要",
+      "id": "cn-336",
+      "left": null,
+      "right": "^是",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-336; original editorial context rule"
+    },
+    {
+      "key": "m-e30",
+      "term": "走",
+      "id": "cn-1343",
+      "left": null,
+      "right": "^(?:两|三|一|五|十|\\d)+(?:公里|米|步)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-1343; original editorial context rule"
+    },
+    {
+      "key": "m-e31",
+      "term": "走",
+      "id": "cn-44722",
+      "left": "(?:已经|早就|刚刚)$",
+      "right": "^了",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-44722; original editorial context rule"
+    },
+    {
+      "key": "m-e32",
+      "term": "看",
+      "id": "cn-12707",
+      "left": null,
+      "right": "^(?:病|医生|牙医)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-12707; original editorial context rule"
+    },
+    {
+      "key": "m-e33",
+      "term": "看",
+      "id": "cn-12706",
+      "left": null,
+      "right": "^(?:奶奶|爷爷|朋友|父母|亲戚|外婆|外公)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-12706; original editorial context rule"
+    },
+    {
+      "key": "m-e34",
+      "term": "看",
+      "id": "cn-537",
+      "left": null,
+      "right": "^(?:书|报纸|电影|电视)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-537; original editorial context rule"
+    },
+    {
+      "key": "m-e35",
+      "term": "花",
+      "id": "cn-5013",
+      "left": null,
+      "right": "^(?:了)?(?:[一二三四五六七八九十百千万两\\d]+(?:百|千|万)?(?:元|块|小时|天)|钱|时间)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-5013; original editorial context rule"
+    },
+    {
+      "key": "m-e36",
+      "term": "花",
+      "id": "cn-3076",
+      "left": "(?:瓶里(?:的)?|花园里(?:的)?|这朵|那朵|一朵)$",
+      "right": null,
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-3076; original editorial context rule"
+    },
+    {
+      "key": "m-e37",
+      "term": "点",
+      "id": "cn-158068",
+      "left": "[一二三四五六七八九十两\\d]+$",
+      "right": "^(?:见|钟|半|出发|到|开)",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-158068; original editorial context rule"
+    },
+    {
+      "key": "m-e38",
+      "term": "点",
+      "id": "cn-158069",
+      "left": "(?:餐厅|饭店|菜单|餐馆)$",
+      "right": "^(?:了)?(?:面|菜|饭|餐|汤|咖啡)",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-158069; original editorial context rule"
+    },
+    {
+      "key": "m-e39",
+      "term": "关系",
+      "id": "m-guanxi",
+      "left": "(?:两人(?:的)?|他们(?:的)?|朋友(?:的)?|双方(?:的)?)$",
+      "right": "^(?:很|不错|密切|亲密|紧张)",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense m-guanxi; original editorial context rule"
+    },
+    {
+      "key": "m-e40",
+      "term": "关系",
+      "id": "cn-45633",
+      "left": null,
+      "right": "^到",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-45633; original editorial context rule"
+    },
+    {
+      "key": "m-e41",
+      "term": "意思",
+      "id": "cn-106298",
+      "left": "(?:词|字|句子|这句话)(?:是|有|什么)*$",
+      "right": "^(?:[？?。]|$)",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-106298; original editorial context rule"
+    },
+    {
+      "key": "m-e42",
+      "term": "意思",
+      "id": "cn-5246",
+      "left": "(?:他|她|我|你)(?:的)$",
+      "right": "^是",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-5246; original editorial context rule"
+    },
+    {
+      "key": "m-e43",
+      "term": "方便",
+      "id": "cn-2515",
+      "left": "(?:打电话|联系|见面|说话)$",
+      "right": "^(?:吗|不|。|？)",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-2515; original editorial context rule"
+    },
+    {
+      "key": "m-e44",
+      "term": "方便",
+      "id": "cn-45789",
+      "left": "(?:找了个地方|找个地方|去厕所)$",
+      "right": null,
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-45789; original editorial context rule"
+    },
+    {
+      "key": "m-e45",
+      "term": "起来",
+      "id": "cn-1643",
+      "left": "(?:椅子上|床上|地上|座位上)$",
+      "right": null,
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-1643; original editorial context rule"
+    },
+    {
+      "key": "m-e46",
+      "term": "起来",
+      "id": "cn-50940",
+      "left": "(?:急|笑|哭|热闹|忙|好看|紧张)$",
+      "right": null,
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-50940; original editorial context rule"
+    },
+    {
+      "key": "m-e47",
+      "term": "读",
+      "id": "cn-66820",
+      "left": "(?:怎么|如何|怎样)$",
+      "right": "^(?:[？?。]|$)",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-66820; original editorial context rule"
+    },
+    {
+      "key": "m-e48",
+      "term": "读",
+      "id": "cn-4000",
+      "left": null,
+      "right": "^(?:报纸|书|小说|文章|信)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-4000; original editorial context rule"
+    },
+    {
+      "key": "m-e49",
+      "term": "见",
+      "id": "cn-15121",
+      "left": "(?:详情|详细内容|细节)$",
+      "right": "^(?:附录|附件|下文|图|表)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-15121; original editorial context rule"
+    },
+    {
+      "key": "m-e50",
+      "term": "见",
+      "id": "cn-96690",
+      "left": null,
+      "right": "^(?:客户|朋友|老师|经理|同事)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-96690; original editorial context rule"
+    },
+    {
+      "key": "m-e51",
+      "term": "发",
+      "id": "cn-1603",
+      "left": null,
+      "right": "^(?:邮件|信|消息|通知|短信)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-1603; original editorial context rule"
+    },
+    {
+      "key": "m-e52",
+      "term": "发",
+      "id": "cn-33115",
+      "left": null,
+      "right": "^(?:芽|花|根)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-33115; original editorial context rule"
+    },
+    {
+      "key": "m-e53",
+      "term": "放",
+      "id": "cn-1290",
+      "left": null,
+      "right": "^(?:在|到|进|上)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-1290; original editorial context rule"
+    },
+    {
+      "key": "m-e54",
+      "term": "放",
+      "id": "cn-12013",
+      "left": null,
+      "right": "^(?:了)?(?:那只|这只|一只)?(?:鸟|鱼|动物|囚犯)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-12013; original editorial context rule"
+    },
+    {
+      "key": "m-e55",
+      "term": "叫",
+      "id": "cn-27602",
+      "left": "(?:我|他|她|你)$",
+      "right": "^(?:[王李张刘陈赵黄周吴徐孙马朱胡郭][\\p{Script=Han}]{1,2})(?:[。！？]|$)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-27602; original editorial context rule"
+    },
+    {
+      "key": "m-e56",
+      "term": "叫",
+      "id": "cn-27588",
+      "left": "(?:大声|尖声|突然)$",
+      "right": "^(?:了|起来|一声)",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-27588; original editorial context rule"
+    },
+    {
+      "key": "m-e57",
+      "term": "好",
+      "id": "cn-12257",
+      "left": "^$",
+      "right": "^[，,。！!]",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-12257; original editorial context rule"
+    },
+    {
+      "key": "m-e58",
+      "term": "好",
+      "id": "cn-10303",
+      "left": "(?:准备|做好|写|做|弄|收拾|修)$",
+      "right": "^了",
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-10303; original editorial context rule"
+    },
+    {
+      "key": "m-e59",
+      "term": "分",
+      "id": "cn-29390",
+      "left": "[一二三四五六七八九十两\\d]+$",
+      "right": "^钟",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-29390; original editorial context rule"
+    },
+    {
+      "key": "m-e60",
+      "term": "分",
+      "id": "cn-1427",
+      "left": null,
+      "right": "^成",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-1427; original editorial context rule"
+    },
+    {
+      "key": "m-e61",
+      "term": "长",
+      "id": "cn-1324",
+      "left": "(?:很|太|非常|特别)$",
+      "right": null,
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-1324; original editorial context rule"
+    },
+    {
+      "key": "m-e62",
+      "term": "长",
+      "id": "cn-1323",
+      "left": null,
+      "right": "^(?:高|大|胖|壮)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-1323; original editorial context rule"
+    },
+    {
+      "key": "m-e63",
+      "term": "重",
+      "id": "cn-3279",
+      "left": "(?:很|太|非常|特别)$",
+      "right": null,
+      "clue": "left",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-3279; original editorial context rule"
+    },
+    {
+      "key": "m-e64",
+      "term": "重",
+      "id": "cn-14301",
+      "left": null,
+      "right": "^(?:做|写|来|试|读)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-14301; original editorial context rule"
+    },
+    {
+      "key": "m-e65",
+      "term": "借",
+      "id": "cn-5702",
+      "left": null,
+      "right": "^(?:你的|他的|她的|一本|书|钱)",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-5702; original editorial context rule"
+    },
+    {
+      "key": "m-e66",
+      "term": "借",
+      "id": "cn-30030",
+      "left": null,
+      "right": "^给",
+      "clue": "right",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes pinned sense cn-30030; original editorial context rule"
+    },
+    {
+      "key": "m-adj-1",
+      "term": "行",
+      "id": "cn-11500",
+      "left": "^$",
+      "right": "^[。！!？?]?$",
+      "adjacent": {
+        "side": "previous",
+        "pattern": "(?:可以吗|行不行|能不能[^。！？]*)(?:[？?。]|$)"
+      },
+      "weight": 2,
+      "kind": "adjacent dialogue cue (weak; cannot alone assert a reading)",
+      "source": "Chinese Notes cn-11500; original editorial cue"
+    },
+    {
+      "key": "m-adj-2",
+      "term": "会",
+      "id": "cn-567",
+      "left": null,
+      "right": "^(?:游泳|唱歌|说|写|骑|开车|弹琴|做饭)",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes cn-567; learned ability"
+    }
+  ],
+  "grammar": {
+    "uses": [
+      {
+        "id": "use-le-event",
+        "name": "Verb-following 了",
+        "goal": "Describe an event",
+        "meaning": "Presents the action as a bounded event, not merely past tense.",
+        "clue": "了 follows an action verb before its quantified object.",
+        "example": "她借了两本杂志。",
+        "translation": "She borrowed two magazines.",
+        "contrast": "她借书了。 Final 了 may present a newly relevant situation.",
+        "fresh": "他订了三张票。 What does 了 do here?",
+        "answer": "It follows 订 and precedes the quantified object, marking a bounded event.",
+        "source": "Ross et al. 2024, §4.12, p. 21",
+        "requires": [
+          "mg-aspect"
+        ]
+      },
+      {
+        "id": "use-le-change",
+        "name": "Clause-final 了",
+        "goal": "Describe a new situation",
+        "meaning": "Signals a changed or newly relevant situation.",
+        "clue": "A state predicate precedes the clause-final particle.",
+        "example": "天黑了。",
+        "translation": "It is dark now.",
+        "contrast": "天很黑。 Describes a state without announcing a change.",
+        "fresh": "水凉了。 What is newly relevant?",
+        "answer": "The water is now cool; final 了 presents the new situation.",
+        "source": "Aspect construal in Mandarin, Linguistics (2022), https://doi.org/10.1515/ling-2020-0198",
+        "requires": [
+          "mg-aspect"
+        ]
+      },
+      {
+        "id": "use-ba-result",
+        "name": "把 + affected object + result",
+        "goal": "Say what happens to an object",
+        "meaning": "Brings an affected object before the verb and specifies what happens to it.",
+        "clue": "把 introduces a recognisable object followed by an action and result.",
+        "example": "请把窗户关上。",
+        "translation": "Please close the window.",
+        "contrast": "请关窗户。 Ordinary verb-object order without an explicit result complement.",
+        "fresh": "她把杯子洗干净了。 Identify the affected object and result.",
+        "answer": "杯子 is affected; 洗干净 specifies the result.",
+        "source": "Ross et al. 2024, §§20.1–20.2, pp. 126–127",
+        "requires": [
+          "mg-disposal"
+        ]
+      },
+      {
+        "id": "use-bei-agent",
+        "name": "被 + agent + action",
+        "goal": "Describe what happened to something",
+        "meaning": "Makes the affected participant the subject and introduces the agent before the action.",
+        "clue": "被 precedes an agent and a following action.",
+        "example": "门被风吹开了。",
+        "translation": "The door was blown open by the wind.",
+        "contrast": "风吹开了门。 Active wording makes the wind the subject.",
+        "fresh": "文件被同事删掉了。 Who acted on what?",
+        "answer": "同事 acted; 文件 was affected.",
+        "source": "Ross et al. 2024, §21.1, p. 132",
+        "requires": [
+          "mg-passive"
+        ]
+      },
+      {
+        "id": "use-de-noun",
+        "name": "Modifier 的 noun",
+        "goal": "Describe or identify a thing",
+        "meaning": "Links a modifier to the noun it describes.",
+        "clue": "A recognised modifier precedes 的 and a noun follows.",
+        "example": "我喜欢新买的茶杯。",
+        "translation": "I like the newly bought teacup.",
+        "contrast": "茶杯很新。 The adjective is a predicate, not a noun modifier.",
+        "fresh": "桌上有我写的信。 What is the head noun?",
+        "answer": "信 is the head noun; 我写的 describes which letter.",
+        "source": "Ross et al. 2024, §9.2, p. 48",
+        "requires": [
+          "mg-nominal"
+        ]
+      },
+      {
+        "id": "use-de-degree",
+        "name": "Verb 得 degree complement",
+        "goal": "Describe how an action is performed",
+        "meaning": "Links an action to its manner or degree.",
+        "clue": "得 follows a recognised action and introduces a degree expression.",
+        "example": "她唱得很轻。",
+        "translation": "She sings very softly.",
+        "contrast": "她轻轻地唱。 The manner expression precedes the verb.",
+        "fresh": "他写得很慢。 Why is 得 after 写?",
+        "answer": "The complement describes how slowly he writes.",
+        "source": "Oxford CTCFL Elementary Chinese Grammar, aspect 了 section point 7: https://www.ctcfl.ox.ac.uk/materials_lang-work_grammar-database_grammar-database/",
+        "requires": [
+          "mg-degree"
+        ]
+      },
+      {
+        "id": "use-guo-experience",
+        "name": "Verb 过 experiential aspect",
+        "goal": "Talk about experience",
+        "meaning": "Indicates previous experience of an action.",
+        "clue": "过 follows a recognised action verb.",
+        "example": "我读过那篇文章。",
+        "translation": "I have read that article before.",
+        "contrast": "我读了那篇文章。 Presents a particular reading event.",
+        "fresh": "她去过成都。 Is this a dated visit or experience?",
+        "answer": "Experience of having been to Chengdu; no specific visit is dated.",
+        "source": "Oxford CTCFL Elementary Chinese Grammar, section 32: https://www.ctcfl.ox.ac.uk/materials_lang-work_grammar-database_grammar-database/",
+        "requires": [
+          "mg-experiential"
+        ]
+      },
+      {
+        "id": "use-zai-repeat",
+        "name": "Prospective 再",
+        "goal": "Repeat something later",
+        "meaning": "Places another occurrence of an action in a prospective frame.",
+        "clue": "A future-time expression or request precedes 再 and an action follows.",
+        "example": "下周再讨论。",
+        "translation": "Discuss it again next week.",
+        "contrast": "昨天又讨论了。 Reports a recurrence that already took place.",
+        "fresh": "明早___打电话。 Choose 再 or 又 for a neutral request to call again.",
+        "answer": "再: this is prospective. 又 can have other future uses in different contexts.",
+        "source": "WordSwing, 又 or 再: https://hsk.wordswing.com/grammar/you-zai-again/",
+        "requires": [
+          "mg-repeat"
+        ]
+      },
+      {
+        "id": "use-cause-pair",
+        "name": "因为 … 所以 …",
+        "goal": "Explain a reason and consequence",
+        "meaning": "Connects a stated cause to its consequence.",
+        "clue": "因为 introduces a reason; 所以 introduces the consequence before the sentence boundary.",
+        "example": "因为路太滑，所以我们走得很慢。",
+        "translation": "Because the road was slippery, we walked slowly.",
+        "contrast": "路太滑，我们走得很慢。 The causal link is implicit.",
+        "fresh": "___电梯坏了，___我们走楼梯。 Supply causal connectives.",
+        "answer": "因为 introduces the reason; 所以 introduces the consequence.",
+        "source": "Settemila Lingue, Conjunctions in Mandarin Chinese: https://settemilalingue.com/en/languages/zh/grammar/conjunctions",
+        "requires": [
+          "mg-cause"
+        ]
+      },
+      {
+        "id": "use-topic-object",
+        "name": "Object topic–comment",
+        "goal": "Put the topic first",
+        "meaning": "Presents an object as topic before a comment about it.",
+        "clue": "In the annotated example, a fronted object is followed by a separate subject and a verb with understood object.",
+        "example": "这份报告，我已经读过。",
+        "translation": "As for this report, I have already read it.",
+        "contrast": "我已经读过这份报告。 Ordinary subject–verb–object order.",
+        "fresh": "那张照片，我还没看。 Which part is the topic?",
+        "answer": "那张照片 is the topic and understood object of 看.",
+        "source": "Dingxu Shi, Topic and topic-comment constructions in Mandarin Chinese, Language 76(2), 2000, abstract: https://www.cambridge.org/core/journals/language/article/abs/topic-and-topiccomment-constructions-in-mandarin-chinese/8043374775B0B35F644533F2A4D4BB33",
+        "requires": [
+          "mg-experiential"
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "id": "use-le-event",
+        "pattern": "(买|看|读|写|吃|喝|借|订|购买|获得)(了)([一二三四五六七八九十两\\d]+[本个张杯份篇页碗件][\\p{Script=Han}]{1,6})",
+        "labels": [
+          "Action",
+          "Aspect particle",
+          "Quantified object"
+        ],
+        "excludeRight": null
+      },
+      {
+        "id": "use-le-change",
+        "pattern": "(冷|热|晚|黑|凉|暖和|下雨)(了)(?=[，。！？；,!?;\\n]|$)",
+        "labels": [
+          "State",
+          "Final particle"
+        ],
+        "excludeRight": null
+      },
+      {
+        "id": "use-ba-result",
+        "pattern": "(把)(这本书|那本书|书|门|窗户|杯子|文件|报告|衣服)(关上|打开|洗干净|放在|放到|写完|删掉|看完|拿走)",
+        "labels": [
+          "Object marker",
+          "Affected object",
+          "Action / result"
+        ],
+        "excludeRight": null
+      },
+      {
+        "id": "use-bei-agent",
+        "pattern": "(被)(风|雨|同事|老师|他|她|他们|别人)(吹开|吹倒|删掉|拿走|批评|打破|弄坏)",
+        "labels": [
+          "Passive marker",
+          "Agent",
+          "Action / result"
+        ],
+        "excludeRight": null
+      },
+      {
+        "id": "use-de-noun",
+        "pattern": "(我写|新买|他买|她写|漂亮|红色|我|你|他|她)(的)(茶杯|信|书|衣服|报告|老师|朋友|车)",
+        "labels": [
+          "Modifier",
+          "Linker",
+          "Head noun"
+        ],
+        "excludeRight": null
+      },
+      {
+        "id": "use-de-degree",
+        "pattern": "(跑|唱|写|走|说|学|做)(得)((?:很|太|非常|特别)?(?:快|慢|好|轻|清楚|认真))",
+        "labels": [
+          "Action",
+          "Complement linker",
+          "Degree"
+        ],
+        "excludeRight": null
+      },
+      {
+        "id": "use-guo-experience",
+        "pattern": "(读|看|去|吃|学|见|听|坐)(过)(?=[\\p{Script=Han}，。！？；,!?;]|$)",
+        "labels": [
+          "Action",
+          "Experience marker"
+        ],
+        "excludeRight": "^[去来往桥马路]"
+      },
+      {
+        "id": "use-zai-repeat",
+        "pattern": "(明天|明早|下周|下次|以后|请)(?:我们|我|你)?(再)(试|讨论|说|来|去|打电话|看|做)",
+        "labels": [
+          "Prospective frame",
+          "Recurrence",
+          "Action"
+        ],
+        "excludeRight": null
+      },
+      {
+        "id": "use-cause-pair",
+        "pattern": "(因为)([^。！？；，,\\n]{2,35})[，,]?(所以)([^。！？；，,\\n]{2,35})",
+        "labels": [
+          "Cause marker",
+          "Reason",
+          "Consequence marker",
+          "Result"
+        ],
+        "excludeRight": null
+      }
+    ],
+    "annotations": [
+      {
+        "text": "这份报告，我已经读过",
+        "id": "use-topic-object",
+        "parts": [
+          [
+            "这份报告",
+            "Topic / understood object"
+          ],
+          [
+            "我已经读过",
+            "Comment"
+          ]
+        ]
+      },
+      {
+        "text": "那张照片，我还没看",
+        "id": "use-topic-object",
+        "parts": [
+          [
+            "那张照片",
+            "Topic / understood object"
+          ],
+          [
+            "我还没看",
+            "Comment"
+          ]
+        ]
+      }
+    ],
+    "ambiguous": {
+      "pattern": "(走|来|去|吃|看|写|买|读|喝)(了)(?=[。！？；，,!?;\\n]|$)",
+      "ids": [
+        "use-le-event",
+        "use-le-change"
+      ],
+      "labels": [
+        "Action",
+        "Ambiguous particle"
+      ]
+    }
+  }
+}

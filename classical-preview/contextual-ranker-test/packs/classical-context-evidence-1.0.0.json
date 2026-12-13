@@ -1,0 +1,473 @@
+{
+  "format": "athenaeum-context-evidence",
+  "schema": 1,
+  "version": "1.0.0",
+  "packId": "classical-chinese-reference",
+  "dictionaryVersion": "1.1.0",
+  "scope": "Small exact-annotation pilot; no period-general grammar claims. Original interpretation, not independently double annotated.",
+  "profiles": [
+    {
+      "key": "c-e1",
+      "term": "之",
+      "id": "cn-730",
+      "left": "知$",
+      "right": "^(?:乎|爲|為|不知|也|[。！？；，]|$)",
+      "weight": 3,
+      "kind": "historical editorial context",
+      "source": "Analects 2.17; object of 知"
+    },
+    {
+      "key": "c-e2",
+      "term": "之",
+      "id": "cn-17936",
+      "left": "輟耕$",
+      "right": "^壟上",
+      "weight": 3,
+      "kind": "historical editorial context",
+      "source": "Shiji 48; destination after motion verb"
+    },
+    {
+      "key": "c-e3",
+      "term": "之",
+      "id": "cn-13788",
+      "left": "王$",
+      "right": "^不王",
+      "weight": 3,
+      "kind": "historical editorial context",
+      "source": "Mengzi 1A.7; embedded constituent"
+    },
+    {
+      "key": "c-e4",
+      "term": "之",
+      "id": "cn-13788",
+      "left": "北海$",
+      "right": "^類",
+      "weight": 3,
+      "kind": "historical editorial context",
+      "source": "Mengzi 1A.7; nominal linker"
+    },
+    {
+      "key": "c-e5",
+      "term": "其",
+      "id": "cn-1574",
+      "left": "不得$",
+      "right": "^平",
+      "weight": 3,
+      "kind": "historical editorial context",
+      "source": "1907 Qing report; reference modifying 平"
+    },
+    {
+      "key": "c-e6",
+      "term": "其",
+      "id": "cn-98930",
+      "left": "許$",
+      "right": "^販運",
+      "weight": 3,
+      "kind": "historical editorial context",
+      "source": "1839 Lin text; embedded actor"
+    },
+    {
+      "key": "c-e7",
+      "term": "以",
+      "id": "d-yi",
+      "left": "若$",
+      "right": "^省併繁文之故",
+      "weight": 3,
+      "kind": "historical editorial context",
+      "source": "1907 Qing report; causal expression"
+    },
+    {
+      "key": "c-e8",
+      "term": "無以",
+      "id": "d-wu-yi",
+      "left": null,
+      "right": "^(?:致千里|成江海|為命)",
+      "weight": 3,
+      "kind": "historical editorial context",
+      "source": "Xunzi Quan xue; Lin 1839; no means"
+    }
+  ],
+  "grammar": {
+    "uses": [
+      {
+        "id": "cl-zhi-object",
+        "name": "之 — object pronoun",
+        "meaning": "An object of 知 (know). Its precise referent is supplied by the discourse, not by the particle itself.",
+        "clue": "知 immediately precedes 之 in the annotated passage.",
+        "example": "知之爲知之",
+        "translation": "To know it is to know it.",
+        "source": "Analects, 2.17; https://ctext.org/analects/wei-zheng; pre-Qin transmitted text.",
+        "goal": "Historical reading",
+        "contrast": "Check the clause and discourse before transferring this interpretation to another period.",
+        "requires": []
+      },
+      {
+        "id": "cl-zhi-direction",
+        "name": "之 — verb of motion",
+        "meaning": "Here 之 means to go to a place.",
+        "clue": "輟耕 precedes the movement; 壟上 is the destination.",
+        "example": "輟耕之壟上",
+        "translation": "He stopped ploughing and went to the ridge.",
+        "source": "Shiji 48, Chen She shijia; https://ctext.org/shiji/chen-she-shi-jia; Han historiography.",
+        "goal": "Historical reading",
+        "contrast": "Check the clause and discourse before transferring this interpretation to another period.",
+        "requires": []
+      },
+      {
+        "id": "cl-zhi-embedded",
+        "name": "之 — embedded subject–predicate",
+        "meaning": "Marks 王不王 as a constituent; the first 王 names the ruler and the second is verbal.",
+        "clue": "王 precedes 之 and 不王 follows.",
+        "example": "王之不王",
+        "translation": "The king's not exercising true kingship.",
+        "source": "Mengzi 1A.7; https://ctext.org/mengzi/liang-hui-wang-i; pre-Qin transmitted text.",
+        "goal": "Historical reading",
+        "contrast": "Check the clause and discourse before transferring this interpretation to another period.",
+        "requires": []
+      },
+      {
+        "id": "cl-zhi-link",
+        "name": "之 — attributive linker",
+        "meaning": "Relates the preceding expression to the nominal head 類.",
+        "clue": "北海 is followed by 之類.",
+        "example": "北海之類",
+        "translation": "A case of the kind involving the Northern Sea.",
+        "source": "Mengzi 1A.7; https://ctext.org/mengzi/liang-hui-wang-i.",
+        "goal": "Historical reading",
+        "contrast": "Check the clause and discourse before transferring this interpretation to another period.",
+        "requires": []
+      },
+      {
+        "id": "cl-qi-poss",
+        "name": "其 — possessive / reference",
+        "meaning": "其 modifies 平, referring to the proper balance of the legal and moral matters under discussion.",
+        "clue": "其 directly precedes 平 in the cited report.",
+        "example": "不得其平",
+        "translation": "Does not achieve its proper balance.",
+        "source": "1907 Qing legal reform report, existing app justice-1907 source locator; late-Qing official register.",
+        "goal": "Historical reading",
+        "contrast": "Check the clause and discourse before transferring this interpretation to another period.",
+        "requires": []
+      },
+      {
+        "id": "cl-qi-embedded",
+        "name": "其 — embedded subject",
+        "meaning": "Here 其 refers back to the foreign trading parties as the understood subject of 販運.",
+        "clue": "許 introduces what they are permitted to do.",
+        "example": "許其販運出洋",
+        "translation": "Permit them to carry goods overseas for trade.",
+        "source": "Lin Zexu, 1839 trade memorial/letter excerpt, existing lin-1839-trade source locator; Qing diplomatic register.",
+        "goal": "Historical reading",
+        "contrast": "Check the clause and discourse before transferring this interpretation to another period.",
+        "requires": []
+      },
+      {
+        "id": "cl-yi-reason",
+        "name": "以 … 之故 — reason",
+        "meaning": "以 introduces the reason, with 之故 marking the causal expression.",
+        "clue": "以 is followed by 省併繁文 and 之故.",
+        "example": "以省併繁文之故",
+        "translation": "On account of simplifying cumbersome formalities.",
+        "source": "1907 Qing legal reform report; late-Qing official register.",
+        "goal": "Historical reading",
+        "contrast": "Check the clause and discourse before transferring this interpretation to another period.",
+        "requires": []
+      },
+      {
+        "id": "cl-yi-means",
+        "name": "無以 — lack of means",
+        "meaning": "The negative construction says there is no means to achieve the following action.",
+        "clue": "無以 precedes 致 or 成 in the annotated parallel clauses.",
+        "example": "無以致千里",
+        "translation": "There is no means to reach a thousand li.",
+        "source": "Xunzi, Quan xue; https://ctext.org/xunzi/quan-xue/zh; pre-Qin philosophical prose.",
+        "goal": "Historical reading",
+        "contrast": "Check the clause and discourse before transferring this interpretation to another period.",
+        "requires": []
+      },
+      {
+        "id": "cl-condition",
+        "name": "若 … 則 — condition and consequence",
+        "meaning": "若 frames the premise and 則 introduces the consequence.",
+        "clue": "Both markers and their respective predicates are present.",
+        "example": "若不得此則無以為命",
+        "translation": "If unable to obtain this, there is no means to sustain life.",
+        "source": "Lin Zexu, 1839 trade excerpt; Qing diplomatic register.",
+        "goal": "Historical reading",
+        "contrast": "Check the clause and discourse before transferring this interpretation to another period.",
+        "requires": []
+      },
+      {
+        "id": "cl-actor-inferred",
+        "name": "Omitted actor — inferred, not written",
+        "meaning": "Chen She is the likely continuing actor of stopping the ploughing and going to the ridge. This is an editorial discourse inference, not an explicit subject in the second clause.",
+        "clue": "陳涉 is named earlier; the following actions continue his narrative.",
+        "example": "陳涉少時嘗與人傭耕輟耕之壟上",
+        "translation": "Chen She had worked for others; he stopped ploughing and went to the ridge.",
+        "source": "Shiji 48, Chen She shijia; Han historiography.",
+        "goal": "Historical reading",
+        "contrast": "Check the clause and discourse before transferring this interpretation to another period.",
+        "requires": []
+      }
+    ],
+    "rules": [],
+    "annotations": [
+      {
+        "text": "輟耕之壟上",
+        "id": "cl-zhi-direction",
+        "parts": [
+          [
+            "輟耕",
+            "Prior action"
+          ],
+          [
+            "之",
+            "Motion verb"
+          ],
+          [
+            "壟上",
+            "Destination"
+          ]
+        ]
+      },
+      {
+        "text": "王之不王",
+        "id": "cl-zhi-embedded",
+        "parts": [
+          [
+            "王",
+            "Subject"
+          ],
+          [
+            "之",
+            "Embedding particle"
+          ],
+          [
+            "不王",
+            "Predicate"
+          ]
+        ]
+      },
+      {
+        "text": "北海之類",
+        "id": "cl-zhi-link",
+        "parts": [
+          [
+            "北海",
+            "Modifier"
+          ],
+          [
+            "之",
+            "Linker"
+          ],
+          [
+            "類",
+            "Head noun"
+          ]
+        ]
+      },
+      {
+        "text": "不得其平",
+        "id": "cl-qi-poss",
+        "parts": [
+          [
+            "不得",
+            "Predicate"
+          ],
+          [
+            "其",
+            "Reference"
+          ],
+          [
+            "平",
+            "Head noun"
+          ]
+        ]
+      },
+      {
+        "text": "許其販運出洋",
+        "id": "cl-qi-embedded",
+        "parts": [
+          [
+            "許",
+            "Governing verb"
+          ],
+          [
+            "其",
+            "Embedded actor"
+          ],
+          [
+            "販運出洋",
+            "Embedded predicate"
+          ]
+        ]
+      },
+      {
+        "text": "以省併繁文之故",
+        "id": "cl-yi-reason",
+        "parts": [
+          [
+            "以",
+            "Reason marker"
+          ],
+          [
+            "省併繁文",
+            "Reason"
+          ],
+          [
+            "之故",
+            "Causal nominal"
+          ]
+        ]
+      },
+      {
+        "text": "無以致千里",
+        "id": "cl-yi-means",
+        "parts": [
+          [
+            "無以",
+            "Lack of means"
+          ],
+          [
+            "致千里",
+            "Action without means"
+          ]
+        ]
+      },
+      {
+        "text": "無以成江海",
+        "id": "cl-yi-means",
+        "parts": [
+          [
+            "無以",
+            "Lack of means"
+          ],
+          [
+            "成江海",
+            "Action without means"
+          ]
+        ]
+      },
+      {
+        "text": "若不得此則無以為命",
+        "id": "cl-condition",
+        "parts": [
+          [
+            "若",
+            "Condition marker"
+          ],
+          [
+            "不得此",
+            "Premise"
+          ],
+          [
+            "則",
+            "Consequence marker"
+          ],
+          [
+            "無以為命",
+            "Consequence"
+          ]
+        ]
+      },
+      {
+        "text": "陳涉少時嘗與人傭耕輟耕之壟上",
+        "id": "cl-actor-inferred",
+        "parts": [
+          [
+            "陳涉",
+            "Explicit earlier actor"
+          ],
+          [
+            "輟耕",
+            "Action with inferred actor"
+          ],
+          [
+            "之壟上",
+            "Action with inferred actor"
+          ]
+        ]
+      },
+      {
+        "text": "知之乎",
+        "id": "cl-zhi-object",
+        "parts": [
+          [
+            "知",
+            "Action"
+          ],
+          [
+            "之",
+            "Object pronoun"
+          ]
+        ]
+      },
+      {
+        "text": "知之爲",
+        "id": "cl-zhi-object",
+        "parts": [
+          [
+            "知",
+            "Action"
+          ],
+          [
+            "之",
+            "Object pronoun"
+          ]
+        ]
+      },
+      {
+        "text": "爲知之",
+        "id": "cl-zhi-object",
+        "parts": [
+          [
+            "知",
+            "Action"
+          ],
+          [
+            "之",
+            "Object pronoun"
+          ]
+        ]
+      },
+      {
+        "text": "知之為",
+        "id": "cl-zhi-object",
+        "parts": [
+          [
+            "知",
+            "Action"
+          ],
+          [
+            "之",
+            "Object pronoun"
+          ]
+        ]
+      },
+      {
+        "text": "為知之",
+        "id": "cl-zhi-object",
+        "parts": [
+          [
+            "知",
+            "Action"
+          ],
+          [
+            "之",
+            "Object pronoun"
+          ]
+        ]
+      }
+    ]
+  },
+  "unresolvedActors": [
+    {
+      "text": "見之而往",
+      "unless": null
+    },
+    {
+      "text": "輟耕之壟上",
+      "unless": "陳涉少時嘗與人傭耕輟耕之壟上"
+    }
+  ]
+}
