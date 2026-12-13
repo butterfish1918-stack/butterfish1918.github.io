@@ -1,0 +1,1176 @@
+name: Contextual ranker compatibility regression
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Contextual grammar rule acceptance
+        run: node classical-preview/contextual-ranker-test/tests/contextual-grammar.mjs
+      - name: Test actual Pages runner
+        run: |
+          python -m http.server 8765 --bind 127.0.0.1 > /tmp/classical-server.log 2>&1 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          import json, pathlib, re
+          KEY = 'contextual-ranker-test-athenaeum-v1'
+          OLD = 'contextual-ranker-test-mandarin-v2'
+          GUIDED = '若以省併繁文之故竟除虛擬死罪之條則不獨情法不得其平'
+          TRANSFER = '如謂脫逃堪虞則各省均宜仿照天津保定設立罪犯習藝所'
+          def check_width(page):
+              assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), 'Page overflows viewport'
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              for size in [{'width':1280,'height':900},{'width':390,'height':844}]:
+                  context = browser.new_context(viewport=size, accept_downloads=True, service_workers='block')
+                  context.add_init_script("localStorage.setItem('contextual-ranker-test-language-packs-v1-automatic','off')")
+                  page = context.new_page()
+                  errors = []
+                  page.on('pageerror', lambda err: errors.append(str(err)))
+                  page.route('https://fonts.googleapis.com/**', lambda route: route.abort())
+                  page.add_init_script("""localStorage.setItem('occult-sinologist-local-v2','production-sentinel'); localStorage.setItem('occult-sinologist-firebase-config','production-config-sentinel'); localStorage.setItem('athenaeum-classical-desk-v1','original-classical-sentinel');""")
+                  page.goto('http://127.0.0.1:8765/classical-preview/contextual-ranker-test/')
+                  btn=lambda name: page.get_by_role('button',name=name,exact=True)
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  expect(page.get_by_text('Mo Yan: The Storyteller (Offline Demo)',exact=True)).to_be_visible()
+                  page.get_by_text('Mo Yan: The Storyteller (Offline Demo)',exact=True).click()
+                  expect(page.get_by_text('I am a storyteller.',exact=True)).to_be_visible()
+                  print('Mandarin reader passed',size,flush=True)
+                  btn('PAIN Engine').click()
+                  page.get_by_title('Bulk Import',exact=True).click()
+                  header=['Hanzi','Pinyin','Meaning','Category','Notes','Example (CN)','Example (EN)','Distractors','Nuance Tip','Register','Monolingual Def (CN)']
+                  row=['測試','cè shì','test','Browser test','note','這是測試。','This is a test.','試驗;考試','test nuance','Neutral','檢驗功能']
+                  page.get_by_placeholder('Hanzi | Pinyin | Meaning | Cat | Notes | Ex | ExTrans').fill('\t'.join(header)+'\n'+'\t'.join(row))
+                  expect(btn('Ingest 1 Valid Rows')).to_be_enabled()
+                  btn('Ingest 1 Valid Rows').click()
+                  expect(page.get_by_text('Bulk Import PAIN Set',exact=True)).not_to_be_visible(timeout=20000)
+                  with page.expect_download() as dl:
+                      page.get_by_title('Export PAIN Vocabulary',exact=True).click()
+                  lines=pathlib.Path(dl.value.path()).read_text().splitlines()
+                  assert lines[0].split('\t')==header and row in [x.split('\t') for x in lines[1:]], lines
+                  page.wait_for_function("(key) => JSON.parse(localStorage.getItem(key)||'{}').cards?.some(c=>c.hanzi==='測試')",arg=OLD)
+                  before=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)
+                  print('11-column Mandarin import/export passed',size,flush=True)
+                  btn('Athenaeum').click()
+                  btn('Classical Desk').click()
+                  expect(page.get_by_text(GUIDED,exact=True)).to_be_visible()
+                  expect(btn('Record unaided reading')).to_be_disabled()
+                  expect(btn('Reveal Grammar and omitted subjects')).to_have_count(0)
+                  page.get_by_label('Your initial reading',exact=True).fill('A condition and its consequence.')
+                  btn('Record unaided reading').click()
+                  for hint in ['Editorial punctuation / clause breaks','Grammar and omitted subjects','Modern Mandarin paraphrase and translation']:
+                      btn('Reveal '+hint).click()
+                      expect(btn('Hide '+hint)).to_be_visible()
+                  expect(btn('Play modern Mandarin paraphrase')).to_be_visible()
+                  page.get_by_label('What tripped you up?',exact=True).fill('The subject of 除.')
+                  btn('Save this for another text').click()
+                  expect(page.get_by_text('Saved for Classical review in PAIN. An unseen passage is ready.',exact=True)).to_be_visible()
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('PAIN Engine').click()
+                  btn('Classical review').click()
+                  expect(page.get_by_text(TRANSFER,exact=True)).to_be_visible()
+                  expect(page.get_by_text(GUIDED,exact=True)).to_have_count(0)
+                  expect(page.get_by_text('The subject of 除.',exact=True)).to_have_count(0)
+                  expect(btn('Reveal feedback')).to_be_disabled()
+                  page.get_by_label('Your review attempt',exact=True).fill('If escape is feared, establish workshops.')
+                  btn('Reveal feedback').click()
+                  expect(page.get_by_text(GUIDED,exact=True)).to_be_visible()
+                  expect(page.get_by_text('Review completed (not scored automatically).',exact=True)).to_be_visible()
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('PAIN Engine').click()
+                  btn('Classical review').click()
+                  expect(page.get_by_label('Your review attempt',exact=True)).to_have_value('If escape is feared, establish workshops.')
+                  expect(page.get_by_text('Review completed (not scored automatically).',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).saved.note",KEY)=='The subject of 除.'
+                  print('Cold reading, hints, save, reload, transfer and feedback passed',size,flush=True)
+                  btn('Open Classical Desk').click()
+                  btn('Paste a passage').click()
+                  raw='  臣聞\n國有常法。  '
+                  for label,value in [('Title','My passage'),('Source link or note','My transcription, folio 3'),('Transcription (preserved as entered)',raw),('Manual hint 1','First annotation'),('Manual hint 2','Second annotation')]:
+                      page.get_by_label(label,exact=True).fill(value)
+                  btn('Save passage').click()
+                  expect(page.get_by_role('heading',name='My passage')).to_be_visible()
+                  expect(page.get_by_text('First annotation',exact=True)).to_have_count(0)
+                  page.get_by_label('Your passage reading',exact=True).fill('An initial reading.')
+                  btn('Record passage reading').click()
+                  btn('Reveal manual hint 1').click()
+                  btn('Reveal manual hint 2').click()
+                  expect(page.get_by_text('First annotation',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export passage and notes (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert raw in exported and 'My transcription, folio 3' in exported and 'First annotation' in exported and 'Second annotation' in exported
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).custom.text",KEY)==raw
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  expect(page.get_by_role('heading',name='My passage')).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert page.evaluate("localStorage.getItem('occult-sinologist-local-v2')") == 'production-sentinel'
+                  assert page.evaluate("localStorage.getItem('occult-sinologist-firebase-config')") == 'production-config-sentinel'
+                  assert page.evaluate("localStorage.getItem('athenaeum-classical-desk-v1')") == 'original-classical-sentinel'
+                  assert page.evaluate("window.__firebase_config") == '{}'
+                  assert not errors, errors
+                  print('Authoring, export, persistence and Mandarin card isolation passed',size,flush=True)
+                  page.get_by_label('Revised guided interpretation',exact=True).fill('The authorities abolish the provision.')
+                  btn('以省併繁文之故').click()
+                  btn('Reveal foundation explanation').click()
+                  expect(page.get_by_text('Constructed example (not a historical source)',exact=True)).to_be_visible()
+                  page.get_by_label('Personal construction note',exact=True).fill('I misread 以 as an instrument.')
+                  btn('Save construction note').click()
+                  expect(page.get_by_text('Construction saved to notebook.',exact=True)).to_be_visible()
+                  btn('Foundations').click()
+                  btn('Recovering omitted subjects').click()
+                  btn('Reveal foundation explanation').click()
+                  page.get_by_label('Personal construction note',exact=True).fill('Recover the actor from context.')
+                  btn('Save construction note').click()
+                  btn('Construction notebook').click()
+                  expect(page.get_by_text('I misread 以 as an instrument.',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Recover the actor from context.',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export construction notebook (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert '以省併繁文之故' in exported and 'I misread 以 as an instrument.' in exported and 'Constructed practice:' in exported
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  expect(page.get_by_label('Revised guided interpretation',exact=True)).to_have_value('The authorities abolish the provision.')
+                  expect(page.get_by_label('Your initial reading',exact=True)).to_have_value('A condition and its consequence.')
+                  btn('Open Classical review in PAIN').click()
+                  btn('Construction practice').click()
+                  btn('Practice item 1').click()
+                  expect(page.get_by_text('以舟楫不足之故未能渡河',exact=True)).to_be_visible()
+                  expect(page.get_by_text('I misread 以 as an instrument.',exact=True)).to_have_count(0)
+                  expect(page.get_by_text('以省併繁文之故',exact=True)).to_have_count(0)
+                  expect(btn('Reveal construction feedback')).to_be_disabled()
+                  page.get_by_label('Construction practice attempt',exact=True).fill('They could not cross because of insufficient boats.')
+                  btn('Reveal construction feedback').click()
+                  expect(page.get_by_text('I misread 以 as an instrument.',exact=False)).to_be_visible()
+                  page.get_by_label('Revised construction interpretation',exact=True).fill('The implied subject is not named.')
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Open Classical review in PAIN').click()
+                  btn('Construction practice').click()
+                  btn('Practice item 1 · completed').click()
+                  expect(page.get_by_label('Construction practice attempt',exact=True)).to_have_value('They could not cross because of insufficient boats.')
+                  expect(page.get_by_label('Revised construction interpretation',exact=True)).to_have_value('The implied subject is not named.')
+                  btn('Historical transfer review').click()
+                  expect(page.get_by_label('Your review attempt',exact=True)).to_have_value('If escape is feared, establish workshops.')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.2 selection, foundations, notebook export, cold practice and revisions passed',size,flush=True)
+                  btn('Scheduled reviews').click()
+                  expect(page.get_by_text('3 due · 0 scheduled for later',exact=True)).to_be_visible()
+                  btn('Historical review 1 · New').click()
+                  expect(page.get_by_text('貴國若不得此則無以為命',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Trade and dependence',exact=True)).to_have_count(0)
+                  expect(btn('Record historical reading')).to_be_disabled()
+                  expect(btn('Reveal Editorial punctuation')).to_have_count(0)
+                  page.get_by_label('Historical reading attempt',exact=True).fill('If Britain cannot get the goods, it cannot sustain itself.')
+                  btn('Record historical reading').click()
+                  expect(btn('Understood independently · 7d')).to_be_disabled()
+                  btn('Reveal Editorial punctuation').click()
+                  btn('Hide Editorial punctuation').click()
+                  btn('Reveal Modern paraphrase and translation').click()
+                  page.get_by_role('checkbox',name='I used outside help or needed the annotations to understand the passage.').check()
+                  expect(btn('Understood independently · 7d')).to_be_disabled()
+                  page.get_by_label('Historical review reflection',exact=True).fill('Recognised the conditional but not 無以.')
+                  btn('Understood with assistance · 3d').click()
+                  expect(page.get_by_text('2 due · 1 scheduled for later',exact=True)).to_be_visible()
+                  expect(btn('Begin next review')).to_be_disabled()
+                  h=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).libraryStudy['lin-1839-trade']",KEY)
+                  assert h['history'][0]['rating']=='assisted' and h['history'][0]['hintsSeen']==[0,2] and h['history'][0]['firstExposure']
+                  assert 259190000 < h['dueAt']-page.evaluate('Date.now()') <= 259200000
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Historical library').click()
+                  expect(page.get_by_role('button',name='Personal responsibility in a memorial · New')).to_be_visible()
+                  btn('Personal responsibility in a memorial · New').click()
+                  expect(page.get_by_text('但以微〈臣〉之故致於上費天心煩勞聖慮',exact=True)).to_be_visible()
+                  page.get_by_label('Historical reading attempt',exact=True).fill('The official caused the emperor trouble.')
+                  btn('Record historical reading').click()
+                  btn('Reveal Modern paraphrase and translation').click()
+                  btn('Understood independently · 7d').click()
+                  btn('Open Classical review in PAIN').click()
+                  btn('Scheduled reviews').click()
+                  expect(page.get_by_text('1 due · 2 scheduled for later',exact=True)).to_be_visible()
+                  btn('Historical review 3 · New').click()
+                  expect(page.get_by_text('〈臣〉立即行司委員運穀前往各該縣按口賑恤俟来春一體咨送回籍',exact=True)).to_be_visible()
+                  page.get_by_label('Historical reading attempt',exact=True).fill('Not certain who acts.')
+                  btn('Record historical reading').click()
+                  btn('Reveal Modern paraphrase and translation').click()
+                  btn('Not understood yet · 1d').click()
+                  expect(page.get_by_text('0 due · 3 scheduled for later',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export historical review history (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Recognised the conditional but not 無以.' in exported and 'assisted' in exported and 'independent' in exported and 'again' in exported
+                  check_width(page)
+                  page.evaluate("""(key)=>{const x=JSON.parse(localStorage.getItem(key));x.libraryStudy['lin-1839-trade'].dueAt=Date.now()-1000;localStorage.setItem(key,JSON.stringify(x));}""",KEY)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Open Classical review in PAIN').click()
+                  btn('Scheduled reviews').click()
+                  expect(page.get_by_text('1 due · 2 scheduled for later',exact=True)).to_be_visible()
+                  btn('Historical review 1 · Due now').click()
+                  btn('Begin next review').click()
+                  expect(page.get_by_text('Repeat assessed cycle — this passage is familiar.',exact=True)).to_be_visible()
+                  expect(page.get_by_label('Historical reading attempt',exact=True)).to_have_value('')
+                  expect(btn('Reveal Modern paraphrase and translation')).to_have_count(0)
+                  page.get_by_label('Historical reading attempt',exact=True).fill('Conditional and consequence.')
+                  btn('Record historical reading').click()
+                  btn('Reveal Modern paraphrase and translation').click()
+                  btn('Understood independently · 7d').click()
+                  h=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).libraryStudy['lin-1839-trade'].history",KEY)
+                  assert len(h)==2 and h[0]['rating']=='assisted' and not h[1]['firstExposure']
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.2.1 historical library, ratings, due dates, repeat history and isolation passed',size,flush=True)
+                  btn('Open Classical Desk').click()
+                  btn('Reading dossiers').click()
+                  expect(page.get_by_role('heading',name='Reading dossier · Conditional argument in Qing official writing')).to_be_visible()
+                  expect(page.get_by_text('The Qing throne',exact=False)).to_be_visible()
+                  reserved='假若逞愚昩之見沽一時虚譽稍為優柔瞻顧則朕此番徹底清理之舉殊為可惜也'
+                  expect(page.get_by_text(reserved,exact=True)).to_have_count(0)
+                  btn('A question of penal reform segment 2: 以省併繁文之故').click()
+                  page.get_by_label('A question of penal reform text annotation',exact=True).fill('Policy motive rather than instrument.')
+                  btn('Save text annotation').click()
+                  btn('Pin selected evidence').click()
+                  expect(btn('Evidence pinned')).to_be_disabled()
+                  btn('Compare passages').click()
+                  expect(page.get_by_text('Parallel documentary reading',exact=True)).to_be_visible()
+                  expect(page.get_by_text(reserved,exact=True)).to_have_count(0)
+                  lin=page.locator('section').filter(has=page.get_by_role('heading',name='Trade and dependence',exact=True)).filter(has=page.get_by_role('button',name='Trade and dependence segment 2: 若不得此',exact=True)).last
+                  btn('Trade and dependence segment 2: 若不得此').click()
+                  lin.get_by_role('button',name='Pin selected evidence',exact=True).click()
+                  check_width(page)
+                  btn('Evidence and research notes').click()
+                  expect(page.get_by_text('Policy motive rather than instrument.',exact=False)).to_be_visible()
+                  page.get_by_label('Research note',exact=True).fill('The texts use conditional arguments for different audiences.')
+                  expect(btn('Save research note')).to_be_disabled()
+                  page.get_by_label('Research note type',exact=True).select_option('Interpretation / hypothesis')
+                  page.get_by_role('checkbox',name='以省併繁文之故',exact=True).check()
+                  page.get_by_role('checkbox',name='若不得此',exact=True).check()
+                  btn('Save research note').click()
+                  expect(page.get_by_text('Research note saved.',exact=True)).to_be_visible()
+                  expect(btn('Remove evidence 若不得此')).to_be_disabled()
+                  btn('Edit research note').click()
+                  expect(page.get_by_label('Research note',exact=True)).to_have_value('The texts use conditional arguments for different audiences.')
+                  page.get_by_label('Research note',exact=True).fill('Conditional argument changes rhetorical function with audience.')
+                  btn('Update research note').click()
+                  page.get_by_label('Research note type',exact=True).select_option('Open question')
+                  page.get_by_label('Research note',exact=True).fill('How common is this pattern in other memorials?')
+                  btn('Save research note').click()
+                  expect(page.get_by_text('2 evidence pins · 2 research notes · Recall pending',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export research dossier (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Conditional argument changes rhetorical function with audience.' in exported and '以省併繁文之故' in exported and '若不得此' in exported and 'justice-1907:1, lin-1839-trade:1' in exported
+                  assert reserved not in exported
+                  btn('Register bridge').click()
+                  expect(page.get_by_text('Modern formal paraphrase',exact=True)).to_have_count(2)
+                  expect(page.get_by_text('Everyday paraphrase',exact=True)).to_have_count(2)
+                  btn('Dossier recall').click()
+                  expect(page.get_by_text(reserved,exact=True)).to_have_count(0)
+                  btn('Begin dossier recall').click()
+                  expect(page.get_by_text(reserved,exact=True)).to_be_visible()
+                  expect(btn('Record dossier recall')).to_be_disabled()
+                  expect(btn('Reveal dossier recall feedback')).to_have_count(0)
+                  page.get_by_label('Dossier recall attempt',exact=True).fill('The ruler warns against hesitation and the pursuit of praise.')
+                  btn('Record dossier recall').click()
+                  expect(page.get_by_label('Dossier recall attempt',exact=True)).to_have_attribute('readonly','')
+                  btn('Reveal dossier recall feedback').click()
+                  expect(page.get_by_text('No prior exposure reported; novelty cannot be independently verified.',exact=True)).to_be_visible()
+                  page.get_by_label('Dossier recall reflection',exact=True).fill('The emperor is speaking rather than being addressed.')
+                  with page.expect_download() as dl:
+                      btn('Export research dossier (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert reserved in exported and 'Recall source:' in exported and 'The emperor is speaking rather than being addressed.' in exported
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Reading dossiers').click()
+                  expect(page.get_by_text('2 evidence pins · 2 research notes · Recall reviewed',exact=True)).to_be_visible()
+                  btn('Evidence and research notes').click()
+                  expect(page.get_by_text('Conditional argument changes rhetorical function with audience.',exact=True)).to_be_visible()
+                  expect(page.get_by_text('How common is this pattern in other memorials?',exact=True)).to_be_visible()
+                  btn('Dossier recall').click()
+                  expect(page.get_by_label('Dossier recall reflection',exact=True)).to_have_value('The emperor is speaking rather than being addressed.')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).libraryStudy['lin-1839-trade'].history.length",KEY)==2
+                  assert not errors, errors
+                  print('v0.3 dossier, evidence anchors, linked research notes, recall, register and export passed',size,flush=True)
+                  btn('Philological workbench').click()
+                  original='〈臣〉立即行司委員運穀前往各該縣按口賑恤俟来春一體咨送回籍'
+                  expect(page.get_by_text(original,exact=True)).to_be_visible()
+                  page.get_by_role('checkbox',name='Show alternate character display').check()
+                  expect(page.get_by_text(original.replace('来','來'),exact=True)).to_be_visible()
+                  expect(page.get_by_text(original,exact=True)).to_be_visible()
+                  btn('Contextual glossary').click()
+                  page.get_by_label('Search contextual glossary',exact=True).fill('無以')
+                  expect(page.get_by_text('1 entries',exact=True)).to_be_visible()
+                  expect(page.get_by_role('heading',name='無以',exact=True)).to_be_visible()
+                  expect(page.get_by_text('則無以為命',exact=True)).to_be_visible()
+                  btn('Alternative readings').click()
+                  page.get_by_label('Alternative punctuation',exact=True).fill(original.replace('来','來'))
+                  page.get_by_label('Alternative interpretation',exact=True).fill('Test reading')
+                  expect(btn('Save alternative reading')).to_be_disabled()
+                  expect(page.get_by_text('Source characters differ. Only punctuation and whitespace may change.',exact=True)).to_be_visible()
+                  alt=original.replace('運穀','運穀，').replace('賑恤','賑恤；')
+                  page.get_by_label('Alternative punctuation',exact=True).fill(alt)
+                  btn('Save alternative reading').click()
+                  expect(page.get_by_text('Alternative reading saved without altering the source.',exact=True)).to_be_visible()
+                  expect(page.get_by_text(original,exact=True)).to_be_visible()
+                  expect(page.get_by_text(alt,exact=True)).to_be_visible()
+                  btn('Source catalogue').click()
+                  page.get_by_label('Reference title',exact=True).fill('My test edition')
+                  page.get_by_label('Author / editor',exact=True).fill('Test editor')
+                  page.get_by_label('Page / folio / locator',exact=True).fill('Folio 17')
+                  page.get_by_label('Reference URL (optional)',exact=True).fill('javascript:alert(1)')
+                  btn('Save personal reference').click()
+                  expect(page.get_by_text('Enter a title and locator. Optional URLs must begin with http or https.',exact=True)).to_be_visible()
+                  page.get_by_label('Reference URL (optional)',exact=True).fill('https://example.org/edition')
+                  btn('Save personal reference').click()
+                  expect(page.get_by_role('heading',name='My test edition',exact=True)).to_be_visible()
+                  btn('Edit personal reference').click()
+                  page.get_by_label('Reference note',exact=True).fill('Compare alternate punctuation.')
+                  btn('Update personal reference').click()
+                  with page.expect_download() as dl:
+                      btn('Export philological workbench (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert original in exported and alt in exported and 'My test edition' in exported and 'Folio 17' in exported and 'Compare alternate punctuation.' in exported
+                  assert reserved not in exported
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Philological workbench').click()
+                  btn('Alternative readings').click()
+                  expect(page.get_by_text(alt,exact=True)).to_be_visible()
+                  btn('Source catalogue').click()
+                  expect(page.get_by_text('Compare alternate punctuation.',exact=True)).to_be_visible()
+                  btn('Reading dossiers').click()
+                  expect(page.get_by_text('2 evidence pins · 2 research notes · Recall reviewed',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.4 variants, glossary, punctuation validation, bibliography and persistence passed',size,flush=True)
+                  btn('Reference study').click()
+                  page.get_by_label('Reference work',exact=True).select_option('0')
+                  page.get_by_label('Consulted page or section',exact=True).fill('Test chapter 2')
+                  page.get_by_label('Your reference paraphrase',exact=True).fill('Test note about grammatical structure.')
+                  page.get_by_label('Private reference URL',exact=True).fill('https://example.org/private-copy')
+                  btn('Save reference study note').click()
+                  expect(page.get_by_text('Reference study note added to the personal bibliography.',exact=True)).to_be_visible()
+                  btn('Personal dossiers').click()
+                  page.get_by_label('Dossier title',exact=True).fill('My comparative dossier')
+                  page.get_by_label('Dossier research question',exact=True).fill('How do the passages differ?')
+                  btn('Create personal dossier').click()
+                  for title,source,loc,text in [('First personal text','Source A','Folio 1','臣聞國有常法。'),('Second personal text','Source B','Folio 2','  古之人有言。  ')]:
+                      if not page.get_by_label('Imported passage title',exact=True).is_visible():
+                          page.get_by_text('Import a passage',exact=True).click()
+                      page.get_by_label('Imported passage title',exact=True).fill(title)
+                      page.get_by_label('Imported source title',exact=True).fill(source)
+                      page.get_by_label('Imported source locator',exact=True).fill(loc)
+                      page.get_by_label('Imported transcription',exact=True).fill(text)
+                      btn('Add imported passage').click()
+                  expect(page.get_by_text('2 passages · 0 pins · 0 notes · 0 references',exact=True)).to_be_visible()
+                  page.get_by_label('Personal exact quotation',exact=True).fill('不存在')
+                  page.get_by_label('Personal evidence annotation',exact=True).fill('Test interpretation')
+                  expect(btn('Pin personal evidence')).to_be_disabled()
+                  page.get_by_label('Personal exact quotation',exact=True).fill('古之人')
+                  btn('Pin personal evidence').click()
+                  expect(page.get_by_text('Evidence pinned with exact source offset.',exact=True)).to_be_visible()
+                  btn('Compare personal passages').click()
+                  expect(page.get_by_role('heading',name='First personal text',exact=True)).to_be_visible()
+                  expect(page.get_by_role('heading',name='Second personal text',exact=True)).to_be_visible()
+                  check_width(page)
+                  btn('Personal research notes').click()
+                  page.get_by_label('Personal research note',exact=True).fill('A comparative hypothesis.')
+                  expect(btn('Save personal research note')).to_be_disabled()
+                  page.get_by_role('checkbox',name='古之人',exact=True).check()
+                  btn('Save personal research note').click()
+                  btn('Dossier references').click()
+                  page.get_by_label('Attach reference',exact=True).select_option(label='Introduction to Classical Chinese — Test chapter 2')
+                  btn('Attach reference snapshot').click()
+                  expect(page.get_by_role('heading',name='Introduction to Classical Chinese',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export personal dossier (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert '  古之人有言。  ' in exported and 'A comparative hypothesis.' in exported and 'Test chapter 2' in exported and 'UTF-16 offsets 2–5' in exported
+                  saved=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).personalDossiers[0]",KEY)
+                  assert len(saved['passages'])==2 and saved['pins'][0]['quote']=='古之人' and saved['notes'][0]['pinIds']==[saved['pins'][0]['id']]
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Personal dossiers').click()
+                  page.get_by_label('Open personal dossier',exact=True).select_option(label='My comparative dossier')
+                  expect(page.get_by_text('2 passages · 1 pins · 1 notes · 1 references',exact=True)).to_be_visible()
+                  btn('Dossier references').click()
+                  expect(page.get_by_text('Kai Vogelsang · Test chapter 2',exact=True)).to_be_visible()
+                  btn('Reading dossiers').click()
+                  expect(page.get_by_text('2 evidence pins · 2 research notes · Recall reviewed',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.4.1 personal dossiers, exact imported transcription, cited notes, local references and persistence passed',size,flush=True)
+                  btn('Curriculum').click()
+                  expect(page.get_by_text('0 of 6 learning cycles completed',exact=True)).to_be_visible()
+                  btn('6. Qing documentary reading · Prerequisites').click()
+                  expect(page.get_by_text('Complete first: Clause relations and omitted actors.',exact=True)).to_be_visible()
+                  expect(page.get_by_label('Curriculum first reading',exact=True)).to_have_count(0)
+                  btn('1. Clause structure and word function · Ready').click()
+                  btn('Show reading references').click()
+                  expect(page.get_by_text('Vogelsang (2021), lesson 1, §§1.2–1.4, pp. 5–13',exact=True)).to_be_visible()
+                  expect(btn('Reveal curriculum hint')).to_have_count(0)
+                  expect(btn('Record curriculum reading')).to_be_disabled()
+                  unit_titles=['Clause structure and word function','Nominal and verbal predication','Modifiers and nominalization','Particles in context: 之 and 以','Clause relations and omitted actors','Qing documentary reading']
+                  for i,title in enumerate(unit_titles):
+                      btn(str(i+1)+'. '+title+' · Ready').click()
+                      expect(page.get_by_label('Curriculum second reading',exact=True)).to_have_count(0)
+                      page.get_by_label('Curriculum first reading',exact=True).fill('First analysis '+str(i+1))
+                      btn('Record curriculum reading').click()
+                      expect(page.get_by_label('Curriculum first reading',exact=True)).to_have_attribute('readonly','')
+                      if i==0:
+                          btn('Reveal curriculum hint').click()
+                          btn('Hide curriculum hint').click()
+                      btn('Reveal curriculum explanation').click()
+                      expect(btn('Record second reading')).to_be_disabled()
+                      page.get_by_label('Curriculum second reading',exact=True).fill('Second analysis '+str(i+1))
+                      btn('Record second reading').click()
+                      btn('Reveal second explanation').click()
+                      expect(btn('Needs more practice')).to_be_disabled()
+                      page.get_by_label('Curriculum reflection',exact=True).fill('Reflection '+str(i+1))
+                      btn('Needs more practice' if i==0 else 'Understood with help').click()
+                      expect(page.get_by_text(str(i+1)+' of 6 learning cycles completed',exact=True)).to_be_visible()
+                      check_width(page)
+                  expect(page.get_by_text('Previously available historical excerpt.',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export curriculum progress (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Reflection 6' in exported and 'Hint consulted: Yes' in exported and 'Completion means a recorded learning cycle' in exported
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Curriculum').click()
+                  expect(page.get_by_text('6 of 6 learning cycles completed',exact=True)).to_be_visible()
+                  expect(page.get_by_label('Curriculum first reading',exact=True)).to_have_value('First analysis 1')
+                  expect(page.get_by_label('Curriculum reflection',exact=True)).to_have_value('Reflection 1')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).curriculum.clause.hintSeen",KEY)
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).personalDossiers[0].passages.length",KEY)==2
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.4.2 curriculum prerequisites, six learning cycles, reflection, reference locators and persistence passed',size,flush=True)
+                  btn('Adaptive study').click()
+                  expect(page.get_by_text('0 scored responses · 0 distinct items',exact=True)).to_be_visible()
+                  btn('Begin diagnostic').click()
+                  expect(btn('Check drill answer')).to_be_disabled()
+                  expect(page.get_by_text('水 is what the child takes; 童 is the actor and 取 the action.',exact=True)).to_have_count(0)
+                  page.get_by_role('radio',name='童',exact=True).check()
+                  btn('Check drill answer').click()
+                  expect(page.get_by_text('Incorrect choice',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Recorded difficulty: subject/object reversal',exact=True)).to_be_visible()
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Adaptive study').click()
+                  btn('Resume active study').click()
+                  expect(page.get_by_text('Incorrect choice',exact=True)).to_be_visible()
+                  btn('Next drill').click()
+                  for i in range(1,6):
+                      page.get_by_role('radio').nth(0).check()
+                      page.get_by_label('Drill confidence',exact=True).select_option('sure')
+                      btn('Check drill answer').click()
+                      btn('Finish study session' if i==5 else 'Next drill').click()
+                  expect(page.get_by_text('6 scored responses · 6 distinct items',exact=True)).to_be_visible()
+                  expect(btn('Diagnostic completed')).to_be_disabled()
+                  expect(page.get_by_text('Recorded error: subject/object reversal (1)',exact=True)).to_be_visible()
+                  btn('Daily study').click()
+                  page.get_by_label('Daily drill limit',exact=True).select_option('3')
+                  btn('Start daily study').click()
+                  for i in range(3):
+                      page.get_by_role('radio').nth(0).check()
+                      btn('Check drill answer').click()
+                      btn('Finish study session' if i==2 else 'Next drill').click()
+                  expect(page.get_by_text('9 scored responses · 9 distinct items',exact=True)).to_be_visible()
+                  btn('Daily study').click()
+                  expect(btn('Daily session completed')).to_be_disabled()
+                  with page.expect_download() as dl:
+                      btn('Export adaptive study record (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'subject/object reversal' in exported and 'First encounter' in exported and 'Curriculum self-assessment: Needs more practice' in exported
+                  check_width(page)
+                  page.evaluate("""(key)=>{const x=JSON.parse(localStorage.getItem(key));x.adaptive.lastDaily='2000-01-01';x.adaptive.history.forEach(h=>{if(h.itemId==='syn1')h.dueAt=Date.now()-1000;});localStorage.setItem(key,JSON.stringify(x));}""",KEY)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Adaptive study').click()
+                  btn('Daily study').click()
+                  btn('Start daily study').click()
+                  expect(page.get_by_text('童取水',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Constructed instructional sentence · difficulty 1 · Repeat encounter',exact=True)).to_be_visible()
+                  page.get_by_role('radio',name='童',exact=True).check()
+                  btn('Check drill answer').click()
+                  btn('Competence profile').click()
+                  expect(page.get_by_text(re.compile(r'^Recurring error: subject/object reversal \([2-9][0-9]*\)$'))).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).adaptive.history.filter(h=>h.itemId==='syn1').map(h=>h.firstEncounter)",KEY)==[True,False]
+                  btn('Daily study').click()
+                  btn('Open scheduled historical reviews').click()
+                  expect(page.get_by_role('heading',name='Scheduled historical reviews',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).curriculum.clause.rating",KEY)=='Needs more practice'
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.5 diagnostic, objective feedback, adaptive daily queue, recurring errors, repeat tracking and integration passed',size,flush=True)
+                  btn('Adaptive study').click()
+                  btn('Resume active study').click()
+                  while btn('Next drill').is_visible():
+                      btn('Next drill').click()
+                      page.get_by_role('radio').nth(0).check()
+                      btn('Check drill answer').click()
+                  btn('Finish study session').click()
+                  btn('Targeted remediation').click()
+                  btn('Practise subject/object reversal').click()
+                  expect(page.get_by_role('heading',name='Targeted grammar remediation · 1/3',exact=True)).to_be_visible()
+                  expect(page.get_by_text('農耕田',exact=True)).to_be_visible()
+                  page.get_by_role('radio',name='田',exact=True).check()
+                  btn('Check drill answer').click()
+                  expect(page.get_by_text('Correct choice',exact=True)).to_be_visible()
+                  btn('Next drill').click()
+                  page.get_by_role('radio').nth(0).check()
+                  btn('Check drill answer').click()
+                  btn('Next drill').click()
+                  page.get_by_role('radio').nth(0).check()
+                  btn('Check drill answer').click()
+                  btn('Finish study session').click()
+                  rec=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).adaptive",KEY)
+                  assert rec['session']['kind']=='remediation' and rec['session']['targetError']=='subject/object reversal'
+                  assert rec['session']['ids'][0]=='syn3' and len(rec['session']['results'])==3
+                  btn('Daily study').click()
+                  expect(btn('Daily session completed')).to_be_disabled()
+                  btn('Recommended passages').click()
+                  expect(page.get_by_role('heading',name='Recommended historical passages',exact=True)).to_be_visible()
+                  expect(page.get_by_role('heading',name=re.compile(r'Organising famine relief · Level 3'))).to_be_visible()
+                  btn('Open recommended passage: Organising famine relief').click()
+                  expect(page.get_by_text('〈臣〉立即行司委員運穀前往各該縣按口賑恤俟来春一體咨送回籍',exact=True)).to_be_visible()
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Adaptive study').click()
+                  expect(page.get_by_text(re.compile(r'^Recurring error: subject/object reversal \([2-9][0-9]*\)$'))).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).adaptive.history.some(h=>h.itemId==='syn3'&&h.correct)",KEY)
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.5.1 targeted remediation, larger exercise bank, preserved daily allowance and passage navigation passed',size,flush=True)
+                  btn('Extended reading').click()
+                  expect(page.get_by_text('6 matching readings',exact=True)).to_be_visible()
+                  page.get_by_label('Historical period',exact=True).select_option('Pre-Qin')
+                  expect(page.get_by_text('3 matching readings',exact=True)).to_be_visible()
+                  page.get_by_label('Historical genre',exact=True).select_option('Philosophical dialogue')
+                  expect(page.get_by_text('1 matching readings',exact=True)).to_be_visible()
+                  btn('Knowing and not knowing · Level 1').click()
+                  expect(page.get_by_text('子曰由誨女知之乎知之爲知之不知爲不知是知也',exact=True)).to_be_visible()
+                  expect(btn('Reveal Translation')).to_have_count(0)
+                  expect(btn('Record extended reading')).to_be_disabled()
+                  page.get_by_role('checkbox',name='I have encountered this text before.').check()
+                  page.get_by_label('Independent reading attempt',exact=True).fill('Initial interpretation about knowledge.')
+                  btn('Record extended reading').click()
+                  expect(page.get_by_label('Independent reading attempt',exact=True)).to_have_attribute('readonly','')
+                  btn('Reveal Punctuation').click()
+                  btn('Reveal Translation').click()
+                  btn('Save vocabulary: 女').click()
+                  page.get_by_label('Revised extended reading',exact=True).fill('Acknowledging the limits of knowledge.')
+                  page.get_by_role('checkbox',name='I needed outside help or the annotations to understand the text.').check()
+                  expect(btn('Understood independently')).to_be_disabled()
+                  btn('Understood with assistance').click()
+                  expect(page.get_by_text('Reading assessment saved: Understood with assistance.',exact=True)).to_be_visible()
+                  btn('Historical vocabulary').click()
+                  btn('Recall gloss: 女').click()
+                  expect(page.get_by_text('Second-person pronoun here; read as 汝.',exact=True)).to_be_visible()
+                  btn('Cross-period comparison').click()
+                  expect(page.get_by_text('無以致千里',exact=True)).to_be_visible()
+                  expect(page.get_by_text('則無以為命',exact=True)).to_be_visible()
+                  btn('Corpus reader').click()
+                  page.get_by_label('Historical genre',exact=True).select_option('All genres')
+                  page.get_by_label('Historical period',exact=True).select_option('Han')
+                  btn('Ambition in a historical narrative · Level 2').click()
+                  expect(page.get_by_text('陳涉少時嘗與人傭耕輟耕之壟上悵恨久之曰苟富貴無相忘',exact=True)).to_be_visible()
+                  page.get_by_label('Historical period',exact=True).select_option('Qing')
+                  btn('Trade and imperial benevolence · Level 3').click()
+                  expect(page.get_by_text('且如大黃茶葉湖絲等物皆國中寶貴之產貴國若不得此則無以為命而天朝一視同仁許其販運出洋絕不靳惜無非推恩外服以天地之心為心也',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export extended reading record (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Initial interpretation about knowledge.' in exported and 'Acknowledging the limits of knowledge.' in exported and 'Saved vocabulary: 女' in exported
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Extended reading').click()
+                  btn('Knowing and not knowing · Level 1 · Assessed').click()
+                  expect(page.get_by_label('Independent reading attempt',exact=True)).to_have_value('Initial interpretation about knowledge.')
+                  expect(page.get_by_label('Revised extended reading',exact=True)).to_have_value('Acknowledging the limits of knowledge.')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).extendedCorpus['analects-217'].familiar",KEY)
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.6 corpus filters, attested readings, concealed annotations, vocabulary, assessment and persistence passed',size,flush=True)
+                  page.get_by_label('Historical period',exact=True).select_option('Qing')
+                  page.get_by_label('Historical genre',exact=True).select_option('Administrative memorial')
+                  expect(page.get_by_text('1 matching readings',exact=True)).to_be_visible()
+                  btn('Famine relief and repatriation · Level 3').click()
+                  expect(page.get_by_role('heading',name='Clause-by-clause reading',exact=True)).to_have_count(0)
+                  page.get_by_label('Independent reading attempt',exact=True).fill('The official reports refugees and relief provisions.')
+                  btn('Record extended reading').click()
+                  expect(page.get_by_text('0 of 7 clauses reviewed',exact=True)).to_be_visible()
+                  expect(btn('Reveal clause analysis')).to_be_disabled()
+                  page.get_by_label('Clause interpretation',exact=True).fill('The official returned from Changsha.')
+                  btn('Reveal clause analysis').click()
+                  expect(page.get_by_text('1 of 7 clauses reviewed',exact=True)).to_be_visible()
+                  btn('Clause 5').click()
+                  page.get_by_label('Clause interpretation',exact=True).fill('Daily grain allowance.')
+                  btn('Reveal clause analysis').click()
+                  expect(page.get_by_text('2 of 7 clauses reviewed',exact=True)).to_be_visible()
+                  btn('Save vocabulary: 盤費').click()
+                  with page.expect_download() as dl:
+                      btn('Export extended reading record (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Clause 5: Daily grain allowance.' in exported and 'Saved vocabulary: 盤費' in exported
+                  btn('Cross-period comparison').click()
+                  expect(page.get_by_role('heading',name='Cross-period comparison: embedded actors',exact=True)).to_be_visible()
+                  btn('Adaptive study').click()
+                  btn('Daily study').click()
+                  expect(page.get_by_text(re.compile(r'2 vocabulary items due'))).to_be_visible()
+                  btn('Open vocabulary reviews').click()
+                  expect(page.get_by_text('2 vocabulary items due · 0 scheduled for later',exact=True)).to_be_visible()
+                  btn('盤費 · Famine relief and repatriation').click()
+                  expect(btn('Reveal vocabulary meaning')).to_be_disabled()
+                  page.get_by_label('Vocabulary recall attempt',exact=True).fill('Travel costs.')
+                  btn('Reveal vocabulary meaning').click()
+                  expect(page.get_by_text('Travel expenses.',exact=True).last).to_be_visible()
+                  btn('Recalled independently · 7d').click()
+                  expect(page.get_by_text('1 vocabulary items due · 1 scheduled for later',exact=True)).to_be_visible()
+                  btn('女 · Knowing and not knowing').click()
+                  page.get_by_label('Vocabulary recall attempt',exact=True).fill('Not remembered.')
+                  btn('Reveal vocabulary meaning').click()
+                  btn('Forgot · 1d').click()
+                  expect(page.get_by_text('0 vocabulary items due · 2 scheduled for later',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export historical vocabulary reviews (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Travel costs.' in exported and 'Not remembered.' in exported
+                  rec=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).historicalVocabReviews",KEY)
+                  assert rec['maizhu-1730-extended:盤費']['history'][0]['rating']=='good'
+                  assert rec['analects-217:女']['history'][0]['rating']=='again'
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Extended reading').click()
+                  btn('Famine relief and repatriation · Level 3').click()
+                  expect(page.get_by_text('2 of 7 clauses reviewed',exact=True)).to_be_visible()
+                  btn('Clause 5').click()
+                  expect(page.get_by_label('Clause interpretation',exact=True)).to_have_value('Daily grain allowance.')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).historicalVocabReviews['maizhu-1730-extended:盤費'].history.length",KEY)==1
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.6.1 administrative reading, clause history, vocabulary scheduling and cross-period comparison passed',size,flush=True)
+                  btn('Advanced research').click()
+                  page.get_by_label('Research document',exact=True).select_option('analects-217')
+                  expect(page.get_by_text('子曰由誨女知之乎知之爲知之不知爲不知是知也',exact=True)).to_be_visible()
+                  page.get_by_label('Witness edition title',exact=True).fill('Test transcription')
+                  page.get_by_label('Witness locator',exact=True).fill('Test folio 3')
+                  page.get_by_label('Witness URL',exact=True).fill('javascript:alert(1)')
+                  page.get_by_label('Witness transcription',exact=True).fill('子曰由誨汝知之乎知之為知之不知為不知是知也')
+                  expect(btn('Save textual witness')).to_be_disabled()
+                  page.get_by_label('Witness URL',exact=True).fill('https://example.org/test')
+                  btn('Save textual witness').click()
+                  expect(page.get_by_text('Witness saved without modifying the base transcription.',exact=True)).to_be_visible()
+                  btn('Parallel translation editor').click()
+                  page.get_by_label('Base quotation',exact=True).fill('知之')
+                  page.get_by_label('Aligned translation',exact=True).fill('Recognize what one knows.')
+                  expect(btn('Save aligned annotation')).to_be_disabled()
+                  page.get_by_label('Base quotation',exact=True).fill('誨女知之乎')
+                  page.get_by_label('Compare witness',exact=True).select_option(label='Test transcription')
+                  page.get_by_label('Witness quotation',exact=True).fill('not in witness')
+                  expect(btn('Save aligned annotation')).to_be_disabled()
+                  page.get_by_label('Witness quotation',exact=True).fill('誨汝知之乎')
+                  page.get_by_label('Annotation category',exact=True).select_option('Textual variant')
+                  page.get_by_label('Research annotation',exact=True).fill('Pronoun variant in a synthetic test transcription.')
+                  btn('Save aligned annotation').click()
+                  expect(page.get_by_text('Aligned translation or annotation saved.',exact=True)).to_be_visible()
+                  btn('Edit aligned annotation').click()
+                  page.get_by_label('Aligned translation',exact=True).fill('Shall I teach you what knowing is?')
+                  btn('Update aligned annotation').click()
+                  btn('Textual witnesses').click()
+                  expect(btn('Remove witness')).to_be_disabled()
+                  btn('Research annotation index').click()
+                  page.get_by_label('Search annotations',exact=True).fill('Pronoun variant')
+                  expect(page.get_by_text('1 matching annotations',exact=True)).to_be_visible()
+                  page.get_by_label('Research document',exact=True).select_option('maizhu-1730-extended')
+                  expect(page.get_by_text('1 matching annotations',exact=True)).to_be_visible()
+                  btn('Open annotated document').click()
+                  expect(page.get_by_label('Research document',exact=True)).to_have_value('analects-217')
+                  expect(page.get_by_text('Shall I teach you what knowing is?',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export research apparatus (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert '誨女知之乎' in exported and '誨汝知之乎' in exported and 'Test folio 3' in exported and 'Shall I teach you what knowing is?' in exported and 'Base UTF-16 offsets 3–8' in exported
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Advanced research').click()
+                  btn('Parallel translation editor').click()
+                  expect(page.get_by_text('Shall I teach you what knowing is?',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).researchApparatus['analects-217'].alignments.length",KEY)==1
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).historicalVocabReviews['maizhu-1730-extended:盤費'].history.length",KEY)==1
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.7 witness comparison, exact quotation alignment, indexed notes, citation export and persistence passed',size,flush=True)
+                  btn('Historical reference').click()
+                  expect(page.get_by_text('9 matching historical references',exact=True)).to_be_visible()
+                  page.get_by_label('Reference category',exact=True).select_option('Office')
+                  expect(page.get_by_text('1 matching historical references',exact=True)).to_be_visible()
+                  btn('Open document terminology: 署布政司').click()
+                  expect(page.get_by_label('Terminology document',exact=True)).to_have_value('maizhu-1730-extended')
+                  expect(page.get_by_role('heading',name='署布政司 · 1 occurrence',exact=True)).to_be_visible()
+                  page.get_by_label('Exact source term',exact=True).fill('不存在')
+                  page.get_by_label('Contextual term note',exact=True).fill('Test contextual interpretation.')
+                  expect(btn('Save personal terminology')).to_be_disabled()
+                  page.get_by_label('Exact source term',exact=True).fill('盤費')
+                  btn('Save personal terminology').click()
+                  expect(page.get_by_role('heading',name='盤費 · 1 occurrence',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Personal term indexed against exact source text.',exact=True)).to_be_visible()
+                  btn('Reign chronology').click()
+                  expect(page.get_by_text('雍正 8 = 1730 (nominal Gregorian year)',exact=True)).to_be_visible()
+                  page.get_by_label('Qing era',exact=True).select_option('光緒')
+                  page.get_by_label('Era year',exact=True).fill('33')
+                  expect(page.get_by_text('光緒 33 = 1907 (nominal Gregorian year)',exact=True)).to_be_visible()
+                  page.get_by_label('Era year',exact=True).fill('35')
+                  expect(page.get_by_text('Enter an integer era year from 1 to 34.',exact=True)).to_be_visible()
+                  page.get_by_label('Qing era',exact=True).select_option('康熙')
+                  expect(page.get_by_text('康熙 1 = 1662 (nominal Gregorian year)',exact=True)).to_be_visible()
+                  btn('Document terminology').click()
+                  with page.expect_download() as dl:
+                      btn('Export historical reference index (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert '盤費' in exported and 'Test contextual interpretation.' in exported and 'Learner annotation' in exported and '雍正八年十一月二十九日' in exported
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Historical reference').click()
+                  page.get_by_label('Search historical references',exact=True).fill('盤費')
+                  expect(page.get_by_text('1 matching historical references',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Test contextual interpretation.',exact=True)).to_be_visible()
+                  btn('Open document terminology: 盤費').click()
+                  btn('Remove personal term').click()
+                  expect(page.get_by_role('heading',name='盤費 · 1 occurrence',exact=True)).to_have_count(0)
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).researchApparatus['analects-217'].alignments.length",KEY)==1
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.7.1 historical reference search, exact terminology index, nominal reign-year bounds, export and persistence passed',size,flush=True)
+                  btn('Scholarly reader').click()
+                  page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+                  page.get_by_role('button',name=re.compile(r'Look up 盤費 at ')).click()
+                  expect(page.get_by_text('1 exact occurrence in this transcription',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Travel expenses.',exact=True).last).to_be_visible()
+                  page.get_by_role('button',name='Close lookup card',exact=True).click()
+                  page.get_by_label('Exact phrase lookup',exact=True).fill('不存在')
+                  expect(page.get_by_text('0 exact occurrences in this transcription',exact=True)).to_be_visible()
+                  expect(page.get_by_text('No curated contextual entry for this phrase. Exact occurrence counts are not dictionary definitions.',exact=True)).to_be_visible()
+                  page.get_by_label('Exact phrase lookup',exact=True).fill('署布政司')
+                  expect(page.get_by_role('heading',name='署布政司 · Office',exact=True)).to_be_visible()
+                  btn('Grammar and translation').click()
+                  page.get_by_text('Clause analysis (7)',exact=True).click()
+                  expect(page.get_by_text('每口日給米一升小口五合',exact=True)).to_be_visible()
+                  page.get_by_role('checkbox',name='Show editorial punctuation').check()
+                  page.get_by_role('checkbox',name='Show editorial punctuation').uncheck()
+                  btn('Reader annotations').click()
+                  page.get_by_label('Exact reader quotation',exact=True).fill('不存在')
+                  page.get_by_label('Reader annotation',exact=True).fill('Research note on relief allocation.')
+                  expect(btn('Save reader note')).to_be_disabled()
+                  page.get_by_label('Exact reader quotation',exact=True).fill('每口日給米一升小口五合')
+                  btn('Save reader note').click()
+                  expect(page.get_by_text('Source-anchored reader note saved.',exact=True)).to_be_visible()
+                  btn('Corpus concordance').click()
+                  page.get_by_label('Corpus search phrase',exact=True).fill('無以')
+                  expect(page.get_by_text('3 matching corpus documents · 4 occurrences',exact=True)).to_be_visible()
+                  btn('Read result: Learning through accumulation').click()
+                  expect(page.get_by_label('Reader document',exact=True)).to_have_value('xunzi-learning')
+                  expect(page.get_by_text('2 exact occurrences in this transcription',exact=True)).to_be_visible()
+                  btn('Reference navigation').click()
+                  expect(page.get_by_text('Kai Vogelsang — Introduction to Classical Chinese',exact=True)).to_be_visible()
+                  page.get_by_label('Reader document',exact=True).select_option('analects-217')
+                  btn('Reader annotations').click()
+                  expect(page.get_by_text('Shall I teach you what knowing is?',exact=True)).to_be_visible()
+                  page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+                  expect(page.get_by_text('Research note on relief allocation.',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export scholarly reading (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Research note on relief allocation.' in exported and '每口日給米一升小口五合' in exported and 'UNCHANGED TRANSCRIPTION' in exported
+                  check_width(page)
+                  btn('Open learning workspace').click()
+                  expect(page.get_by_role('heading',name='Famine relief and repatriation',exact=True)).to_be_visible()
+                  expect(page.get_by_label('Independent reading attempt',exact=True)).to_have_value('The official reports refugees and relief provisions.')
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Scholarly reader').click()
+                  page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+                  btn('Reader annotations').click()
+                  expect(page.get_by_text('Research note on relief allocation.',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).researchApparatus['analects-217'].alignments.length",KEY)==1
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.8 scholarly reader, phrase lookup, concordance, shared annotations, export and learning navigation passed',size,flush=True)
+                  btn('Archive and preferences').click()
+                  with page.expect_download() as dl:
+                      btn('Download complete Classical backup (.json)').click()
+                  backup=pathlib.Path(dl.value.path()).read_text()
+                  envelope=json.loads(backup)
+                  baseline=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)
+                  assert envelope['format']=='athenaeum-classical-preview' and envelope['backupVersion']==1 and envelope['archive']==baseline
+                  btn('Reading dossiers').click()
+                  btn('Pin for offline study').click()
+                  with_pin=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)
+                  assert {k:v for k,v in with_pin.items() if k!='offlineStudyPins'}==baseline
+                  btn('Unpin offline study').click()
+                  without_pin=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)
+                  assert {k:v for k,v in without_pin.items() if k!='offlineStudyPins'}==baseline
+                  btn('Archive and preferences').click()
+                  page.get_by_label('Backup JSON',exact=True).fill(backup)
+                  btn('Validate backup').click()
+                  page.get_by_role('checkbox',name='Replace the current Classical archive with this backup.').check()
+                  btn('Restore validated archive').click()
+                  page.get_by_label('Backup JSON',exact=True).fill('{"version":2}')
+                  btn('Validate backup').click()
+                  expect(page.get_by_text('Invalid or unsupported Classical archive schema.',exact=True)).to_be_visible()
+                  expect(btn('Restore validated archive')).to_have_count(0)
+                  bad=json.loads(backup)
+                  bad['archive']['researchApparatus']['analects-217']['alignments']={}
+                  page.get_by_label('Backup JSON',exact=True).fill(json.dumps(bad,ensure_ascii=False))
+                  btn('Validate backup').click()
+                  expect(page.get_by_text('Invalid archive section: researchApparatus.',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)==baseline
+                  page.get_by_label('Choose backup JSON',exact=True).set_input_files({'name':'complete.json','mimeType':'application/json','buffer':backup.encode('utf-8')})
+                  expect(page.get_by_text('Backup validated. No changes have been made.',exact=True)).to_be_visible()
+                  expect(btn('Restore validated archive')).to_be_disabled()
+                  minimal={'version':1,'attempt':'Replacement test','submitted':False,'hints':[],'saved':None,'custom':None}
+                  page.get_by_label('Backup JSON',exact=True).fill(json.dumps(minimal))
+                  btn('Validate backup').click()
+                  expect(btn('Restore validated archive')).to_be_disabled()
+                  page.get_by_role('checkbox',name='Replace the current Classical archive with this backup.').check()
+                  btn('Restore validated archive').click()
+                  expect(page.get_by_text('Classical archive restored. Previous saved archive retained as a recovery copy.',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)==minimal
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key+'-pre-restore'))",KEY)==baseline
+                  btn('Validate previous saved archive').click()
+                  expect(page.get_by_text('Backup validated. No changes have been made.',exact=True)).to_be_visible()
+                  page.get_by_role('checkbox',name='Replace the current Classical archive with this backup.').check()
+                  btn('Restore validated archive').click()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)==baseline
+                  page.get_by_label('Chinese reading size',exact=True).select_option('large')
+                  page.get_by_role('checkbox',name='Compact workspace navigation').check()
+                  page.get_by_label('Classical workspace selector',exact=True).select_option('scholar')
+                  page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+                  expect(page.get_by_role('heading',name='Famine relief and repatriation',exact=True)).to_be_visible()
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  page.get_by_label('Classical workspace selector',exact=True).select_option('archive')
+                  expect(page.get_by_label('Chinese reading size',exact=True)).to_have_value('large')
+                  expect(page.get_by_role('checkbox',name='Compact workspace navigation')).to_be_checked()
+                  page.get_by_role('checkbox',name='Compact workspace navigation').uncheck()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).scholarNotes",KEY)==baseline['scholarNotes']
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert page.evaluate("localStorage.getItem('athenaeum-classical-desk-v1')")=='original-classical-sentinel'
+                  assert not errors, errors
+                  print('v0.8.1 full archive roundtrip, invalid backup rejection, confirmed replacement, rollback, preferences and isolation passed',size,flush=True)
+                  btn('User guide').click()
+                  expect(page.get_by_role('heading',name='Classical Desk user guide',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Download user guide (.txt)').click()
+                  guide=pathlib.Path(dl.value.path()).read_text()
+                  assert 'no automatic Classical cloud synchronization' in guide and 'not proof of mastery' in guide
+                  btn('Archive and preferences').click()
+                  second=context.new_page()
+                  second.goto('http://127.0.0.1:8765/classical-preview/contextual-ranker-test/')
+                  second.get_by_role('button',name='Classical Desk',exact=True).click(timeout=30000)
+                  second.get_by_role('button',name='Archive and preferences',exact=True).click()
+                  second.get_by_label('Chinese reading size',exact=True).select_option('small')
+                  expect(page.get_by_role('alert').filter(has_text='Classical archive changed in another tab')).to_be_visible()
+                  page.get_by_label('Chinese reading size',exact=True).select_option('standard')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).readingPreferences.font",KEY)=='small'
+                  with page.expect_download() as dl:
+                      btn('Download on-screen archive').click()
+                  unsaved=json.loads(pathlib.Path(dl.value.path()).read_text())
+                  assert unsaved['archive']['readingPreferences']['font']=='standard'
+                  second.close()
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Archive and preferences').click()
+                  expect(page.get_by_label('Chinese reading size',exact=True)).to_have_value('small')
+                  valid_saved=page.evaluate("(key)=>localStorage.getItem(key)",KEY)
+                  damaged=json.loads(valid_saved)
+                  damaged['researchApparatus']['analects-217']['alignments']={}
+                  damaged_raw=json.dumps(damaged,ensure_ascii=False)
+                  page.evaluate("([key,raw])=>localStorage.setItem(key,raw)",[KEY,damaged_raw])
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  expect(page.get_by_role('alert').filter(has_text='Classical archive failed validation')).to_be_visible()
+                  btn('Archive and preferences').click()
+                  page.get_by_label('Chinese reading size',exact=True).select_option('large')
+                  assert page.evaluate("(key)=>localStorage.getItem(key)",KEY)==damaged_raw
+                  with page.expect_download() as dl:
+                      btn('Download raw saved archive').click()
+                  assert pathlib.Path(dl.value.path()).read_text()==damaged_raw
+                  page.get_by_label('Backup JSON',exact=True).fill(valid_saved)
+                  btn('Validate backup').click()
+                  expect(page.get_by_text('Backup validated. No changes have been made.',exact=True)).to_be_visible()
+                  page.get_by_role('checkbox',name='Replace the current Classical archive with this backup.').check()
+                  btn('Restore validated archive').click()
+                  expect(page.get_by_role('alert').filter(has_text='Classical archive failed validation')).to_have_count(0)
+                  assert page.evaluate("(key)=>localStorage.getItem(key+'-pre-restore')",KEY)==damaged_raw
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)==json.loads(valid_saved)
+                  page.get_by_label('Chinese reading size',exact=True).select_option('standard')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).readingPreferences.font",KEY)=='standard'
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.9 startup validation, damaged-archive preservation, stale-tab save protection, recovery and user guide passed',size,flush=True)
+                  btn('Language modules').click()
+                  expect(page.get_by_role('heading',name='French',exact=True)).to_be_visible()
+                  expect(page.get_by_role('heading',name='Ancient Greek',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Planned; not implemented',exact=True)).to_have_count(3)
+                  assert page.evaluate("localStorage.getItem('athenaeum-french-v1')") is None
+                  btn('Scholarly reader').click()
+                  page.get_by_label('Reader document',exact=True).select_option('mencius-1a7')
+                  expect(page.get_by_text(re.compile('Transcription reread — Wikisource traditional display'))).to_be_visible()
+                  btn('Open learning workspace').click()
+                  expect(page.get_by_text('Familiarity: Prior scholarly-reader exposure recorded. This is not a guarantee of an unseen text.',exact=True)).to_be_visible()
+                  page.get_by_label('Independent reading attempt',exact=True).fill('A prior-exposure assessment.')
+                  btn('Record extended reading').click()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).extendedCorpus['mencius-1a7'].priorExposure",KEY)=='Prior scholarly-reader exposure recorded'
+                  btn('Scholarly reader').click()
+                  page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+                  expect(page.get_by_text(re.compile('Search extract checked — Unconverted Wikisource mirror'))).to_be_visible()
+                  btn('Archive and preferences').click()
+                  with page.expect_download() as dl:
+                      btn('Download complete Classical backup (.json)').click()
+                  auditbackup=pathlib.Path(dl.value.path()).read_text()
+                  page.get_by_label('Backup JSON',exact=True).fill(auditbackup)
+                  btn('Validate backup').click()
+                  expect(page.get_by_text('Backup validated. No changes have been made.',exact=True)).to_be_visible()
+                  assert 'readingExposure' in json.loads(auditbackup)['archive']
+                  print('v0.9.2 source audit status, recorded exposure, archive compatibility and language module isolation passed',size,flush=True)
+                  btn('Release notes').click()
+                  expect(page.get_by_role('heading',name='Classical Desk v1.0 release notes',exact=True)).to_be_visible()
+                  expect(page.get_by_text(re.compile('Recheck outstanding — Indexed text'))).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Download release notes (.txt)').click()
+                  release=pathlib.Path(dl.value.path()).read_text()
+                  assert 'one exact-text recheck outstanding' in release and 'No forced activation' in release
+                  print('v1.0 RC1 release notes and revised provenance passed',size,flush=True)
+                  skip=btn('Skip to workspace content')
+                  skip.focus()
+                  page.keyboard.press('Shift+Tab')
+                  page.keyboard.press('Tab')
+                  expect(skip).to_be_focused()
+                  assert page.evaluate("getComputedStyle(document.activeElement).outlineStyle")=='solid'
+                  page.keyboard.press('Enter')
+                  expect(page.get_by_role('region',name='Selected workspace content',exact=True)).to_be_focused()
+                  assert not errors, errors
+                  print('v0.9.1 keyboard focus and skip navigation passed',size,flush=True)
+                  context.close()
+              # Dedicated context allows service workers; other regression tests remain isolated.
+              offline_context=browser.new_context(viewport={'width':1280,'height':900},accept_downloads=True,service_workers='allow')
+              offline_context.add_init_script("localStorage.setItem('contextual-ranker-test-language-packs-v1-automatic','off')")
+              offline_page=offline_context.new_page()
+              offline_page.goto('http://127.0.0.1:8765/classical-preview/contextual-ranker-test/')
+              ob=lambda name: offline_page.get_by_role('button',name=name,exact=True)
+              expect(ob('Classical Desk')).to_be_visible(timeout=30000)
+              ob('Classical Desk').click()
+              offline_page.get_by_label('Your initial reading',exact=True).fill('Offline retention test.')
+              ob('Archive and preferences').click()
+              ob('Install or repair offline shell').click()
+              offline_page.wait_for_function("navigator.serviceWorker.controller?.scriptURL.endsWith('/classical-preview/contextual-ranker-test/offline-worker.js')",timeout=30000)
+              ob('Check offline status').click()
+              expect(offline_page.get_by_text('Offline shell ready.',exact=True)).to_be_visible(timeout=30000)
+              assert offline_page.evaluate("async()=>{const r=await navigator.serviceWorker.getRegistration();return r.scope.endsWith('/classical-preview/contextual-ranker-test/');}")
+              assert offline_page.evaluate("async()=>{const c=await caches.open('contextual-ranker-test-shell-v17-contextual-ranker');return (await c.keys()).length;}")==10
+              offline_context.set_offline(True)
+              offline_page.reload(wait_until='domcontentloaded')
+              expect(ob('Classical Desk')).to_be_visible(timeout=30000)
+              ob('Classical Desk').click()
+              expect(offline_page.get_by_label('Your initial reading',exact=True)).to_have_value('Offline retention test.')
+              ob('Scholarly reader').click()
+              offline_page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+              expect(offline_page.get_by_role('heading',name='Famine relief and repatriation',exact=True)).to_be_visible()
+              ob('Archive and preferences').click()
+              with offline_page.expect_download() as dl:
+                  ob('Download complete Classical backup (.json)').click()
+              assert json.loads(pathlib.Path(dl.value.path()).read_text())['archive']['attempt']=='Offline retention test.'
+              offline_context.set_offline(False)
+              # Simulate a subsequent release on the real local HTTP server.
+              worker_file=pathlib.Path('classical-preview/contextual-ranker-test/offline-worker.js')
+              app_file=pathlib.Path('classical-preview/contextual-ranker-test/src/App.jsx')
+              original_worker=worker_file.read_text()
+              original_app=app_file.read_text()
+              try:
+                  worker_file.write_text(original_worker.replace('contextual-ranker-test-shell-v17-contextual-ranker','contextual-ranker-test-shell-v10rc2-fixture'))
+                  app_file.write_text(original_app.replace('contextual-ranker-test-shell-v17-contextual-ranker','contextual-ranker-test-shell-v10rc2-fixture').replace('Classical Desk v1.0','Classical Desk v1.0.1 test fixture'))
+                  ob('Check for offline update').click()
+                  offline_page.wait_for_function("async()=>!!(await navigator.serviceWorker.getRegistration()).waiting",timeout=30000)
+                  ob('Check offline status').click()
+                  expect(offline_page.get_by_text('Update cached. Close all Classical preview tabs and reopen to activate the new release.',exact=True)).to_be_visible(timeout=30000)
+                  assert offline_page.evaluate("async()=>await caches.has('contextual-ranker-test-shell-v17-contextual-ranker') and await caches.has('contextual-ranker-test-shell-v10rc2-fixture')".replace(' and ',' && '))
+                  offline_page.close()
+                  offline_page=offline_context.new_page()
+                  offline_page.goto('http://127.0.0.1:8765/classical-preview/contextual-ranker-test/')
+                  offline_page.wait_for_function("async()=>!(await navigator.serviceWorker.getRegistration()).waiting && await caches.has('contextual-ranker-test-shell-v10rc2-fixture') && !(await caches.has('contextual-ranker-test-shell-v17-contextual-ranker'))",timeout=30000)
+                  offline_context.set_offline(True)
+                  offline_page.reload(wait_until='domcontentloaded')
+                  expect(ob('Classical Desk')).to_be_visible(timeout=30000)
+                  ob('Classical Desk').click()
+                  expect(offline_page.get_by_label('Your initial reading',exact=True)).to_have_value('Offline retention test.')
+                  ob('Archive and preferences').click()
+                  ob('Check offline status').click()
+                  expect(offline_page.get_by_text('Offline shell ready.',exact=True)).to_be_visible(timeout=30000)
+                  offline_context.set_offline(False)
+              finally:
+                  worker_file.write_text(original_worker)
+                  app_file.write_text(original_app)
+              print('v1.0 RC1 simulated upgrade, deferred activation, disconnected reload and data retention passed',flush=True)
+              ob('Remove offline shell').click()
+              expect(offline_page.get_by_text('Offline shell removed. Reload while online. Research data has not been changed.',exact=True)).to_be_visible(timeout=30000)
+              assert offline_page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).attempt",KEY)=='Offline retention test.'
+              assert not offline_page.evaluate("async()=> (await caches.keys()).some(k=>k.startsWith('contextual-ranker-test-shell-'))")
+              offline_context.close()
+              print('v0.9.1 scoped offline installation, disconnected reload, research access, backup and removal passed',flush=True)
+              # Verify startup without access to the parent runtime path.
+              prefix_context=browser.new_context(service_workers='block')
+              prefix_context.add_init_script("localStorage.setItem('contextual-ranker-test-language-packs-v1-automatic','off')")
+              prefix_page=prefix_context.new_page()
+              pathlib.Path('butterfish1918.github.io').symlink_to('.',target_is_directory=True)
+              prefix_page.route('**/butterfish1918.github.io/vendor/**',lambda route:route.abort())
+              prefix_page.route('**/butterfish1918.github.io/icons/**',lambda route:route.abort())
+              prefix_page.goto('http://127.0.0.1:8765/butterfish1918.github.io/classical-preview/contextual-ranker-test/?utm_source=chatgpt.com')
+              expect(prefix_page.get_by_role('button',name='Classical Desk',exact=True)).to_be_visible(timeout=30000)
+              assert prefix_page.evaluate("!!window.React && !!window.ReactDOM && !!window.Babel")
+              prefix_page.get_by_role('button',name='Classical Desk',exact=True).click()
+              expect(prefix_page.get_by_label('Your initial reading',exact=True)).to_be_visible()
+              prefix_context.close()
+              print('Production-path startup with isolated runtime and unavailable parent assets passed',flush=True)
+              browser.close()
+          PY
+      - name: Offline study acceptance
+        run: |
+          python -m http.server 8767 --bind 127.0.0.1 > /tmp/classical-offline-study.log 2>&1 &
+          python classical-preview/contextual-ranker-test/tests/offline-study.py
+          export CLASSICAL_DICTIONARY_TSV=/tmp/athenaeum-chinese-notes.tsv
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/alexamies/chinesenotes.com/165b261a2a42540b7b4aaec60859e75e6a9e72de/data/cnotes_zh_en_dict.tsv' --output "$CLASSICAL_DICTIONARY_TSV"
+          python classical-preview/contextual-ranker-test/tests/default-packs.py
+          python classical-preview/contextual-ranker-test/tests/language-packs.py
+          python classical-preview/contextual-ranker-test/tests/private-reference.py
+
+
+  shared-lookup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: A/B/C shared lookup and Modern Mandarin pack acceptance
+        run: |
+          python -m http.server 8767 --bind 127.0.0.1 > /tmp/shared-lookup-server.log 2>&1 &
+          export CLASSICAL_DICTIONARY_TSV=/tmp/athenaeum-chinese-notes.tsv
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/alexamies/chinesenotes.com/165b261a2a42540b7b4aaec60859e75e6a9e72de/data/cnotes_zh_en_dict.tsv' --output "$CLASSICAL_DICTIONARY_TSV"
+          python classical-preview/contextual-ranker-test/tests/shared-lookup.py
+
+  cross-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install playwright
+          python -m playwright install --with-deps firefox webkit
+      - name: Firefox and WebKit smoke checks
+        run: |
+          ln -s . butterfish1918.github.io
+          python -m http.server 8766 --bind 127.0.0.1 > /tmp/classical-cross-browser.log 2>&1 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          import json, pathlib
+          KEY='contextual-ranker-test-athenaeum-v1'
+          with sync_playwright() as p:
+              for engine in [p.firefox,p.webkit]:
+                  browser=engine.launch()
+                  for size in [{'width':1280,'height':900},{'width':390,'height':844}]:
+                      context=browser.new_context(viewport=size,accept_downloads=True)
+                      context.add_init_script("localStorage.setItem('contextual-ranker-test-language-packs-v1-automatic','off')")
+                      page=context.new_page()
+                      errors=[]
+                      page.on('pageerror',lambda err: errors.append(str(err)))
+                      # Match deployed GitHub Pages path, with the parent application's assets unavailable.
+                      page.route('**/butterfish1918.github.io/vendor/**', lambda route: route.abort())
+                      page.route('**/butterfish1918.github.io/icons/**', lambda route: route.abort())
+                      page.goto('http://127.0.0.1:8766/butterfish1918.github.io/classical-preview/contextual-ranker-test/?utm_source=chatgpt.com')
+                      assert page.evaluate("!!window.React && !!window.ReactDOM && !!window.Babel")
+
+                      btn=lambda name: page.get_by_role('button',name=name,exact=True)
+                      expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                      btn('Classical Desk').click()
+                      page.get_by_label('Your initial reading',exact=True).fill('Cross-browser persistence check.')
+                      btn('Scholarly reader').click()
+                      page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+                      expect(page.get_by_role('heading',name='Famine relief and repatriation',exact=True)).to_be_visible()
+                      btn('Archive and preferences').click()
+                      with page.expect_download() as dl:
+                          btn('Download complete Classical backup (.json)').click()
+                      backup=pathlib.Path(dl.value.path()).read_text()
+                      assert json.loads(backup)['archive']['attempt']=='Cross-browser persistence check.'
+                      page.get_by_label('Backup JSON',exact=True).fill(backup)
+                      btn('Validate backup').click()
+                      expect(page.get_by_text('Backup validated. No changes have been made.',exact=True)).to_be_visible()
+                      page.reload()
+                      expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                      btn('Classical Desk').click()
+                      expect(page.get_by_label('Your initial reading',exact=True)).to_have_value('Cross-browser persistence check.')
+                      assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
+                      assert not errors,errors
+                      print(engine.name,size,'startup, reader, archive export/validation and persistence passed',flush=True)
+                      context.close()
+                  browser.close()
+          PY
