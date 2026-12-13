@@ -1053,6 +1053,19 @@ jobs:
               assert not offline_page.evaluate("async()=> (await caches.keys()).some(k=>k.startsWith('classical-preview-shell-'))")
               offline_context.close()
               print('v0.9.1 scoped offline installation, disconnected reload, research access, backup and removal passed',flush=True)
+              # Verify startup without access to the parent runtime path.
+              prefix_context=browser.new_context(service_workers='block')
+              prefix_page=prefix_context.new_page()
+              pathlib.Path('butterfish1918.github.io').symlink_to('.',target_is_directory=True)
+              prefix_page.route('**/butterfish1918.github.io/vendor/**',lambda route:route.abort())
+              prefix_page.route('**/butterfish1918.github.io/icons/**',lambda route:route.abort())
+              prefix_page.goto('http://127.0.0.1:8765/butterfish1918.github.io/classical-preview/?utm_source=chatgpt.com')
+              expect(prefix_page.get_by_role('button',name='Classical Desk',exact=True)).to_be_visible(timeout=30000)
+              assert prefix_page.evaluate("!!window.React && !!window.ReactDOM && !!window.Babel")
+              prefix_page.get_by_role('button',name='Classical Desk',exact=True).click()
+              expect(prefix_page.get_by_label('Your initial reading',exact=True)).to_be_visible()
+              prefix_context.close()
+              print('Production-path startup with isolated runtime and unavailable parent assets passed',flush=True)
               browser.close()
           PY
 
@@ -1069,6 +1082,7 @@ jobs:
           python -m playwright install --with-deps firefox webkit
       - name: Firefox and WebKit smoke checks
         run: |
+          ln -s . butterfish1918.github.io
           python -m http.server 8766 --bind 127.0.0.1 > /tmp/classical-cross-browser.log 2>&1 &
           python - <<'PY'
           from playwright.sync_api import sync_playwright, expect
@@ -1082,7 +1096,12 @@ jobs:
                       page=context.new_page()
                       errors=[]
                       page.on('pageerror',lambda err: errors.append(str(err)))
-                      page.goto('http://127.0.0.1:8766/classical-preview/')
+                      # Match deployed GitHub Pages path, with the parent application's assets unavailable.
+                      page.route('**/butterfish1918.github.io/vendor/**', lambda route: route.abort())
+                      page.route('**/butterfish1918.github.io/icons/**', lambda route: route.abort())
+                      page.goto('http://127.0.0.1:8766/butterfish1918.github.io/classical-preview/?utm_source=chatgpt.com')
+                      assert page.evaluate("!!window.React && !!window.ReactDOM && !!window.Babel")
+
                       btn=lambda name: page.get_by_role('button',name=name,exact=True)
                       expect(btn('Classical Desk')).to_be_visible(timeout=30000)
                       btn('Classical Desk').click()
