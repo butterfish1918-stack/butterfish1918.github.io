@@ -111,9 +111,23 @@
   // Corpus-only spans are unglossed hypotheses, never dictionary entries.
   const minCount=usable&&Number.isInteger(freq.minCorpusCount)&&freq.minCorpusCount>=2&&freq.minCorpusCount<=100?freq.minCorpusCount:0;
   const corpusCount=term=>Object.hasOwn(freq.counts,term)&&Number.isSafeInteger(freq.counts[term])&&freq.counts[term]<=freq.maxCount?freq.counts[term]:0;
+  // Bounded adjacent word-form evidence, not a semantic or dependency relation.
+  const bigram=usable?freq.bigrams:null;
+  const pairEnabled=bigram?.format==='athenaeum-adjacent-forms'&&bigram.schema===1&&bigram.counts&&typeof bigram.counts==='object'&&Number.isFinite(bigram.weight)&&bigram.weight>0&&bigram.weight<=.4;
+  const lexical=t=>t?.kind==='dictionary'||t?.kind==='corpus';
+  const pairBonus=(left,right)=>{
+   if(!pairEnabled||!lexical(left)||!lexical(right)||left.end!==right.start)return 0;
+   const a=norm(left.text),b=norm(right.text),k=a+'\t'+b;
+   const n=Object.hasOwn(bigram.counts,k)?bigram.counts[k]:0,ca=corpusCount(a),cb=corpusCount(b);
+   if(!Number.isSafeInteger(n)||n<2||n>Math.min(ca,cb))return 0;
+   return bigram.weight*(n/(n+5))*(n/Math.sqrt(ca*cb));
+  };
   const last=pos.length-1,states=Array.from({length:pos.length},()=>new Map());
   const order=(a,b)=>a.cost-b.cost||a.unknown-b.unknown||a.key.localeCompare(b.key);
-  const insert=(i,flags,path)=>{const list=states[i].get(flags)||[];list.push(path);list.sort(order);if(list.length>6)list.pop();states[i].set(flags,list);};
+  const insert=(i,flags,path)=>{const list=states[i].get(flags)||[];list.push(path);list.sort(order);if(pairEnabled){
+    // Future pair costs depend on the final word. Retain diverse endings before global pruning.
+    const seen=new Map(),kept=[];for(const p of list){const last=p.tokens.at(-1),k=lexical(last)?norm(last.text):'';const n=seen.get(k)||0;if(n>=3)continue;seen.set(k,n+1);kept.push(p);if(kept.length>=24)break;}states[i].set(flags,kept);
+   }else{if(list.length>6)list.pop();states[i].set(flags,list);}};
   insert(0,0,{cost:0,unknown:0,tokens:[],key:''});
   for(let i=0;i<last;i++){
    const a=pos[i],ch=text.slice(a,pos[i+1]),edges=[];
@@ -131,7 +145,7 @@
    for(const [flags,paths] of states[i])for(const path of paths)for(const e of edges){
     const b=pos[e.j],exact=a===r.start&&b===r.end,overlap=a<r.end&&b>r.start,cross=overlap&&(a<r.start||b>r.end);
     const token={...exactSpan(text,a,b,e.kind),kind:e.kind,ids:e.ids,candidateCount:e.candidateCount||0};
-    insert(e.j,flags|(exact?1:0)|(cross?2:0),{cost:path.cost+e.cost,unknown:path.unknown+Number(e.kind==='unknown'),tokens:[...path.tokens,token],key:path.key+','+b});
+    insert(e.j,flags|(exact?1:0)|(cross?2:0),{cost:path.cost+e.cost-pairBonus(path.tokens.at(-1),token),unknown:path.unknown+Number(e.kind==='unknown'),tokens:[...path.tokens,token],key:path.key+','+b});
    }
   }
   // A contextual profile is compatible only when its nonempty cue spans align
@@ -155,7 +169,7 @@
   const chosen=[];const add=x=>{if(x&&!chosen.some(y=>y.key===x.key))chosen.push(x);};
   add(all[0]);for(const kind of ['exact','overlapping','split'])add(all.find(x=>x.selection===kind));
   for(const x of all){if(chosen.length>=6)break;add(x);}
-  return {status:'candidate-paths',range:{start,end},method:minCount?'dictionary and unglossed corpus-only spans; diagnostic only':usable?'dictionary lattice with bounded Mandarin corpus-frequency discount; diagnostic only':'dictionary coverage and token count; boundary-aligned grammar and editorial cues break ties; no probability or verified parse',
+  return {status:'candidate-paths',range:{start,end},method:pairEnabled?'dictionary lattice with bounded adjacent word-form evidence; diagnostic only':minCount?'dictionary and unglossed corpus-only spans; diagnostic only':usable?'dictionary lattice with bounded Mandarin corpus-frequency discount; diagnostic only':'dictionary coverage and token count; boundary-aligned grammar and editorial cues break ties; no probability or verified parse',
    paths:chosen.map(({cost,unknown,tokens,selection,compatible,relations,grammarAligned})=>({cost,unknown,tokens,selection,compatible,relations,grammarAligned,joint:jointHypotheses(index,tokens,relations,evidence,pack.joint)}))};
  }
  function rank(index,pack,text,r,opts={}){
