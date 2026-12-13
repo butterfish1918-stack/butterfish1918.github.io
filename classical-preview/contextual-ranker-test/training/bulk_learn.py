@@ -47,7 +47,7 @@ def protected(paths, benchmarks):
             keys.add(signature(case["text"]))
     return keys
 
-def learn(source, database, report, reserved, benchmarks, max_rows=1_000_000):
+def learn(source, database, report, reserved, benchmarks, max_rows=1_000_000, source_metadata=None):
     # Fresh run only: no accidental accumulation across snapshots.
     if Path(database).exists():
         raise ValueError("Database already exists")
@@ -112,6 +112,12 @@ def learn(source, database, report, reserved, benchmarks, max_rows=1_000_000):
         features[str(n)] = dict(db.execute("SELECT gram,count FROM grams WHERE n=? AND count>=3 ORDER BY count DESC,gram LIMIT 50000", (n,)))
     db.close()
     result = {"format":"athenaeum-raw-ngram-research","schema":1,"language":"cmn","script":"unconverted-mixed","purpose":"research-only","source":{"name":"Tatoeba Mandarin sentences","url":"https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2","license":"CC BY 2.0 FR","attribution":"Tatoeba contributors (https://tatoeba.org); individual source IDs retained in input snapshot","sha256":sha.hexdigest()},"stats":dict(stats),"reserved_signatures":len(denied),"ngrams":summary,"features":features,"limitations":["Unannotated character sequences, not dictionary words or sense labels","Exact normalised sentence exclusions only; near-duplicate and cross-script leakage remain possible","Mixed scripts retained; no Classical Chinese training"]}
+    if source_metadata:
+        meta = json.loads(Path(source_metadata).read_text(encoding="utf-8"))
+        if not all(meta.get(k) for k in ("name","url","license","attribution","originalSha256")):
+            raise ValueError("Incomplete source metadata")
+        result["source"] = {**meta, "sha256": sha.hexdigest()}
+        result["limitations"].extend(meta.get("limitations", []))
     Path(report).write_text(json.dumps(result,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
     print("BULK_LEARN "+json.dumps({k:v for k,v in result.items() if k!="features"},ensure_ascii=False))
 
@@ -122,6 +128,7 @@ if __name__ == "__main__":
     p.add_argument("--report",required=True)
     p.add_argument("--reserved",action="append",required=True)
     p.add_argument("--benchmark",action="append",default=[])
+    p.add_argument("--source-metadata")
     p.add_argument("--max-rows",type=int,default=1_000_000)
     a=p.parse_args()
-    learn(a.source,a.database,a.report,a.reserved,a.benchmark,a.max_rows)
+    learn(a.source,a.database,a.report,a.reserved,a.benchmark,a.max_rows,a.source_metadata)
