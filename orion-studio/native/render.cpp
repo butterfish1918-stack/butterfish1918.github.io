@@ -38,6 +38,8 @@
 #include "archive_editions.hpp"
 #include "archive_album.hpp"
 #include "archive_assembly.hpp"
+#include "archive_flac_tags.hpp"
+#include "archive_backup.hpp"
 #include "recovery.hpp"
 #include "recording_recovery.hpp"
 #include "print.hpp"
@@ -116,7 +118,12 @@ static void testArchiveAssembly(){
  t[0].last=200;s[1].bits=32;bad=false;try{validateAssembly(s,t,true);}catch(...){bad=true;}check(bad,"Reject unsupported FLAC resolution");validateAssembly(s,t,false);
  std::cout<<"Multi-source assembly validation passed\n";
 }
-static void selfTest(){testCd();testVinyl();testArchiveInspection();testArchiveRestoration();testAdvancedRestoration();testSpectralRestoration();testExternalEditions();testArchiveAlbum();testArchiveAssembly();auto e=std::make_unique<Engine>();std::array<float,256> l{},r{};for(int mode=0;mode<engineCount;mode++){Session s;s.bars=1;s.bpm=120;Sound t;t.mode=mode;s.tracks.push_back(t);s.notes.push_back({0,0,4,60,100,25});e->load(s,48000);e->start();double energy=0;for(int block=0;block<120;block++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){check(std::isfinite(l[j])&&std::isfinite(r[j]),"Nonfinite sample");energy+=l[j]*l[j]+r[j]*r[j];}}check(energy>1e-8,"Silent mode");e->stop();e->process(l.data(),r.data(),256);check(std::all_of(l.begin(),l.end(),[](float v){return v==0;}),"Stop not silent");std::cout<<"mode "<<mode<<" energy "<<energy<<"\n";}
+static void testArchiveCompletion(){
+ std::string f="fLaC";f.push_back(char(128));f.push_back(0);f.push_back(0);f.push_back(34);f+=std::string(34,'\0');f+="AUDIOFRAMES";std::istringstream in(f);std::ostringstream out;auto t=flacComments({{"ARTIST","Artist"},{"TITLE","Track"}});rewriteFlacMetadata(in,out,{t});auto v=out.str();check(v.substr(0,4)=="fLaC"&&v.find("ARTIST=Artist")!=std::string::npos&&v.substr(v.size()-11)=="AUDIOFRAMES","FLAC comments preserve encoded frames");check((static_cast<unsigned char>(v[42])&127)==4&&(static_cast<unsigned char>(v[42])&128),"FLAC last metadata flag");
+ std::vector<BackupItem> a{{"a.wav",4,5},{"b.wav",8,9}},b{{"a.wav",4,6},{"c.wav",8,9}};auto diff=backupDifferences(a,b);check(diff.size()==3&&backupDifferences(a,a).empty()&&backupManifest(a).find("FNV1A64")!=std::string::npos,"Backup inventory comparison");
+ std::cout<<"FLAC tagging and backup comparison passed\n";
+}
+static void selfTest(){testCd();testVinyl();testArchiveInspection();testArchiveRestoration();testAdvancedRestoration();testSpectralRestoration();testExternalEditions();testArchiveAlbum();testArchiveAssembly();testArchiveCompletion();auto e=std::make_unique<Engine>();std::array<float,256> l{},r{};for(int mode=0;mode<engineCount;mode++){Session s;s.bars=1;s.bpm=120;Sound t;t.mode=mode;s.tracks.push_back(t);s.notes.push_back({0,0,4,60,100,25});e->load(s,48000);e->start();double energy=0;for(int block=0;block<120;block++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){check(std::isfinite(l[j])&&std::isfinite(r[j]),"Nonfinite sample");energy+=l[j]*l[j]+r[j]*r[j];}}check(energy>1e-8,"Silent mode");e->stop();e->process(l.data(),r.data(),256);check(std::all_of(l.begin(),l.end(),[](float v){return v==0;}),"Stop not silent");std::cout<<"mode "<<mode<<" energy "<<energy<<"\n";}
  std::istringstream input("ORION_RENDER 1 120 2 .7 1 1\n0 .55 0 3200 .015 .12 .18 1 1 .2 .35 .2 .4 .3 4 0 1 0 1 0\n0 16 4 69 100 25\n");auto s=readSession(input);e->load(s,48000);e->start();for(int k=0;k<700;k++){e->process(l.data(),r.data(),256);if(k<375)check(std::all_of(l.begin(),l.end(),[](float x){return x==0;}),"Early trigger");}bool rejected=false;try{std::istringstream bad("ORION_RENDER 1 0 1 1 1 0");readSession(bad);}catch(...){rejected=true;}check(rejected,"Bad input accepted");
  // Verify fractional tuning by counting positive crossings after the attack.
  Session tone;tone.bars=1;tone.bpm=120;Sound pure;pure.mode=Sine;pure.cutoff=16000;tone.tracks.push_back(pure);tone.notes.push_back({0,0,16,69,100,25});e->load(tone,48000);e->start();int crossings=0;float prev=0;for(int k=0;k<375;k++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){int i=k*256+j;if(i>=24000&&i<72000&&prev<=0&&l[j]>0)crossings++;prev=l[j];}}check(std::abs(crossings-440*std::pow(2.,25./1200))<2,"Microtonal pitch inaccurate");std::cout<<"Microtonal 440 Hz +25 cents: "<<crossings<<" crossings per second\n";
