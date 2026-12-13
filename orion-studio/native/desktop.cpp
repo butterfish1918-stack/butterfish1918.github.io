@@ -49,6 +49,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "archive_inspection_panel.hpp"
+#include "archive_restoration_panel.hpp"
 #include "archive_cd_panel.hpp"
 #include <fstream>
 #include <memory>
@@ -2946,19 +2947,32 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   auto stop=[safe,token]{if(safe){const juce::ScopedLock l(safe->lock);if(safe->archiveReviewToken==token)safe->resetLocked();}};
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(new orion::ArchiveInspectionPanel(file,a,play,stop));o.dialogTitle="ORION / Original audio inspection";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();
  }
+ void showArchiveRestoration(const ArchiveEntry& entry){
+  if(!archiveIdle()||vinylDeskOpen)throw std::runtime_error("Stop transport and close vinyl desk first");
+  auto a=entry.original;orion::verifyArchiveOriginal(fsPath(entry.folder),a);auto safe=juce::Component::SafePointer<Player>(this);auto token=++archiveReviewSerial;
+  auto play=[safe,a,token](const juce::File& folder,const std::string& asset,uint32_t bits,uint64_t first,uint64_t last){
+   if(!safe||first>=last||last>a.frames)throw std::runtime_error("Invalid audition range");{const juce::ScopedLock l(safe->lock);if(safe->archiveReviewToken==token)safe->resetLocked();}
+   if(!safe->archiveIdle()||safe->vinylDeskOpen||!safe->deviceManager.getCurrentAudioDevice()||safe->sampleRate!=a.rate)throw std::runtime_error("Stop other transport and match device sample rate");
+   auto p=orion::resolveManagedAsset(fsPath(folder),asset);auto reader=archiveWaveReader(juce::File(juce::String(p.u8string())));if(reader->sampleRate!=a.rate||reader->bitsPerSample!=bits||reader->numChannels!=a.channels||uint64_t(reader->lengthInSamples)!=a.frames)throw std::runtime_error("Audition WAV metadata mismatch");
+   orion::ClipSpec spec;spec.offset=std::nextafter(double(first)/a.rate,0.);spec.length=double(last-first)/a.rate;auto staged=std::make_unique<WaveReadAhead>(safe->readThread,std::move(reader),spec);
+   const juce::ScopedLock l(safe->lock);if(safe->sampleRate!=a.rate||safe->transport||safe->printing||safe->captureActive.load())throw std::runtime_error("Transport or device changed");safe->resetLocked();safe->reviewReaders.push_back(std::move(staged));safe->reviewFirst=safe->reviewFrame=first;safe->reviewEnd=last;safe->reviewGain=1.f;safe->archiveReviewToken=token;safe->reviewPlaying=true;
+  };
+  auto stop=[safe,token]{if(safe){const juce::ScopedLock l(safe->lock);if(safe->archiveReviewToken==token)safe->resetLocked();}};
+  juce::DialogWindow::LaunchOptions o;o.content.setOwned(new orion::ArchiveRestorationPanel(entry.folder,a,play,stop));o.dialogTitle="ORION / Non-destructive restoration";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();
+ }
  void showArchiveCatalogue(juce::File root){
   auto safe=juce::Component::SafePointer<Player>(this);
   struct Panel final:juce::Component{
-   juce::Label heading,status;juce::ComboBox choice;juce::TextEditor details;juce::TextButton add{"Import original WAV"},verify{"Verify original"},refresh{"Refresh catalogue"},reveal{"Show entry folder"},cd{"Extract audio CD"},vinyl{"Record vinyl"},inspect{"Inspect / play"};
+   juce::Label heading,status;juce::ComboBox choice;juce::TextEditor details;juce::TextButton add{"Import original WAV"},verify{"Verify original"},refresh{"Refresh catalogue"},reveal{"Show entry folder"},cd{"Extract audio CD"},vinyl{"Record vinyl"},inspect{"Inspect / play"},restore{"Restore"};
    std::vector<ArchiveEntry> entries;std::function<void(Panel&)> reload;std::function<void(juce::Component::SafePointer<Panel>)> importer;std::function<void(const ArchiveEntry&)> check;
    Panel(juce::String path,std::function<void(Panel&)> r,std::function<void(juce::Component::SafePointer<Panel>)> i,std::function<void(const ArchiveEntry&)> v):reload(std::move(r)),importer(std::move(i)),check(std::move(v)){
-    for(auto* c:std::array<juce::Component*,11>{&heading,&status,&choice,&details,&add,&verify,&refresh,&reveal,&cd,&vinyl,&inspect})addAndMakeVisible(*c);heading.setText(path,juce::dontSendNotification);details.setMultiLine(true);details.setReadOnly(true);details.setScrollbarsShown(true);choice.onChange=[this]{describe();};
+    for(auto* c:std::array<juce::Component*,12>{&heading,&status,&choice,&details,&add,&verify,&refresh,&reveal,&cd,&vinyl,&inspect,&restore})addAndMakeVisible(*c);heading.setText(path,juce::dontSendNotification);details.setMultiLine(true);details.setReadOnly(true);details.setScrollbarsShown(true);choice.onChange=[this]{describe();};
     refresh.onClick=[this]{reload(*this);};add.onClick=[this]{importer(juce::Component::SafePointer<Panel>(this));};verify.onClick=[this]{try{auto n=choice.getSelectedId()-1;if(n<0||size_t(n)>=entries.size())return;check(entries[size_t(n)]);status.setText("Original fingerprint and WAV format verified.",juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};reveal.onClick=[this]{auto n=choice.getSelectedId()-1;if(n>=0&&size_t(n)<entries.size())entries[size_t(n)].folder.revealToUser();};setSize(850,460);reload(*this);
    }
-   void describe(){auto n=choice.getSelectedId()-1;bool valid=n>=0&&size_t(n)<entries.size();verify.setEnabled(valid);reveal.setEnabled(valid);inspect.setEnabled(valid);if(!valid){details.setText("No original selected.",false);return;}auto& a=entries[size_t(n)].original;
+   void describe(){auto n=choice.getSelectedId()-1;bool valid=n>=0&&size_t(n)<entries.size();verify.setEnabled(valid);reveal.setEnabled(valid);inspect.setEnabled(valid);restore.setEnabled(valid);if(!valid){details.setText("No original selected.",false);return;}auto& a=entries[size_t(n)].original;
     details.setText("ORIGINAL / protected from editing by ORION\n"+juce::String(a.title)+"\nSource: "+juce::String(a.source)+"\nImported: "+juce::String(a.date)+"\n"+juce::String(int(a.rate))+" Hz / "+juce::String(int(a.bits))+" bit / "+juce::String(int(a.channels))+" channel(s)\n"+juce::String(double(a.frames)/a.rate,2)+" seconds\nFingerprint: "+juce::String(a.asset)+"\n\nVerification is explicit. No restoration or gain changes are applied.",false);
    }
-   void resized()override{auto r=getLocalBounds().reduced(12);heading.setBounds(r.removeFromTop(36));choice.setBounds(r.removeFromTop(36).reduced(2));status.setBounds(r.removeFromBottom(40));auto row=r.removeFromBottom(38);int n=7;for(auto* b:{&add,&verify,&refresh,&reveal,&cd,&vinyl,&inspect})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(2));details.setBounds(r.reduced(2));}
+   void resized()override{auto r=getLocalBounds().reduced(12);heading.setBounds(r.removeFromTop(36));choice.setBounds(r.removeFromTop(36).reduced(2));status.setBounds(r.removeFromBottom(40));auto row=r.removeFromBottom(38);int n=8;for(auto* b:{&add,&verify,&refresh,&reveal,&cd,&vinyl,&inspect,&restore})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(2));details.setBounds(r.reduced(2));}
   };
   auto panel=std::make_unique<Panel>(root.getFullPathName(),[root](Panel& p){try{
    p.entries.clear();p.choice.clear(juce::dontSendNotification);size_t invalid=0,seen=0;bool capped=false;
@@ -2969,6 +2983,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    safe->chooser=std::make_unique<juce::FileChooser>("Choose original PCM WAV",juce::File::getSpecialLocation(juce::File::userMusicDirectory),"*.wav");safe->chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe,root,p](const juce::FileChooser& f){if(!safe||!p||!f.getResult().existsAsFile())return;try{safe->importArchiveOriginal(root,f.getResult());p->reload(*p);p->status.setText("Byte-identical original copied and verified.",juce::dontSendNotification);}catch(const std::exception& e){p->status.setText(juce::String(e.what()),juce::dontSendNotification);}});
   },[safe](const ArchiveEntry& e){if(!safe||!safe->archiveIdle())throw std::runtime_error("Stop transport before verification");auto path=orion::verifyArchiveOriginal(fsPath(e.folder),e.original);verifyOriginalFormat(juce::File(juce::String(path.u8string())),e.original);});
   auto panelSafe=juce::Component::SafePointer<Panel>(panel.get());panel->inspect.onClick=[safe,panelSafe]{if(!safe||!panelSafe)return;try{int n=panelSafe->choice.getSelectedId()-1;if(n>=0&&size_t(n)<panelSafe->entries.size())safe->showArchiveInspection(panelSafe->entries[size_t(n)]);}catch(const std::exception& e){panelSafe->status.setText(juce::String(e.what()),juce::dontSendNotification);}};
+  panel->restore.onClick=[safe,panelSafe]{if(!safe||!panelSafe)return;try{int n=panelSafe->choice.getSelectedId()-1;if(n>=0&&size_t(n)<panelSafe->entries.size())safe->showArchiveRestoration(panelSafe->entries[size_t(n)]);}catch(const std::exception& e){panelSafe->status.setText(juce::String(e.what()),juce::dontSendNotification);}};
   panel->vinyl.onClick=[safe,root]{if(safe&&safe->archiveIdle())safe->showVinylDesk(root);};
   #if JUCE_USE_CDREADER && JUCE_WINDOWS
    panel->cd.onClick=[safe,root]{if(!safe||!safe->archiveIdle())return;juce::DialogWindow::LaunchOptions cdOptions;cdOptions.content.setOwned(new orion::CdArchivePanel(root,[safe]{return safe&&safe->archiveIdle();}));cdOptions.dialogTitle="ORION / Audio CD extraction";cdOptions.dialogBackgroundColour=juce::Colour(0xff181e1c);cdOptions.escapeKeyTriggersCloseButton=true;cdOptions.useNativeTitleBar=true;cdOptions.resizable=true;cdOptions.launchAsync();};
