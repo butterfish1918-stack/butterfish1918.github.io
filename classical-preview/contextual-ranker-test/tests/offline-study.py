@@ -90,7 +90,7 @@ with sync_playwright() as p:
         pinned=saved()
         assert {k:v for k,v in pinned.items() if k!='offlineStudyPins'}=={k:v for k,v in before.items() if k!='offlineStudyPins'}
         assert not any('example.invalid' in u for u in requested)
-        assert pp.evaluate("async()=>{const c=await caches.open('contextual-ranker-test-shell-v17-contextual-ranker');return (await c.keys()).length;}")==10
+        assert pp.evaluate("async()=>{const c=await caches.open('contextual-ranker-test-shell-v17-contextual-ranker');return (await c.keys()).length;}")==11
         pb('Unpin offline study').click()
         assert saved()==before
         pb('Pin for offline study').click()

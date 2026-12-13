@@ -1020,7 +1020,7 @@ jobs:
               ob('Check offline status').click()
               expect(offline_page.get_by_text('Offline shell ready.',exact=True)).to_be_visible(timeout=30000)
               assert offline_page.evaluate("async()=>{const r=await navigator.serviceWorker.getRegistration();return r.scope.endsWith('/classical-preview/contextual-ranker-test/');}")
-              assert offline_page.evaluate("async()=>{const c=await caches.open('contextual-ranker-test-shell-v17-contextual-ranker');return (await c.keys()).length;}")==10
+              assert offline_page.evaluate("async()=>{const c=await caches.open('contextual-ranker-test-shell-v17-contextual-ranker');return (await c.keys()).length;}")==11
               offline_context.set_offline(True)
               offline_page.reload(wait_until='domcontentloaded')
               expect(ob('Classical Desk')).to_be_visible(timeout=30000)
