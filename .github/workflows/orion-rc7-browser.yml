@@ -1,0 +1,28 @@
+name: ORION RC7 browser acceptance
+on:
+  push:
+    branches: [orion/audio-editing-slice4]
+    paths:
+      - 'orion-studio/index.html'
+      - 'orion-studio/tests/**'
+      - '.github/workflows/orion-rc7-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  chromium:
+    if: github.ref == 'refs/heads/orion/audio-editing-slice4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned browser test runner
+        working-directory: orion-studio/tests
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Exercise graphical composition controls
+        run: node orion-studio/tests/rc7-browser.cjs
