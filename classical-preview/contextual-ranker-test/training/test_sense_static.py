@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from sense_static import DIM,WINDOWS,dense_features,build_table,vocabulary
+from sense_static import DIM,WINDOWS,dense_features,build_table,vocabulary,mixed_labels
 
 class Tokenizer:
     unk_token="[UNK]"
@@ -17,6 +17,15 @@ class StaticTests(unittest.TestCase):
         self.assertEqual(x[len(WINDOWS)*(DIM+1)],2)
         self.assertTrue(np.isfinite(dense_features("打","<打>丙",table,np)).all())
         self.assertEqual(dense_features("打","<打>又<打>",table,np).sum(),0)
+    def test_mixed_supervision(self):
+        rows=[{"word":"甲","text":"他<甲>乙","gold":"a"},{"word":"甲","text":"他<甲>丙","gold":"b"}]
+        targets={("甲","他<甲>乙"):{"a":.6,"b":.4}}
+        src,labels,weights=mixed_labels(rows,targets,.5)
+        self.assertEqual(src,[0,0,1])
+        self.assertEqual(labels,["a","b","b"])
+        np.testing.assert_allclose(weights,[.8,.2,1.])
+        self.assertEqual(mixed_labels(rows,targets,0),([0,1],["a","b"],[1.,1.]))
+        with self.assertRaises(ValueError):mixed_labels(rows,{("甲","他<甲>乙"):{"unknown":1.}},.5)
     def test_table(self):
         chars=[chr(0x4e00+i) for i in range(64)]
         tok=Tokenizer(chars)
