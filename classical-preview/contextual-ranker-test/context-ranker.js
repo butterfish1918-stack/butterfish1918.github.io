@@ -9,11 +9,12 @@
   return {terms,ids,prefix};
  }
  function clause(text,range){let start=range.start,end=range.end;while(start>0&&!delimiter.test(text[start-1]))start--;while(end<text.length&&!delimiter.test(text[end]))end++;return {start,end};}
- function profileMatch(p,text,r){
+ function profileMatch(p,text,r,opts={}){
   const c=clause(text,r),left=text.slice(c.start,r.start),right=text.slice(r.end,c.end+(c.end<text.length?1:0));
   const l=p.left?left.match(new RegExp(p.left,'u')):null,rr=p.right?right.match(new RegExp(p.right,'u')):null;
   if(p.left&&!l||p.right&&!rr)return null;
   const spans=[];if(l?.[0])spans.push(exactSpan(text,c.start+l.index,c.start+l.index+l[0].length,'preceding cue'));if(rr?.[0])spans.push(exactSpan(text,r.end+rr.index,r.end+rr.index+rr[0].length,'following cue'));
+  if(p.adjacent){const neighbor=opts.adjacent?.[p.adjacent.side];if(!neighbor?.text)return null;const hit=neighbor.text.match(new RegExp(p.adjacent.pattern,'u'));if(!hit?.[0])return null;spans.push({...exactSpan(neighbor.text,hit.index,hit.index+hit[0].length,'adjacent '+p.adjacent.side+' cue'),segment:p.adjacent.side,documentId:neighbor.documentId||''});}
   if(!spans.length)return null;
   return {key:p.key,weight:p.weight,evidence:spans,source:p.source,kind:p.kind};
  }
@@ -29,7 +30,7 @@
   if(!r||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end>text.length||r.start>=r.end)return {status:'ordinary',senses:[],grammar:[],boundaries:[]};
   const term=norm(text.slice(r.start,r.end)),c=clause(text,r),exact=index.terms.get(term)||[],grammar=grammarMatches(pack,text,r,!!opts.whole);
   const profiles=(pack.profiles||[]).filter(p=>norm(p.term)===term);
-  const senses=exact.map((e,i)=>{const hits=profiles.filter(p=>p.id===e.id).map(p=>profileMatch(p,text,r)).filter(Boolean);let score=0;const keys=new Set(),spans=[];for(const h of hits){const signature=h.evidence.map(s=>s.start+':'+s.end).join(',');if(keys.has(signature))continue;keys.add(signature);score+=h.weight;spans.push(...h.evidence);}
+  const senses=exact.map((e,i)=>{const hits=profiles.filter(p=>p.id===e.id).map(p=>profileMatch(p,text,r,opts)).filter(Boolean);let score=0;const keys=new Set(),spans=[];for(const h of hits){const signature=h.evidence.map(s=>(s.segment||'current')+':'+s.start+':'+s.end).join(',');if(keys.has(signature))continue;keys.add(signature);score+=h.weight;spans.push(...h.evidence);}
    // Grammar-to-sense support: only already installed IDs and same selected occurrence.
    const link={'use-le-event':'m-le-aspect','use-le-change':'m-le-change','use-ba-result':'m-ba','use-bei-agent':'m-bei','use-de-noun':'m-de-noun','use-de-degree':'m-de-degree','use-guo-experience':'cn-1970','use-zai-repeat':'m-zai'};
    const gm=grammar.find(m=>link[m.use.id]===e.id&&!m.confidence.startsWith('Ambiguous')&&m.spans.some(s=>s.start===r.start&&s.end===r.end));
@@ -41,7 +42,7 @@
   const baseGate=!!baseTop&&baseTop.score>=3&&baseTop.score-(baseSecond?.score||0)>=2;
   if(opts.adaptation){for(const s of supported){const comparable=(opts.feedback||[]).filter(f=>f.packId===pack.packId&&f.term===term&&f.kind==='sense'&&f.status==='corrected'&&f.replacement===s.id&&s.profiles.some(p=>f.profiles?.includes(p)));const unique=new Set(comparable.map(f=>f.sourceKey));const conflicts=(opts.feedback||[]).some(f=>f.packId===pack.packId&&f.term===term&&f.kind==='sense'&&f.status==='corrected'&&f.replacement!==s.id&&s.profiles.some(p=>f.profiles?.includes(p)));if(unique.size>=2&&!conflicts)s.adjustment=.25;}senses.sort((a,b)=>(b.score+(b.adjustment||0))-(a.score+(a.adjustment||0))||a.order-b.order);}
   const boundaries=[];
-  for(let start=Math.max(c.start,r.start-6);start<=r.start;start++){for(let end=r.end;end<=Math.min(c.end,start+12,r.end+6);end++){if(start===r.start&&end===r.end)continue;const t=norm(text.slice(start,end));if(!index.terms.has(t))continue;const es=index.terms.get(t);boundaries.push({...exactSpan(text,start,end,'Possible word boundary'),ids:es.slice(0,12).map(e=>e.id),count:es.length});}}
+  for(let start=Math.max(c.start,r.start-6);start<=r.start;start++){for(let end=start+1;end<=Math.min(c.end,start+12,r.end+6);end++){const t=norm(text.slice(start,end));if(!index.prefix.has(t)&&!index.terms.has(t))break;if(end<r.end||start===r.start&&end===r.end||!index.terms.has(t))continue;const es=index.terms.get(t);boundaries.push({...exactSpan(text,start,end,'Possible word boundary'),ids:es.slice(0,12).map(e=>e.id),count:es.length});}}
   boundaries.sort((a,b)=>(b.end-b.start)-(a.end-a.start)||a.start-b.start);
   const ambiguousGrammar=grammar.some(m=>m.confidence.startsWith('Ambiguous'));
   const status=ambiguousGrammar&&!opts.whole?'ambiguous':baseGate&&senses[0]?.id===baseTop?.id?'supported':supported.length>1?'alternatives':exact.length?'ordinary':'missing';

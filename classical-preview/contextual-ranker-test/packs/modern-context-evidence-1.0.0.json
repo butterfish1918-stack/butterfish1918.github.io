@@ -731,6 +731,30 @@
       "weight": 3,
       "kind": "reviewed editorial slot/collocation",
       "source": "Chinese Notes pinned sense cn-30030; original editorial context rule"
+    },
+    {
+      "key": "m-adj-1",
+      "term": "行",
+      "id": "cn-11500",
+      "left": "^$",
+      "right": "^[。！!？?]?$",
+      "adjacent": {
+        "side": "previous",
+        "pattern": "(?:可以吗|行不行|能不能[^。！？]*)(?:[？?。]|$)"
+      },
+      "weight": 2,
+      "kind": "adjacent dialogue cue (weak; cannot alone assert a reading)",
+      "source": "Chinese Notes cn-11500; original editorial cue"
+    },
+    {
+      "key": "m-adj-2",
+      "term": "会",
+      "id": "cn-567",
+      "left": null,
+      "right": "^(?:游泳|唱歌|说|写|骑|开车|弹琴|做饭)",
+      "weight": 3,
+      "kind": "reviewed editorial slot/collocation",
+      "source": "Chinese Notes cn-567; learned ability"
     }
   ],
   "grammar": {

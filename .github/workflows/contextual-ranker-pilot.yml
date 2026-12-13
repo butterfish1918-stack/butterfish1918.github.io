@@ -16,3 +16,5 @@ jobs:
           test "$(git hash-object /tmp/contextual-dictionary.tsv)" = 1960bb42d707939f42c0fc6e8bc96270cead4340
       - name: Frozen baseline benchmark
         run: CLASSICAL_DICTIONARY_TSV=/tmp/contextual-dictionary.tsv node classical-preview/contextual-ranker-test/tests/baseline.mjs
+      - name: Evaluate frozen holdout and separate feedback replay
+        run: CLASSICAL_DICTIONARY_TSV=/tmp/contextual-dictionary.tsv node classical-preview/contextual-ranker-test/tests/evaluate.mjs
