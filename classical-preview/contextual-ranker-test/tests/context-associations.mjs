@@ -40,16 +40,16 @@ export function rankContext(model,tokens,i,candidates){
   return {word:w,count:e.count,score,matched};
  }).sort((a,b)=>b.score-a.score||b.count-a.count||a.word.localeCompare(b.word));
 }
-export function evaluateAssociations(model,rows,{limit=3000}={}){
+export function evaluateAssociations(model,rows,{limit=3000,candidateModel=model}={}){
  const byTag=new Map();
- for(const [w,e] of model.forms)if(e.count>=3)for(const [tag,n] of e.tags){
+ for(const [w,e] of candidateModel.forms)if(e.count>=3)for(const [tag,n] of e.tags){
   if(n<2)continue;const a=byTag.get(tag)||[];a.push({w,count:e.count});byTag.set(tag,a);
  }
  for(const a of byTag.values())a.sort((a,b)=>a.count-b.count||a.w.localeCompare(b.w));
  let eligible=0,evaluated=0,frequencyCorrect=0,contextCorrect=0,contextTop3=0,withRepeatedCue=0,reciprocalRank=0;
  for(const row of rows)for(let i=0;i<row.tokens.length;i++){
   if(evaluated>=limit)break;
-  const w=word(row.tokens[i]),e=model.forms.get(w),tag=row.tokens[i].pos;
+  const w=word(row.tokens[i]),e=candidateModel.forms.get(w),tag=row.tokens[i].pos;
   if(!w||!e||e.count<3||!context(row.tokens,i).length)continue;
   eligible++;
   // Oracle gold POS restricts the distractors. This is a cloze diagnostic, not real lookup.
@@ -59,9 +59,10 @@ export function evaluateAssociations(model,rows,{limit=3000}={}){
   const alternatives=Array.from({length:9},(_,j)=>pool[Math.floor(j*pool.length/9)].w);
   const candidates=[w,...alternatives];
   const ranked=rankContext(model,row.tokens,i,candidates);
+  if(ranked.length!==10)throw Error('Candidate missing from evaluation model');
   const freq=[...ranked].sort((a,b)=>b.count-a.count||a.word.localeCompare(b.word));
   const r=ranked.findIndex(x=>x.word===w);
   evaluated++;frequencyCorrect+=Number(freq[0].word===w);contextCorrect+=Number(r===0);contextTop3+=Number(r<3);reciprocalRank+=1/(r+1);withRepeatedCue+=Number(ranked[0].matched>0);
  }
- return {eligible,evaluated,frequencyCorrect,contextCorrect,contextTop3,withRepeatedCue,frequencyAccuracy:evaluated?frequencyCorrect/evaluated:null,contextAccuracy:evaluated?contextCorrect/evaluated:null,mrr:evaluated?reciprocalRank/evaluated:null,scope:'10-way artificial word cloze; gold segmentation and POS; no dictionary sense labels'};
+ return {eligible,evaluated,frequencyCorrect,contextCorrect,contextTop3,withRepeatedCue,frequencyAccuracy:evaluated?frequencyCorrect/evaluated:null,contextAccuracy:evaluated?contextCorrect/evaluated:null,mrr:evaluated?reciprocalRank/evaluated:null,candidateVocabulary:candidateModel.forms.size,scope:'10-way artificial word cloze; gold segmentation and POS; no dictionary sense labels'};
 }
