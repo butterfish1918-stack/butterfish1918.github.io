@@ -106,3 +106,9 @@ The conservative internal print/mix gate covers any uncommitted external MIDI ro
 | P14 | Open portable package, new project, recovery or native-only rack | No stale folder reuse; first full folder save requires selection |
 
 Save session writes a new verified timestamped manifest, not an in-place overwrite. Save as copies referenced managed assets, not arbitrary unreferenced raw recordings. Portable-package export remains a separate command. Unsaved-change detection is still conservative; no clean-state claim is made. All procedures require real Windows acceptance.
+
+| P15 | Save two snapshots in one folder, save another portable project, restart and open Project browser | One entry per folder and package; last-used snapshot selected; earlier versions available |
+| P16 | Move/delete a recent project or its last snapshot | Missing entry visible; no implicit latest selection; Browse files remains available |
+| P17 | Open selected recent project or recovery after unsaved edits; cancel save/discard prompt | Current project remains open; selected file not loaded |
+
+Recent history is machine-local, bounded to 24 projects and 200 visible snapshots per folder; it is not an asset inventory. Only confirmed saves and successful project restores update recents. Missing or invalid recent-list metadata must not block project save or open. Project names are folder/package names; custom project titles remain a future improvement.
