@@ -30,7 +30,7 @@ def compile_static(word,index,clf,cap,np):
         rows.append({"scale":scale,"intercept":float(bias),"weights":[p for p in weights if p[1]]})
     return {"word":word,"classes":[str(x) for x in clf.classes_],"features":[str(index.names[i]) for i in used],"rows":rows}
 
-def add_static(stats,word,index,clf,z,examples,reference,np):
+def add_static(stats,word,index,clf,z,examples,reference,np,fixtures=None):
     original=np.argmax(reference,axis=1)
     for s in stats:
         entry=compile_static(word,index,clf,s["cap"],np)
@@ -39,6 +39,8 @@ def add_static(stats,word,index,clf,z,examples,reference,np):
         active={index.vocabulary_[entry["features"][i]] for row in entry["rows"] for i,q in row["weights"] if q}
         for j,r in enumerate(examples):
             order=np.argsort(-probs[j],kind="stable");best,second=order[:2]
+            if fixtures is not None and s["cap"]==1024:
+                fixtures.append({"word":word,"text":r["text"],"gold":r["gold"],"probabilities":[[entry["classes"][k],float(probs[j,k])] for k in order]})
             ok=entry["classes"][best]==r["gold"]
             s["covered"]+=1;s["correct"]+=int(ok)
             s["referenceAgreement"]+=int(best==original[j])
@@ -48,13 +50,17 @@ def add_static(stats,word,index,clf,z,examples,reference,np):
             for m,g in s["gates"].items():
                 if margin>=float(m):g["asserted"]+=1;g["correct"]+=int(ok)
 
-def finalize_static(stats,n,chars,q,scale):
+def finalize_static(stats,n,chars,q,scale,export_dir=None):
     table={"characters":chars,"dimensions":int(q.shape[1]),"scale":scale,"int8Base64":base64.b64encode(q.tobytes()).decode("ascii")}
     for s in stats:
         words=s.pop("words")
         artifact={"format":"athenaeum-static-student-research","schema":1,"inventory":"CWN 2.0","assertionsEnabled":False,
                   "lexicalCap":s["cap"],"teacherMix":.25,"denseScale":1.,"windows":[3,8,24],"table":table,"words":words}
         raw=json.dumps(artifact,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode()
+        if export_dir is not None and s["cap"]==1024:
+            from pathlib import Path
+            directory=Path(export_dir);directory.mkdir(parents=True,exist_ok=True)
+            (directory/"model.json").write_bytes(raw)
         s["jsonBytes"]=len(raw);s["gzipBytes"]=len(gzip.compress(raw,mtime=0))
         s["tableBytes"]=q.nbytes
         s["nonzeroWeights"]=sum(len(row["weights"]) for w in words for row in w["rows"])
