@@ -1694,12 +1694,54 @@ const ArchiveDesk=({data,persist,onRestore})=>{
  {candidate&&<div style={{border:'1px solid #57534e',padding:12,marginTop:12}}><h4>Replacement preview</h4>{archiveCounts(candidate).map(([label,n])=><p key={label}>{label}: {n}</p>)}<label style={{display:'block'}}><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> Replace the current Classical archive with this backup.</label><ClassicalButton disabled={!confirmed||busy} onClick={restore}>Restore validated archive</ClassicalButton></div>}
  <h3>Recovery copy</h3><p>The recovery copy contains the saved archive immediately before the last successful or attempted replacement. Download it for a durable backup; it can be validated and restored like any other archive. Invalid original data can be downloaded for manual recovery.</p>
  <div style={{display:'flex',flexWrap:'wrap',gap:8}}><ClassicalButton disabled={prior()===null} onClick={()=>classicalDownload(prior()||'','athenaeum-classical-pre-restore.json')}>Download previous saved archive</ClassicalButton><ClassicalButton disabled={prior()===null} onClick={()=>{const text=prior()||'';stage(text);inspect(text);}}>Validate previous saved archive</ClassicalButton><ClassicalButton onClick={()=>{try{const original=localStorage.getItem(CLASSICAL_KEY);if(original===null){setStatus('No saved archive exists.');return;}classicalDownload(original,'athenaeum-classical-raw.json');}catch{setStatus('Browser storage could not be read.');}}}>Download raw saved archive</ClassicalButton></div>
- <h3>Reading preferences</h3><label>Chinese reading size<select aria-label="Chinese reading size" style={classicalField} value={prefs.font} onChange={e=>persist({readingPreferences:{...prefs,font:e.target.value}})}><option value="small">Small</option><option value="standard">Standard</option><option value="large">Large</option></select></label><label><input type="checkbox" checked={prefs.compact} onChange={e=>persist({readingPreferences:{...prefs,compact:e.target.checked}})}/> Compact workspace navigation</label>
+ <OfflineControls/><h3>Reading preferences</h3><label>Chinese reading size<select aria-label="Chinese reading size" style={classicalField} value={prefs.font} onChange={e=>persist({readingPreferences:{...prefs,font:e.target.value}})}><option value="small">Small</option><option value="standard">Standard</option><option value="large">Large</option></select></label><label><input type="checkbox" checked={prefs.compact} onChange={e=>persist({readingPreferences:{...prefs,compact:e.target.checked}})}/> Compact workspace navigation</label>
  {status&&<p role="status">{status}</p>}</section>;
 };
 
 /* v0.9 release preparation: local help with an explicit distinction between
    research exposure, practice results and historical verification. */
+
+/* Offline installation is opt-in and scoped to the preview. Static resources
+   only; the research archive remains in localStorage, never in Cache Storage. */
+const OFFLINE_CACHE='classical-preview-shell-v091';
+const offlineScope=()=>new URL('./',window.location.href).href;
+const offlineAssets=()=>['./index.html','./src/App.jsx','../vendor/react.development.js','../vendor/react-dom.development.js','../vendor/babel.min.js','../vendor/lucide.js','../icons/pain-icon.svg'].map(p=>new URL(p,offlineScope()).href);
+const offlineSupported=()=>window.isSecureContext&&'serviceWorker' in navigator&&'caches' in window;
+const OfflineControls=()=>{
+ const [status,setStatus]=useState('Checking offline availability…'),[busy,setBusy]=useState(false),[installed,setInstalled]=useState(false);
+ const refresh=async()=>{
+  if(!offlineSupported()){setStatus('Offline installation unavailable in this browser or insecure context.');return;}
+  try{
+   const reg=await navigator.serviceWorker.getRegistration(offlineScope());
+   const own=reg?.scope===offlineScope()&&reg.active?.scriptURL===new URL('./offline-worker.js',offlineScope()).href;
+   const cache=await caches.has(OFFLINE_CACHE)?await caches.open(OFFLINE_CACHE):null;
+   const complete=cache&&(await Promise.all(offlineAssets().map(u=>cache.match(u)))).every(Boolean);
+   setInstalled(!!own);
+   setStatus(own&&complete?(navigator.serviceWorker.controller?.scriptURL===reg.active.scriptURL?'Offline shell ready.':'Offline shell cached; reload this preview to activate it.'):'Offline shell not ready. Install while connected.');
+  }catch{setStatus('Could not check offline availability.');}
+ };
+ useEffect(()=>{refresh();const listener=()=>refresh();navigator.serviceWorker?.addEventListener('controllerchange',listener);window.addEventListener('focus',listener);return()=>{navigator.serviceWorker?.removeEventListener('controllerchange',listener);window.removeEventListener('focus',listener);};},[]);
+ const enable=async()=>{
+  if(!offlineSupported()||busy)return;setBusy(true);setStatus('Installing local application shell…');
+  try{
+   const reg=await navigator.serviceWorker.register('./offline-worker.js',{scope:'./'});
+   const worker=reg.installing||reg.waiting||reg.active;
+   if(worker&&worker.state!=='activated'&&worker.state!=='installed')await new Promise((resolve,reject)=>{
+    const check=()=>{if(['activated','installed'].includes(worker.state)){worker.removeEventListener('statechange',check);resolve();}else if(worker.state==='redundant'){worker.removeEventListener('statechange',check);reject(Error('Offline installation failed'));}};
+    worker.addEventListener('statechange',check);check();
+   });
+   if(reg.waiting){setStatus('Updated shell waiting. Close other preview tabs and reopen to activate.');setInstalled(true);return;}
+   if(!(await caches.has(OFFLINE_CACHE))){throw Error('Offline shell missing');}
+   const cache=await caches.open(OFFLINE_CACHE);
+   if(!(await Promise.all(offlineAssets().map(u=>cache.match(u)))).every(Boolean))await cache.addAll(offlineAssets().map(u=>new Request(u,{cache:'reload'})));
+   await refresh();
+  }catch{setStatus('Offline installation failed. Reconnect and try again.');}finally{setBusy(false);}
+ };
+ const remove=async()=>{
+  setBusy(true);try{const reg=await navigator.serviceWorker.getRegistration(offlineScope());if(reg?.scope===offlineScope())await reg.unregister();for(const key of await caches.keys())if(key.startsWith('classical-preview-shell-'))await caches.delete(key);setInstalled(false);setStatus('Offline shell removed. Reload while online. Research data has not been changed.');}catch{setStatus('Could not remove offline shell.');}finally{setBusy(false);}
+ };
+ return <section><h3>Offline application shell</h3><p>Install while connected to retain the preview interface and built-in readings for offline reload. External dictionaries, source links, remote fonts and cloud services are not cached. The browser or another application on this origin may evict cached files; keep separate research backups.</p><p role="status">{status}</p><div style={{display:'flex',flexWrap:'wrap',gap:8}}><ClassicalButton disabled={busy||!offlineSupported()} onClick={enable}>Install or repair offline shell</ClassicalButton><ClassicalButton disabled={busy||!installed} onClick={remove}>Remove offline shell</ClassicalButton><ClassicalButton disabled={busy} onClick={refresh}>Check offline status</ClassicalButton></div></section>;
+};
 const CLASSICAL_GUIDE=[
  ['Start learning','Use Guided reading to record a first interpretation, reveal optional assistance and save a construction. PAIN offers transfer practice, historical review and contextual vocabulary.'],
  ['Study progressively','Curriculum provides six learning cycles. Adaptive study uses selected-answer grammar drills and self-assessments to suggest practice. A completed cycle or correct drill is not proof of mastery.'],
@@ -1708,7 +1750,7 @@ const CLASSICAL_GUIDE=[
  ['Protect research data','Manage → Archive and preferences exports all local Classical records as JSON. Download regularly and store securely. Backups are not encrypted by the application. Restoration replaces rather than merges the archive; a pre-restore recovery copy is kept locally when storage permits.'],
  ['Use another device','Download a backup on the first device, transfer it securely, validate and restore it on the second. There is no automatic Classical cloud synchronization. Do not use two tabs for simultaneous editing; conflict detection can pause stale saves but does not provide transactional multi-tab locking.'],
  ['Recover a damaged archive','If startup validation fails, existing saved bytes are retained and saving is paused. Download the raw saved archive before attempting repair or restoring a validated backup. On-screen notes may also be exported.'],
- ['Current limitations','The corpus and curated glossaries are small, historical assessments are self-reported, and fixed review intervals are provisional. Offline reload, browser-specific speech playback and screen-reader compatibility are not yet fully verified.']
+ ['Current limitations','The corpus and curated glossaries are small, historical assessments are self-reported, and fixed review intervals are provisional. Offline shell installation is optional. External resources still require a connection. Browser-specific speech playback and screen-reader compatibility are not yet fully verified.']
 ];
 const ClassicalHelp=()=> <section style={classicalCard}><h2>Classical Desk user guide</h2><p>Release preparation · v0.9 · Local preview</p>{CLASSICAL_GUIDE.map(([heading,body])=><section key={heading}><h3>{heading}</h3><p>{body}</p></section>)}<ClassicalButton onClick={()=>classicalDownload(['CLASSICAL DESK — USER GUIDE',...CLASSICAL_GUIDE.flatMap(([heading,body])=>['',heading,body])].join('\n'),'classical-desk-user-guide.txt')}>Download user guide (.txt)</ClassicalButton></section>;
 const CLASSICAL_NAV_GROUPS=[
@@ -1748,6 +1790,8 @@ const ClassicalDesk = ({view,navigate}) => {
     const [audioStatus,setAudioStatus] = useState('');
     const [panel,setPanel]=useState('main');
     const [libraryTarget,setLibraryTarget]=useState('');
+    const workspaceContent=useRef(null);
+    const focusWorkspace=()=>workspaceContent.current?.focus();
     const speech = useRef(null);
     useEffect(() => () => {if (speech.current) window.speechSynthesis?.cancel();},[]);
     const persist = patch => {
@@ -1798,7 +1842,7 @@ const ClassicalDesk = ({view,navigate}) => {
     const exportCustom=()=>classicalDownload([custom.title,'Source: '+custom.source,'Status: learner-supplied; not independently verified.','','TRANSCRIPTION (as entered)',custom.text,'','MANUAL ANNOTATIONS','Hint 1: '+custom.hint1,'Hint 2: '+custom.hint2,'','INITIAL READING',custom.attempt||'(not yet attempted)'].join('\n'),'classical-passage.txt');
     const toggleHint=i=>persist({hints:data.hints.includes(i)?data.hints.filter(x=>x!==i):[...data.hints,i]});
     const review=view==='classical-review';
-    return <main aria-label={review?'Classical review':'Classical Desk'} style={{width:'100%',maxWidth:panel==='scholar'?1320:850,margin:'0 auto',padding:'clamp(12px, 4vw, 32px)',overflowWrap:'anywhere',lineHeight:1.6}}>
+    return <main className="classical-workspace" aria-label={review?'Classical review':'Classical Desk'} style={{width:'100%',maxWidth:panel==='scholar'?1320:850,margin:'0 auto',padding:'clamp(12px, 4vw, 32px)',overflowWrap:'anywhere',lineHeight:1.6}}>
         <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:16}}>
             <ClassicalButton onClick={()=>navigate(review?'pain':'reader')}>{review?'Back to Mandarin PAIN':'Back to Mandarin reader'}</ClassicalButton>
             <ClassicalButton onClick={()=>navigate(review?'classical-reader':'classical-review')}>{review?'Open Classical Desk':'Open Classical review in PAIN'}</ClassicalButton>
@@ -1807,7 +1851,9 @@ const ClassicalDesk = ({view,navigate}) => {
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
         {conflict&&<div style={{...classicalCard,padding:12}}><ClassicalButton onClick={()=>classicalDownload(JSON.stringify(archiveEnvelope(current.current),null,2),'athenaeum-classical-unsaved.json')}>Download on-screen archive</ClassicalButton> <ClassicalButton onClick={()=>{if(window.confirm('Reload the saved archive? On-screen changes not backed up will be lost.'))window.location.reload();}}>Reload saved archive</ClassicalButton></div>}
+        <button type="button" className="classical-skip" onClick={focusWorkspace}>Skip to workspace content</button>
         <ClassicalNav review={review} panel={panel} compact={readingPrefs(data).compact} onSelect={id=>{setLibraryTarget('');setPanel(id);}}/>
+        <div ref={workspaceContent} tabIndex={-1} role="region" aria-label="Selected workspace content" className="classical-content">
 
         {panel==='help'?<ClassicalHelp/>:panel==='archive'?<ArchiveDesk data={data} persist={persist} onRestore={restoreArchive}/>:panel==='scholar'?<ScholarReader data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
@@ -1877,7 +1923,8 @@ const ClassicalDesk = ({view,navigate}) => {
             </section>
         </>}
         {error && <ClassicalButton onClick={()=>classicalDownload(JSON.stringify(data,null,2),'classical-recovery.json')}>Export Classical recovery notes</ClassicalButton>}
-    </main>;
+    </div>
+        </main>;
 };
 
 const App = () => {
@@ -3981,7 +4028,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.9 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.9.1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
