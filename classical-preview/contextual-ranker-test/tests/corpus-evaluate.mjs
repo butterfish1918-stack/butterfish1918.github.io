@@ -1,0 +1,85 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
+await import('../context-ranker.js');
+const A=globalThis.AthenaRanker;
+const root=new URL('../',import.meta.url);
+const read=p=>fs.readFileSync(new URL(p,root),'utf8');
+const parse=raw=>raw.trim().split(/\r?\n\s*\r?\n/).map(block=>{
+  const rows=block.split(/\r?\n/),id=rows.find(l=>l.startsWith('# sent_id = '))?.slice(12);
+  const tokens=rows.filter(l=>/^\d+\t/.test(l)).map(l=>{const f=l.split('\t');assert.equal(f.length,10);return {form:f[1],pos:f[3]};});
+  assert(id&&tokens.length);
+  return {id,tokens,multiword:rows.some(l=>/^\d+-\d+\t/.test(l))};
+});
+const dir=process.env.UD_CORPUS_DIR;
+assert(dir&&process.env.CLASSICAL_DICTIONARY_TSV,'Missing corpus or dictionary path');
+const split=name=>parse(fs.readFileSync(dir+'/zh_gsdsimp-ud-'+name+'.conllu','utf8'));
+const train=split('train'),dev=split('dev'),test=split('test');
+const punctuation=/^[\p{P}\p{Z}\s]+$/u, hard=/[。！？!?；;\r\n]/u;
+const counts=Object.create(null);
+for(const s of train)for(const t of s.tokens)if(t.pos!=='PUNCT'&&!punctuation.test(t.form)){const k=A.norm(t.form);if(k)counts[k]=(counts[k]||0)+1;}
+const maxCount=Math.max(...Object.values(counts));
+assert(maxCount>0);
+const frequency={format:'athenaeum-word-frequency',schema:1,language:'zh-Hans',source:'UD Chinese GSDSimp r2.18 train only',maxCount,counts};
+const app=read('../contextual-grammar-test/src/App.jsx');
+const a=app.indexOf('const cnSenseSuffix='),b=app.indexOf('const packDownload=',a);
+assert(a>=0&&b>a);
+const dict=new Function(app.slice(a,b).replace(/CN_ATTRIBUTION/g,'"Chinese Notes"')+';return cnDictionaryEntries;')();
+const pack=JSON.parse(read('packs/modern-context-evidence-1.0.1.json'));
+assert.equal(pack.packId,'modern-mandarin-reference');
+const base=JSON.parse(read('../contextual-grammar-test/packs/modern-mandarin-reference-1.0.0.json'));
+const index=A.indexEntries([...base.entries,...dict(fs.readFileSync(process.env.CLASSICAL_DICTIONARY_TSV,'utf8'),true)]);
+const cases=rows=>{
+  const out=[],skips={multiword:0,crossing:0,empty:0,long:0,internalPunctuation:0};
+  for(const s of rows){
+    if(s.multiword){skips.multiword++;continue;}
+    let text='',gold=[];
+    for(const t of s.tokens){const start=text.length;text+=t.form;gold.push({...t,start,end:text.length});}
+    if(gold.some(t=>!punctuation.test(t.form)&&[...t.form].some(c=>punctuation.test(c)))){skips.internalPunctuation++;continue;}
+    if(gold.some(t=>[...t.form].some(h=>hard.test(h))&&[...t.form].length!==1)){skips.crossing++;continue;}
+    let start=0;
+    const add=end=>{
+      const g=gold.filter(t=>t.start>=start&&t.end<=end&&!punctuation.test(t.form));
+      const value=text.slice(start,end);
+      if(!g.length){skips.empty++;start=end;return;}
+      if([...value].length>160){skips.long++;start=end;return;}
+      out.push({id:s.id,text:value,gold:g.map(t=>({...t,start:t.start-start,end:t.end-start})),range:{start:0,end:[...value][0].length}});
+      start=end;
+    };
+    let at=0;for(const c of text){at+=c.length;if(hard.test(c))add(at);}if(start<text.length)add(text.length);
+  }
+  return {out,skips,sentences:rows.length};
+};
+const sets={dev:cases(dev),test:cases(test)};
+const key=t=>t.start+':'+t.end;
+function evaluate(set,weight){
+  const cfg=weight?{...pack,corpusFrequency:{...frequency,weight}}:pack;
+  let correct=0,predicted=0,gold=0,exact=0,oov=0,oovCorrect=0,oracle=0,unknown=0;
+  const started=performance.now();
+  for(const c of set.out){
+    const wanted=new Set(c.gold.map(key));
+    const result=A.segmentation(index,c.text,c.range,cfg);
+    assert.equal(result.status,'candidate-paths',c.id);
+    const spans=p=>p.tokens.filter(t=>t.kind!=='literal').map(key);
+    const p=result.paths[0],got=new Set(spans(p));
+    assert.equal(p.tokens.map(t=>t.text).join(''),c.text);
+    const match=[...got].filter(k=>wanted.has(k)).length;
+    predicted+=got.size;gold+=wanted.size;correct+=match;unknown+=p.unknown;
+    exact+=Number(match===wanted.size&&got.size===wanted.size);
+    oracle+=Number(result.paths.some(p=>{const g=spans(p);return g.length===wanted.size&&g.every(k=>wanted.has(k));}));
+    for(const t of c.gold)if(!index.terms.has(A.norm(t.form))){oov++;oovCorrect+=Number(got.has(key(t)));}
+    // The lexical assertion gate and grammar results must not depend on frequency.
+    const original=A.rank(index,pack,c.text,c.range),experiment=A.rank(index,cfg,c.text,c.range);
+    assert.deepEqual(experiment,original,c.id+' assertion changed');
+  }
+  assert(gold>0&&predicted>0);
+  return {weight,segments:set.out.length,sentences:set.sentences,skips:set.skips,correct,predicted,gold,precision:correct/predicted,recall:correct/gold,f1:2*correct/(predicted+gold),exact,oracle,oov,oovCorrect,unknown,ms:Math.round(performance.now()-started)};
+}
+// Fixed candidate grid; the test set never participates in selection.
+const devResults=[0,.25,.5,.8].map(w=>evaluate(sets.dev,w));
+const best=[...devResults].sort((a,b)=>b.f1-a.f1||a.weight-b.weight)[0];
+const heldoutBaseline=evaluate(sets.test,0);
+const heldoutSelected=best.weight===0?heldoutBaseline:evaluate(sets.test,best.weight);
+const report={source:frequency.source,trainingSentences:train.length,vocabulary:Object.keys(counts).length,maxCount,dev:devResults,selectedWeight:best.weight,test:{baseline:heldoutBaseline,selected:heldoutSelected},scope:'UD word boundaries on reconstructed token-form strings; punctuation excluded; long or incompatible segments reported; no lexical sense or grammar accuracy claim'};
+console.log('CORPUS_EVALUATION '+JSON.stringify(report));
+if(process.env.CORPUS_REPORT)fs.writeFileSync(process.env.CORPUS_REPORT,JSON.stringify(report,null,2)+'\n');
