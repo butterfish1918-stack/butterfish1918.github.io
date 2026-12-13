@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05"]
 permissions:
   contents: read
 jobs:
@@ -477,6 +477,66 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
                   assert not errors, errors
                   print('v0.4.2 curriculum prerequisites, six learning cycles, reflection, reference locators and persistence passed',size,flush=True)
+                  btn('Adaptive study').click()
+                  expect(page.get_by_text('0 scored responses · 0 distinct items',exact=True)).to_be_visible()
+                  btn('Begin diagnostic').click()
+                  expect(btn('Check drill answer')).to_be_disabled()
+                  expect(page.get_by_text('水 is what the child takes; 童 is the actor and 取 the action.',exact=True)).to_have_count(0)
+                  page.get_by_role('radio',name='童',exact=True).check()
+                  btn('Check drill answer').click()
+                  expect(page.get_by_text('Incorrect choice',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Recorded difficulty: subject/object reversal',exact=True)).to_be_visible()
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Adaptive study').click()
+                  btn('Resume active study').click()
+                  expect(page.get_by_text('Incorrect choice',exact=True)).to_be_visible()
+                  btn('Next drill').click()
+                  for i in range(1,6):
+                      page.get_by_role('radio').nth(0).check()
+                      page.get_by_label('Drill confidence',exact=True).select_option('sure')
+                      btn('Check drill answer').click()
+                      btn('Finish study session' if i==5 else 'Next drill').click()
+                  expect(page.get_by_text('6 scored responses · 6 distinct items',exact=True)).to_be_visible()
+                  expect(btn('Diagnostic completed')).to_be_disabled()
+                  expect(page.get_by_text('Recorded error: subject/object reversal (1)',exact=True)).to_be_visible()
+                  btn('Daily study').click()
+                  page.get_by_label('Daily drill limit',exact=True).select_option('3')
+                  btn('Start daily study').click()
+                  for i in range(3):
+                      page.get_by_role('radio').nth(0).check()
+                      btn('Check drill answer').click()
+                      btn('Finish study session' if i==2 else 'Next drill').click()
+                  expect(page.get_by_text('9 scored responses · 9 distinct items',exact=True)).to_be_visible()
+                  btn('Daily study').click()
+                  expect(btn('Daily session completed')).to_be_disabled()
+                  with page.expect_download() as dl:
+                      btn('Export adaptive study record (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'subject/object reversal' in exported and 'First encounter' in exported and 'Curriculum self-assessment: Needs more practice' in exported
+                  check_width(page)
+                  page.evaluate("""(key)=>{const x=JSON.parse(localStorage.getItem(key));x.adaptive.lastDaily='2000-01-01';x.adaptive.history.forEach(h=>{if(h.itemId==='syn1')h.dueAt=Date.now()-1000;});localStorage.setItem(key,JSON.stringify(x));}""",KEY)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Adaptive study').click()
+                  btn('Daily study').click()
+                  btn('Start daily study').click()
+                  expect(page.get_by_text('童取水',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Constructed instructional sentence · difficulty 1 · Repeat encounter',exact=True)).to_be_visible()
+                  page.get_by_role('radio',name='童',exact=True).check()
+                  btn('Check drill answer').click()
+                  btn('Competence profile').click()
+                  expect(page.get_by_text('Recurring error: subject/object reversal (2)',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).adaptive.history.filter(h=>h.itemId==='syn1').map(h=>h.firstEncounter)",KEY)==[True,False]
+                  btn('Daily study').click()
+                  btn('Open scheduled historical reviews').click()
+                  expect(page.get_by_role('heading',name='Scheduled historical reviews',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).curriculum.clause.rating",KEY)=='Needs more practice'
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.5 diagnostic, objective feedback, adaptive daily queue, recurring errors, repeat tracking and integration passed',size,flush=True)
                   context.close()
               browser.close()
           PY
