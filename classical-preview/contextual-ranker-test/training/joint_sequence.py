@@ -68,7 +68,7 @@ def evaluate(net,data,ids,torch,tag_enabled):
     if tag_enabled:report.update({"goldTagged":gold_tagged,"goldTagCorrect":gold_tag_correct,"goldBoundaryTagAccuracy":gold_tag_correct/gold_tagged,"predictedTagged":pred_tagged,"alignedTagged":aligned_tagged,"jointCorrect":joint,"alignedTagAccuracy":joint/aligned_tagged if aligned_tagged else None,"jointF1":2*joint/(pred_tagged+gold_tagged)})
     return report
 
-def run(train,dev,ids,initial,torch,weight):
+def run(train,dev,ids,initial,torch,weight,export_dir=None):
     from torch import nn
     from torch.nn.utils.rnn import pack_padded_sequence,pad_packed_sequence
     class Net(nn.Module):
@@ -109,6 +109,9 @@ def run(train,dev,ids,initial,torch,weight):
             loss.backward();nn.utils.clip_grad_norm_(net.parameters(),5.);optimizer.step()
         print("JOINT_EPOCH",weight,epoch,flush=True)
         if epoch in (3,6):results.append({"epoch":epoch,**evaluate(net,dev,ids,torch,weight>0)})
+    if export_dir:
+        from joint_export import export_joint
+        export_joint(net,ids,dev,torch,export_dir)
     return {"tagWeight":weight,"parameterCount":sum(p.numel() for p in net.parameters()),"checkpoints":results}
 
 def main():
@@ -119,6 +122,7 @@ def main():
     from transformers import AutoTokenizer,AutoModel
     p=argparse.ArgumentParser()
     for name in ("train","dev","report"):p.add_argument("--"+name,required=True)
+    p.add_argument("--export-dir")
     a=p.parse_args();train=read_tagged(a.train);dev=read_tagged(a.dev)
     chars=sorted({c for part in train for text,_,_,_ in part for c in text})
     ids={c:i+2 for i,c in enumerate(chars)}
@@ -133,7 +137,7 @@ def main():
     initial=np.random.default_rng(0).normal(0,.1,size=(len(chars)+2,64)).astype(np.float32);initial[0]=0
     for c,x in zip(available,projected):initial[ids[c]]=x
     del encoder
-    report={"format":"athenaeum-joint-bmes-upos-research","schema":1,"sourceHashes":{k:hashlib.sha256(Path(getattr(a,k)).read_bytes()).hexdigest() for k in ("train","dev")},"trainSegments":len(train),"devSegments":len(dev),"tags":TAGS,"results":[run(train,dev,ids,initial,torch,w) for w in (0,.25,1.)],"limitations":["UPOS classification, not grammatical construction interpretation","Known development split, not independent test","Matched architecture, training data and schedule; tag weight is the experimental variable","No export, deployment, or dictionary sense assertion"]}
+    report={"format":"athenaeum-joint-bmes-upos-research","schema":1,"sourceHashes":{k:hashlib.sha256(Path(getattr(a,k)).read_bytes()).hexdigest() for k in ("train","dev")},"trainSegments":len(train),"devSegments":len(dev),"tags":TAGS,"results":[run(train,dev,ids,initial,torch,1.,export_dir=a.export_dir)] if a.export_dir else [run(train,dev,ids,initial,torch,w) for w in (0,.25,1.)],"limitations":["UPOS classification, not grammatical construction interpretation","Known development split, not independent test","Matched architecture, training data and schedule; tag weight is the experimental variable","No export, deployment, or dictionary sense assertion"]}
     Path(a.report).write_text(json.dumps(report)+"\n")
     print("JOINT_SEQUENCE "+json.dumps(report),flush=True)
 if __name__=="__main__":main()
