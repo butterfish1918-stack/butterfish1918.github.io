@@ -141,3 +141,8 @@ Recovery v2 adds source and identity metadata; legacy v1 remains readable and pr
 | P31 | Place invalid or symlink session marker | Marker preserved; startup still usable, detection disabled |
 
 The integrated desktop uses a local active-session marker protected by a lifetime interprocess lock. This indicates abnormal or incomplete shutdown, not a diagnosed crash or proof that recoverable changes exist. Dismissal leaves all checkpoints intact. Native-only preview does not write this marker.
+
+| P32 | Open a recalled session with deferred VSTs and missing assets, then Session / Recall report | Named slots, reasons, asset paths, audio approval, MIDI and destination reported; no state changed |
+| P33 | Copy report or open its existing recovery tools | Report copied locally; selected tool opens after report closes; no automatic replacement |
+
+Recall report checks live referenced paths for presence only. Exact managed fingerprints remain checked during folder-open recovery. It does not continuously rehash audio or inspect archived equipment plugin states. Reopening the original project with its matching VST version is the supported deferred-version resolution path; no automatic migration.
