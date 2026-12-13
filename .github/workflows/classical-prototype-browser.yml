@@ -1,0 +1,125 @@
+name: Classical prototype browser checks
+on:
+  push:
+    branches: ["feature/classical-desk-prototype"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Test actual Pages runner
+        run: |
+          python -m http.server 8765 --bind 127.0.0.1 > /tmp/classical-server.log 2>&1 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          import json, pathlib
+          KEY = 'athenaeum-classical-desk-v1'
+          OLD = 'occult-sinologist-local-v2'
+          GUIDED = '若以省併繁文之故竟除虛擬死罪之條則不獨情法不得其平'
+          TRANSFER = '如謂脫逃堪虞則各省均宜仿照天津保定設立罪犯習藝所'
+          def check_width(page):
+              assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), 'Page overflows viewport'
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              for size in [{'width':1280,'height':900},{'width':390,'height':844}]:
+                  context = browser.new_context(viewport=size, accept_downloads=True, service_workers='block')
+                  page = context.new_page()
+                  errors = []
+                  page.on('pageerror', lambda err: errors.append(str(err)))
+                  page.route('https://fonts.googleapis.com/**', lambda route: route.abort())
+                  page.goto('http://127.0.0.1:8765/')
+                  btn=lambda name: page.get_by_role('button',name=name,exact=True)
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  expect(page.get_by_text('Mo Yan: The Storyteller (Offline Demo)',exact=True)).to_be_visible()
+                  page.get_by_text('Mo Yan: The Storyteller (Offline Demo)',exact=True).click()
+                  expect(page.get_by_text('I am a storyteller.',exact=True)).to_be_visible()
+                  print('Mandarin reader passed',size,flush=True)
+                  btn('PAIN Engine').click()
+                  page.get_by_title('Bulk Import',exact=True).click()
+                  header=['Hanzi','Pinyin','Meaning','Category','Notes','Example (CN)','Example (EN)','Distractors','Nuance Tip','Register','Monolingual Def (CN)']
+                  row=['測試','cè shì','test','Browser test','note','這是測試。','This is a test.','試驗;考試','test nuance','Neutral','檢驗功能']
+                  page.get_by_placeholder('Hanzi | Pinyin | Meaning | Cat | Notes | Ex | ExTrans').fill('\t'.join(header)+'\n'+'\t'.join(row))
+                  expect(btn('Ingest 1 Valid Rows')).to_be_enabled()
+                  btn('Ingest 1 Valid Rows').click()
+                  expect(page.get_by_text('Bulk Import PAIN Set',exact=True)).not_to_be_visible(timeout=20000)
+                  with page.expect_download() as dl:
+                      page.get_by_title('Export PAIN Vocabulary',exact=True).click()
+                  lines=pathlib.Path(dl.value.path()).read_text().splitlines()
+                  assert lines[0].split('\t')==header and row in [x.split('\t') for x in lines[1:]], lines
+                  page.wait_for_function("(key) => JSON.parse(localStorage.getItem(key)||'{}').cards?.some(c=>c.hanzi==='測試')",arg=OLD)
+                  before=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)
+                  print('11-column Mandarin import/export passed',size,flush=True)
+                  btn('Athenaeum').click()
+                  btn('Classical Desk').click()
+                  expect(page.get_by_text(GUIDED,exact=True)).to_be_visible()
+                  expect(btn('Record unaided reading')).to_be_disabled()
+                  expect(btn('Reveal Grammar and omitted subjects')).to_have_count(0)
+                  page.get_by_label('Your initial reading',exact=True).fill('A condition and its consequence.')
+                  btn('Record unaided reading').click()
+                  for hint in ['Editorial punctuation / clause breaks','Grammar and omitted subjects','Modern Mandarin paraphrase and translation']:
+                      btn('Reveal '+hint).click()
+                      expect(btn('Hide '+hint)).to_be_visible()
+                  expect(btn('Play modern Mandarin paraphrase')).to_be_visible()
+                  page.get_by_label('What tripped you up?',exact=True).fill('The subject of 除.')
+                  btn('Save this for another text').click()
+                  expect(page.get_by_text('Saved for Classical review in PAIN. An unseen passage is ready.',exact=True)).to_be_visible()
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('PAIN Engine').click()
+                  btn('Classical review').click()
+                  expect(page.get_by_text(TRANSFER,exact=True)).to_be_visible()
+                  expect(page.get_by_text(GUIDED,exact=True)).to_have_count(0)
+                  expect(page.get_by_text('The subject of 除.',exact=True)).to_have_count(0)
+                  expect(btn('Reveal feedback')).to_be_disabled()
+                  page.get_by_label('Your review attempt',exact=True).fill('If escape is feared, establish workshops.')
+                  btn('Reveal feedback').click()
+                  expect(page.get_by_text(GUIDED,exact=True)).to_be_visible()
+                  expect(page.get_by_text('Review completed (not scored automatically).',exact=True)).to_be_visible()
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('PAIN Engine').click()
+                  btn('Classical review').click()
+                  expect(page.get_by_label('Your review attempt',exact=True)).to_have_value('If escape is feared, establish workshops.')
+                  expect(page.get_by_text('Review completed (not scored automatically).',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).saved.note",KEY)=='The subject of 除.'
+                  print('Cold reading, hints, save, reload, transfer and feedback passed',size,flush=True)
+                  btn('Open Classical Desk').click()
+                  btn('Paste a passage').click()
+                  raw='  臣聞\n國有常法。  '
+                  for label,value in [('Title','My passage'),('Source link or note','My transcription, folio 3'),('Transcription (preserved as entered)',raw),('Manual hint 1','First annotation'),('Manual hint 2','Second annotation')]:
+                      page.get_by_label(label,exact=True).fill(value)
+                  btn('Save passage').click()
+                  expect(page.get_by_role('heading',name='My passage')).to_be_visible()
+                  expect(page.get_by_text('First annotation',exact=True)).to_have_count(0)
+                  page.get_by_label('Your passage reading',exact=True).fill('An initial reading.')
+                  btn('Record passage reading').click()
+                  btn('Reveal manual hint 1').click()
+                  btn('Reveal manual hint 2').click()
+                  expect(page.get_by_text('First annotation',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export passage and notes (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert raw in exported and 'My transcription, folio 3' in exported and 'First annotation' in exported and 'Second annotation' in exported
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).custom.text",KEY)==raw
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  expect(page.get_by_role('heading',name='My passage')).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('Authoring, export, persistence and Mandarin card isolation passed',size,flush=True)
+                  context.close()
+              browser.close()
+          PY
