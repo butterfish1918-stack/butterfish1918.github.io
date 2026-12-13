@@ -146,3 +146,14 @@ The integrated desktop uses a local active-session marker protected by a lifetim
 | P33 | Copy report or open its existing recovery tools | Report copied locally; selected tool opens after report closes; no automatic replacement |
 
 Recall report checks live referenced paths for presence only. Exact managed fingerprints remain checked during folder-open recovery. It does not continuously rehash audio or inspect archived equipment plugin states. Reopening the original project with its matching VST version is the supported deferred-version resolution path; no automatic migration.
+
+## RC6 consolidation acceptance
+
+| ID | Procedure | Expected result |
+|---|---|---|
+| P34 | Edit current project; inspect recovery from project browser or composer; select a checkpoint; cancel | Inspection is read-only; restore invokes save/discard confirmation; cancel retains current session |
+| P35 | Open normal or safe project from composer with unsaved native work | Same full-session save/discard guard as native project opening |
+| P36 | Change selected recovery checkpoint before accepting transition | Timestamp/size mismatch rejects restore; select again |
+| P37 | Fail final recall acknowledgement and attempt full save | Save refused before requesting composer snapshot; reopen or deliberately discard |
+
+RC6 release gate: run integrated Windows desktop at 100%, 125%, 150% scaling; open/save/reopen a disposable project with VST3 states and dry/wet recordings; simulate missing assets and version mismatch; force terminate after recovery and verify non-destructive startup prompt; test clean shutdown and simultaneous instances; validate real MiniFuse stereo/mono capture and ASIO4ALL with no silent fallback. These are manual tests, not satisfied by core or desktop compilation. Do not publish ASIO-enabled binaries until licensing/distribution requirements are cleared.
