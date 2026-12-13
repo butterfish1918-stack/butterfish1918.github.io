@@ -18,7 +18,7 @@ Modern Mandarin: 87,004 dictionary senses and 20 curated grammar constructions. 
 
 ## Personal acceptance checklist (not yet performed)
 - [ ] Open the hosted preview; confirm existing production/preview data are not shown or changed.
-- [ ] Install Modern Mandarin; search simplified/traditional forms, pinyin and an English grammar query.
+- [ ] Open while connected and verify both default packs finish automatic installation; search simplified/traditional forms, pinyin and an English grammar query.
 - [ ] Select two occurrences of 了 in different contexts; expand/contract a phrase.
 - [ ] Save an occurrence note; queue a contrast; verify the answer is concealed until an attempt.
 - [ ] Enable offline study, disconnect, reload, and repeat dictionary and grammar lookup.
@@ -29,4 +29,10 @@ Modern Mandarin: 87,004 dictionary senses and 20 curated grammar constructions. 
 Personal hosted acceptance and explicit approval are required before any production promotion or data migration. No French pack or additional language is in scope. Private reference material is not distributed. This document records the tested revisions and does not itself change runtime code.
 
 ## Follow-up default-installation update
-Both available full Chinese packs now provision on first connected use without an Install click. Prior accepted revision and CI links above apply to the earlier manual-install candidate. New acceptance covers first-run full counts, one upstream download, durable removal and reinstall; the new revision needs its own passing CI. Existing private edition data remain separate. The shell cache version is advanced to v15 for this change.
+Both available full Chinese packs now provision on first connected use without an Install click. Prior accepted revision and CI links above apply to the earlier manual-install candidate. New acceptance covers first-run full counts, one upstream download, durable removal and reinstall; the new revision passed its own CI (see below). Existing private edition data remain separate. The shell cache version is advanced to v15 for this change.
+
+### Default-installation acceptance result — 13 December 2026
+- Tested development revision: 6089a02fe3d7133f1813fbb0c2d9cd48f23b55f9.
+- [Acceptance run](https://github.com/butterfish1918-stack/butterfish1918.github.io/actions/runs/49126069941): all three jobs passed. Desktop and mobile default full-pack installation, single upstream download, persisted removal and manual reinstall explicitly passed. Earlier offline, private-reference and shared-lookup regression coverage also passed.
+- Deployed isolated-preview revision: 258c424f65b2c5babc32129dcff734b8c0589278. [Pages run](https://github.com/butterfish1918-stack/butterfish1918.github.io/actions/runs/49126139460): passed.
+- Existing offline-shell users should check for an update while online, close all preview tabs and reopen. Personal hosted-browser acceptance remains open; do not promote to production or migrate archives without approval.
