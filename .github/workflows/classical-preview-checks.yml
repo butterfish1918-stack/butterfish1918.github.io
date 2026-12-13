@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07"]
 permissions:
   contents: read
 jobs:
@@ -690,6 +690,59 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
                   assert not errors, errors
                   print('v0.6.1 administrative reading, clause history, vocabulary scheduling and cross-period comparison passed',size,flush=True)
+                  btn('Advanced research').click()
+                  page.get_by_label('Research document',exact=True).select_option('analects-217')
+                  expect(page.get_by_text('子曰由誨女知之乎知之爲知之不知爲不知是知也',exact=True)).to_be_visible()
+                  page.get_by_label('Witness edition title',exact=True).fill('Test transcription')
+                  page.get_by_label('Witness locator',exact=True).fill('Test folio 3')
+                  page.get_by_label('Witness URL',exact=True).fill('javascript:alert(1)')
+                  page.get_by_label('Witness transcription',exact=True).fill('子曰由誨汝知之乎知之為知之不知為不知是知也')
+                  expect(btn('Save textual witness')).to_be_disabled()
+                  page.get_by_label('Witness URL',exact=True).fill('https://example.org/test')
+                  btn('Save textual witness').click()
+                  expect(page.get_by_text('Witness saved without modifying the base transcription.',exact=True)).to_be_visible()
+                  btn('Parallel translation editor').click()
+                  page.get_by_label('Base quotation',exact=True).fill('知之')
+                  page.get_by_label('Aligned translation',exact=True).fill('Recognize what one knows.')
+                  expect(btn('Save aligned annotation')).to_be_disabled()
+                  page.get_by_label('Base quotation',exact=True).fill('誨女知之乎')
+                  page.get_by_label('Compare witness',exact=True).select_option(label='Test transcription')
+                  page.get_by_label('Witness quotation',exact=True).fill('not in witness')
+                  expect(btn('Save aligned annotation')).to_be_disabled()
+                  page.get_by_label('Witness quotation',exact=True).fill('誨汝知之乎')
+                  page.get_by_label('Annotation category',exact=True).select_option('Textual variant')
+                  page.get_by_label('Research annotation',exact=True).fill('Pronoun variant in a synthetic test transcription.')
+                  btn('Save aligned annotation').click()
+                  expect(page.get_by_text('Aligned translation or annotation saved.',exact=True)).to_be_visible()
+                  btn('Edit aligned annotation').click()
+                  page.get_by_label('Aligned translation',exact=True).fill('Shall I teach you what knowing is?')
+                  btn('Update aligned annotation').click()
+                  btn('Textual witnesses').click()
+                  expect(btn('Remove witness')).to_be_disabled()
+                  btn('Research annotation index').click()
+                  page.get_by_label('Search annotations',exact=True).fill('Pronoun variant')
+                  expect(page.get_by_text('1 matching annotations',exact=True)).to_be_visible()
+                  page.get_by_label('Research document',exact=True).select_option('maizhu-1730-extended')
+                  expect(page.get_by_text('1 matching annotations',exact=True)).to_be_visible()
+                  btn('Open annotated document').click()
+                  expect(page.get_by_label('Research document',exact=True)).to_have_value('analects-217')
+                  expect(page.get_by_text('Shall I teach you what knowing is?',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export research apparatus (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert '誨女知之乎' in exported and '誨汝知之乎' in exported and 'Test folio 3' in exported and 'Shall I teach you what knowing is?' in exported and 'Base UTF-16 offsets 3–8' in exported
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Advanced research').click()
+                  btn('Parallel translation editor').click()
+                  expect(page.get_by_text('Shall I teach you what knowing is?',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).researchApparatus['analects-217'].alignments.length",KEY)==1
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).historicalVocabReviews['maizhu-1730-extended:盤費'].history.length",KEY)==1
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.7 witness comparison, exact quotation alignment, indexed notes, citation export and persistence passed',size,flush=True)
                   context.close()
               browser.close()
           PY
