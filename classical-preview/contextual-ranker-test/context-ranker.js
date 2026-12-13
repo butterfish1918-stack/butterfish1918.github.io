@@ -214,6 +214,46 @@
   return {status:'candidate-paths',range:{start,end},method:pairEnabled?'dictionary lattice with bounded adjacent word-form evidence; diagnostic only':minCount?'dictionary and unglossed corpus-only spans; diagnostic only':usable?'dictionary lattice with bounded Mandarin corpus-frequency discount; diagnostic only':'dictionary coverage and token count; boundary-aligned grammar and editorial cues break ties; no probability or verified parse',
    paths:chosen.map(({cost,unknown,tokens,selection,compatible,relations,grammarAligned})=>({cost,unknown,tokens,selection,compatible,relations,grammarAligned,joint:jointHypotheses(index,tokens,relations,evidence,pack.joint),...(usable&&freq.upos?{corpusTags:corpusTags(tokens,freq.upos)}:{})}))};
  }
+
+ // v31: source-linked sense-specific collocation/example retrieval, diagnostic only.
+ // Match literal, immediately adjacent context at the exact selected occurrence.
+ // A generic character overlap, a different occurrence, or a bare headword is not evidence.
+ function senseExamples(index,pack,text,r){
+  if(pack.packId!=='modern-mandarin-reference'||!r||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end>text.length||r.start>=r.end)return [];
+  const term=text.slice(r.start,r.end),entries=index.terms.get(norm(term))||[];
+  if(!term||[...term].length>12)return [];
+  const c=clause(text,r),left=text.slice(c.start,r.start),right=text.slice(r.end,c.end);
+  const han=/^\p{Script=Han}+$/u,results=[];
+  for(const e of entries){
+   if(!e.source)continue;
+   const candidates=new Map();
+   const add=(phrase,kind)=>{
+    if(typeof phrase!=='string'||!phrase||[...phrase].length>100)return;
+    const at=phrase.indexOf(term);
+    if(at<0||phrase.indexOf(term,at+term.length)>=0)return;
+    const a=phrase.slice(0,at).match(/\p{Script=Han}+$/u)?.[0]||'',b=phrase.slice(at+term.length).match(/^\p{Script=Han}+/u)?.[0]||'';
+    const l=[...a].slice(-6),rr=[...b].slice(0,6);
+    let lmatch='',rmatch='';
+    for(let n=1;n<=l.length;n++){const x=l.slice(-n).join('');if(left.endsWith(x))lmatch=x;}
+    for(let n=1;n<=rr.length;n++){const x=rr.slice(0,n).join('');if(right.startsWith(x))rmatch=x;}
+    const length=[...lmatch+rmatch].length;
+    if(length<2||!han.test(lmatch+rmatch))return;
+    // Collocations must match their complete adjacent context, not just a fragment.
+    if(kind==='collocation'&&(lmatch!==a||rmatch!==b))return;
+    const spans=[];if(lmatch)spans.push(exactSpan(text,r.start-lmatch.length,r.start,'example preceding context'));
+    if(rmatch)spans.push(exactSpan(text,r.end,r.end+rmatch.length,'example following context'));
+    const key=spans.map(s=>s.start+':'+s.end).join(',');
+    const hit={kind,phrase,source:e.source,spans,matchedCharacters:length};
+    const previous=candidates.get(key);if(!previous||kind==='collocation'&&previous.kind!=='collocation')candidates.set(key,hit);
+   };
+   for(const phrase of String(e.collocations||'').split(/[、，,；;|]/u))add(phrase.trim(),'collocation');
+   if(e.example)add(e.example,'example');
+   const hits=[...candidates.values()].sort((a,b)=>b.matchedCharacters-a.matchedCharacters||Number(b.kind==='collocation')-Number(a.kind==='collocation'));
+   if(hits.length)results.push({id:e.id,score:hits[0].matchedCharacters,evidence:hits.slice(0,3)});
+  }
+  return results.sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
+ }
+
  function rank(index,pack,text,r,opts={}){
   if(!r||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end>text.length||r.start>=r.end)return {status:'ordinary',senses:[],grammar:[],boundaries:[]};
   const term=norm(text.slice(r.start,r.end)),c=clause(text,r),exact=index.terms.get(term)||[],grammar=grammarMatches(pack,text,r,!!opts.whole);
@@ -234,7 +274,7 @@
   boundaries.sort((a,b)=>(b.end-b.start)-(a.end-a.start)||a.start-b.start);
   const ambiguousGrammar=grammar.some(m=>m.confidence.startsWith('Ambiguous'));
   const status=ambiguousGrammar&&!opts.whole?'ambiguous':baseGate&&senses[0]?.id===baseTop?.id?'supported':supported.length>1?'alternatives':exact.length?'ordinary':'missing';
-  return {status,segmentation:opts.segmentation?segmentation(index,text,r,pack):undefined,senses:senses.slice(0,32),candidateIds:senses.map(s=>s.id),top:status==='supported'?senses[0]:null,grammar,boundaries:boundaries.slice(0,16),fixedRange:{start:r.start,end:r.end},unresolvedActor:(pack.unresolvedActors||[]).some(a=>{const at=text.indexOf(a.text);return at>=0&&(!a.unless||!text.includes(a.unless))&&(opts.whole||at<r.end&&at+a.text.length>r.start);}),grammarUses:pack.grammar?.uses||[],ambiguousGrammar};
+  return {status,...(opts.senseExamples?{senseExamples:senseExamples(index,pack,text,r)}:{}),segmentation:opts.segmentation?segmentation(index,text,r,pack):undefined,senses:senses.slice(0,32),candidateIds:senses.map(s=>s.id),top:status==='supported'?senses[0]:null,grammar,boundaries:boundaries.slice(0,16),fixedRange:{start:r.start,end:r.end},unresolvedActor:(pack.unresolvedActors||[]).some(a=>{const at=text.indexOf(a.text);return at>=0&&(!a.unless||!text.includes(a.unless))&&(opts.whole||at<r.end&&at+a.text.length>r.start);}),grammarUses:pack.grammar?.uses||[],ambiguousGrammar};
  }
- root.AthenaRanker={indexEntries,rank,grammarMatches,norm,segmentation,grammarRelations,jointHypotheses,corpusTags};
+ root.AthenaRanker={indexEntries,rank,grammarMatches,norm,segmentation,grammarRelations,jointHypotheses,corpusTags,senseExamples};
 })(typeof self!=='undefined'?self:globalThis);
