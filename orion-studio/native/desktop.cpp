@@ -666,20 +666,50 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    }catch(const std::exception& e){safe->bridgeStatus("Project save failed: "+juce::String(e.what()));}
   });
  }
+ void stageProjectOpen(std::unique_ptr<orion::ProjectPackage> package){
+  if(loadingPlugin||captureActive.load()||printing)throw std::runtime_error("Finish recording or plugin loading first");
+  auto json=juce::String::fromUTF8(package->composition.data(),int(package->composition.size()));if(!juce::JSON::parse(json).isObject())throw std::runtime_error("Invalid composition JSON");
+  pendingToken=juce::Uuid().toString();pendingPackage=std::move(package);juce::var msg(new juce::DynamicObject());auto* o=msg.getDynamicObject();o->setProperty("token",pendingToken);o->setProperty("composition",json);
+  if(composer)composer->emitEventIfBrowserIsVisible("orion-package-check",msg);
+ }
+ void finishFolderOpen(const orion::FolderManifest& original,const orion::FolderAssetInspection& inspection){
+  auto manifest=orion::restoreFolderReferences(original,inspection);auto package=std::make_unique<orion::ProjectPackage>();package->composition=std::move(manifest.composition);package->rack=std::move(manifest.rack);stageProjectOpen(std::move(package));
+ }
+ void offerFolderRecovery(std::shared_ptr<orion::FolderManifest> manifest,juce::File primary,bool safeMode,const orion::FolderAssetInspection& inspection){
+  auto safe=juce::Component::SafePointer<Player>(this);
+  struct Panel final:juce::Component{
+   juce::TextEditor report;juce::TextButton choose{"Choose alternate asset folder"};juce::Label status;
+   std::function<void(juce::Component::SafePointer<Panel>)> select;
+   Panel(std::string text,std::function<void(juce::Component::SafePointer<Panel>)> fn):select(std::move(fn)){
+    addAndMakeVisible(report);addAndMakeVisible(choose);addAndMakeVisible(status);report.setMultiLine(true);report.setReadOnly(true);report.setScrollbarsShown(true);report.setText(juce::String(text),false);status.setText("Only exact fingerprint matches are accepted. Original files are not changed.",juce::dontSendNotification);choose.onClick=[this]{select(juce::Component::SafePointer<Panel>(this));};setSize(850,460);
+   }
+   void resized()override{auto r=getLocalBounds().reduced(14);choose.setBounds(r.removeFromBottom(38).reduced(2));status.setBounds(r.removeFromBottom(36));report.setBounds(r.reduced(2));}
+  };
+  auto panel=std::make_unique<Panel>(orion::folderAssetReport(inspection),[safe,manifest,primary,safeMode](juce::Component::SafePointer<Panel> panel){
+   if(!safe||!panel)return;safe->chooser=std::make_unique<juce::FileChooser>("Choose folder containing original fingerprint-named assets",primary.getParentDirectory(),"");
+   safe->chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectDirectories,[safe,manifest,primary,safeMode,panel](const juce::FileChooser& f){
+    if(!safe||!panel||!f.getResult().isDirectory())return;
+    try{auto alternate=f.getResult();auto child=alternate.getChildFile("ORION Assets");if(child.isDirectory())alternate=child;
+     auto report=orion::inspectFolderAssets(*manifest,fsPath(primary),fsPath(alternate));panel->report.setText(juce::String(orion::folderAssetReport(report)),false);
+     if(!report.failures.empty()){panel->status.setText("Assets still unresolved. Choose another folder containing all remaining assets.",juce::dontSendNotification);return;}
+     safe->pendingSafeOpen=safeMode;safe->finishFolderOpen(*manifest,report);panel->status.setText("Verified assets relinked. Save a new session snapshot after opening.",juce::dontSendNotification);panel->choose.setEnabled(false);
+    }catch(const std::exception& e){panel->status.setText(juce::String(e.what()),juce::dontSendNotification);}
+   });
+  });
+  juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION missing asset recovery";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
+ }
  void requestPackageOpen(bool recovery=false,bool safeOpen=false){
   if(loadingPlugin||captureActive.load()||printing)throw std::runtime_error("Stop recording or plugin loading first.");pendingPackage.reset();pendingToken.clear();pendingSafeOpen=safeOpen;
   chooser=std::make_unique<juce::FileChooser>(safeOpen?"Open trusted project without loading its plugins":recovery?"Open trusted local recovery (requires original WAV files)":"Open trusted ORION project (loads local plugins)",recovery?recoveryDirectory():juce::File(),safeOpen?"*.orion-project;*.orion-session;*.orion-recovery":recovery?"*.orion-recovery":"*.orion-project;*.orion-session");auto safe=juce::Component::SafePointer<Player>(this);
   chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(!safe||!f.getResult().existsAsFile())return;try{
    auto file=f.getResult();bool folder=file.hasFileExtension("orion-session"),recovery=file.hasFileExtension("orion-recovery");if(file.getSize()<8||uint64_t(file.getSize())>(recovery?orion::folderManifestLimit+256:folder?orion::folderManifestLimit:orion::packageLimit))throw std::runtime_error("Invalid project file size");
    std::ifstream in(fsPath(file),std::ios::binary);auto package=std::make_unique<orion::ProjectPackage>();
-   if(folder){auto manifest=orion::readFolderManifest(in);auto assets=fsPath(file.getParentDirectory().getChildFile("ORION Assets"));std::map<std::string,std::string> verified;
-    orion::forEachAsset(manifest.rack,[&](std::string& ref){auto it=verified.find(ref);if(it==verified.end()){auto absolute=orion::resolveManagedAsset(assets,ref);it=verified.emplace(ref,absolute.u8string()).first;}ref=it->second;});
-    std::map<std::string,std::string> equipmentVerified;for(auto& n:manifest.rack.generationHistory.nodes){auto& ref=n.equipmentPath;if(ref.empty())continue;if(manifest.legacyEquipmentRefs&&!orion::validEquipmentAssetName(ref))continue;auto it=equipmentVerified.find(ref);if(it==equipmentVerified.end())it=equipmentVerified.emplace(ref,orion::resolveManagedEquipment(assets,ref).u8string()).first;ref=it->second;}
-    package->composition=std::move(manifest.composition);package->rack=std::move(manifest.rack);
+   if(folder){auto manifest=std::make_shared<orion::FolderManifest>(orion::readFolderManifest(in));auto assets=file.getParentDirectory().getChildFile("ORION Assets");
+    auto report=orion::inspectFolderAssets(*manifest,fsPath(assets));
+    if(!report.failures.empty()){safe->offerFolderRecovery(manifest,assets,safe->pendingSafeOpen,report);safe->bridgeStatus("Project assets unresolved; use the recovery desk.");return;}
+    safe->finishFolderOpen(*manifest,report);return;
    }else if(recovery){auto state=orion::readRecovery(in);package->composition=std::move(state.composition);package->rack=std::move(state.rack);orion::forEachAsset(package->rack,[&](const std::string& ref){safe->openWave(juce::File(juce::String::fromUTF8(ref.c_str())));});}else *package=orion::readPackage(in);
-   auto json=juce::String::fromUTF8(package->composition.data(),int(package->composition.size()));if(!juce::JSON::parse(json).isObject())throw std::runtime_error("Invalid composition JSON");
-   safe->pendingToken=juce::Uuid().toString();safe->pendingPackage=std::move(package);juce::var msg(new juce::DynamicObject());auto* o=msg.getDynamicObject();o->setProperty("token",safe->pendingToken);o->setProperty("composition",json);
-   if(safe->composer)safe->composer->emitEventIfBrowserIsVisible("orion-package-check",msg);
+   safe->stageProjectOpen(std::move(package));
   }catch(const std::exception& e){safe->pendingPackage.reset();safe->pendingToken.clear();safe->bridgeStatus("Project open failed: "+juce::String(e.what()));}});
  }
  void completePackageOpen(const juce::var& payload){

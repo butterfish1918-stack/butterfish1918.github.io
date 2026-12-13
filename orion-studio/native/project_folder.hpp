@@ -71,4 +71,38 @@ inline std::filesystem::path resolveManagedAsset(const std::filesystem::path& di
  auto p=dir/std::filesystem::u8path(name);if(std::filesystem::is_symlink(p)||!std::filesystem::is_regular_file(p)||std::filesystem::canonical(p).parent_path()!=std::filesystem::canonical(dir))throw std::runtime_error("Missing or unsafe managed asset");
  if(inspectWave(p).name()!=name)throw std::runtime_error("Managed WAV changed or corrupted: "+name);return p;
 }
+struct FolderAssetInspection {
+ std::map<std::string,std::string> resolved;
+ std::vector<std::string> failures;
+ size_t recovered=0;
+};
+inline FolderAssetInspection inspectFolderAssets(const FolderManifest& manifest,const std::filesystem::path& primary,const std::filesystem::path& alternate={}){
+ validateFolderManifest(manifest,manifest.legacyEquipmentRefs);FolderAssetInspection result;std::set<std::string> seen;
+ auto inspect=[&](const std::string& name,bool equipment){
+  if(!seen.insert(name).second)return;
+  if(equipment&&manifest.legacyEquipmentRefs&&!validEquipmentAssetName(name)){
+   try{auto path=std::filesystem::u8path(name);if(!path.is_absolute())throw std::runtime_error("Legacy reference is not absolute");readGenerationEquipment(loadEquipmentAsset(path));result.resolved.emplace(name,path.u8string());}
+   catch(const std::exception& e){result.failures.push_back("Legacy equipment (no stored fingerprint): "+name+" / "+e.what());}return;
+  }
+  auto resolve=[&](const std::filesystem::path& dir){return equipment?resolveManagedEquipment(dir,name):resolveManagedAsset(dir,name);};
+  try{result.resolved.emplace(name,std::filesystem::absolute(resolve(primary)).u8string());return;}catch(const std::exception& e){
+   std::string why=e.what();
+   if(!alternate.empty()){try{result.resolved.emplace(name,std::filesystem::absolute(resolve(alternate)).u8string());++result.recovered;return;}catch(const std::exception& other){why+=" / alternate: ";why+=other.what();}}
+   result.failures.push_back(std::string(equipment?"Equipment: ":"WAV: ")+name+" / "+why);
+  }
+ };
+ forEachAsset(manifest.rack,[&](const std::string& name){inspect(name,false);});
+ for(auto& n:manifest.rack.generationHistory.nodes)if(!n.equipmentPath.empty())inspect(n.equipmentPath,true);
+ return result;
+}
+inline FolderManifest restoreFolderReferences(FolderManifest manifest,const FolderAssetInspection& inspection){
+ if(!inspection.failures.empty())throw std::runtime_error("Unresolved project assets; original manifest retained");
+ auto replace=[&](std::string& name){auto it=inspection.resolved.find(name);if(it==inspection.resolved.end())throw std::runtime_error("Missing verified asset mapping");name=it->second;};
+ forEachAsset(manifest.rack,replace);for(auto& n:manifest.rack.generationHistory.nodes)if(!n.equipmentPath.empty())replace(n.equipmentPath);
+ validateRack(manifest.rack);return manifest;
+}
+inline std::string folderAssetReport(const FolderAssetInspection& report){
+ std::ostringstream o;o<<report.resolved.size()<<" unique assets verified; "<<report.recovered<<" recovered from alternate folder; "<<report.failures.size()<<" unresolved.\n";
+ for(auto& failure:report.failures)o<<failure<<"\n";return o.str();
+}
 }
