@@ -1,0 +1,36 @@
+name: Contextual ranker confidence calibration
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - 'classical-preview/contextual-ranker-test/training/sense_calibrate.py'
+      - 'classical-preview/contextual-ranker-test/training/test_sense_calibrate.py'
+      - '.github/workflows/contextual-ranker-calibration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  confidence-research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Regression tests
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: python -m unittest -v test_sense_calibrate.py
+      - name: Install parquet reader
+        run: python -m pip install 'pyarrow==19.0.1'
+      - name: Acquire pinned training partition
+        run: |
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
+          echo '3caba1d4e7960bb6756605010ff6a5c562c42014ad19959a839ca5f797e27ec4  /tmp/cwn-train.parquet' | sha256sum -c -
+      - name: Select and confirm confidence gate
+        run: python classical-preview/contextual-ranker-test/training/sense_calibrate.py --train /tmp/cwn-train.parquet --report cwn-confidence-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cwn-confidence-research
+          path: cwn-confidence-report.json
+          if-no-files-found: error
