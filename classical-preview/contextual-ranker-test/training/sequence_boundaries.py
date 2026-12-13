@@ -43,6 +43,34 @@ def read_ud(path):
             if runs:sentences.append(runs)
     return sentences
 
+def pseudo_runs(path,denied,limit=4000):
+    from sense_learn import signature
+    accepted=[];seen=set(denied)
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        row=json.loads(line)
+        if row.get("boundaryEvidence")!="exact-span agreement: spacy+ jieba" or row.get("offsetUnit")!="Unicode code point":raise ValueError("Unexpected annotation provenance")
+        tokens=row["tokens"]
+        if not tokens:continue
+        forms=[t["form"] for t in tokens]
+        text="".join(forms);at=0
+        for t in tokens:
+            if not t["form"] or t["start"]!=at or t["end"]!=at+len(t["form"]):raise ValueError("Invalid source offsets")
+            at=t["end"]
+        if len(text)>160 or any(any(map(separator,t)) and not all(map(separator,t)) for t in forms):continue
+        key=signature(text)
+        if not key or key in seen:continue
+        seen.add(key)
+        runs=[];chars=[];labels=[]
+        def flush():
+            if chars:runs.append(("".join(chars),tuple(labels)))
+            chars.clear();labels.clear()
+        for t in forms:
+            if all(map(separator,t)):flush();continue
+            chars.extend(t);labels.extend([S] if len(t)==1 else [B]+[M]*(len(t)-2)+[E])
+        flush()
+        if runs:accepted.append((hashlib.sha256(("v63:"+key).encode()).hexdigest(),runs))
+    return [runs for _,runs in sorted(accepted,key=lambda x:x[0])[:limit]]
+
 def decode(logits):
     if not len(logits):return []
     scores=[float(logits[0][i]) if i in (B,S) else float("-inf") for i in range(4)]
@@ -129,6 +157,7 @@ def main():
     from sklearn.decomposition import PCA
     p=argparse.ArgumentParser()
     for name in ("train","dev","report"):p.add_argument("--"+name,required=True)
+    p.add_argument("--pseudo")
     a=p.parse_args()
     train=read_ud(a.train);dev=read_ud(a.dev)
     if not train or not dev:raise ValueError("Empty corpus")
@@ -146,10 +175,18 @@ def main():
     initial[0]=0
     for c,x in zip(available,projected):initial[ids[c]]=x
     del encoder
-    results=[{"method":"random-init",**run(train,dev,ids,None,torch,0)},{"method":"pretrained-init",**run(train,dev,ids,initial,torch,0)}]
+    pseudo=[]
+    if a.pseudo:
+        from sense_learn import signature
+        denied={signature("".join(t for t,_ in part)) for part in train+dev}
+        pseudo=pseudo_runs(a.pseudo,denied)
+        if len(pseudo)!=4000:raise ValueError("Insufficient screened pseudo annotations")
+        results=[{"method":"repeated-gold",**run(train+train,dev,ids,initial,torch,0)},{"method":"gold-plus-pseudo",**run(train+train+pseudo,dev,ids,initial,torch,0)}]
+    else:
+        results=[{"method":"random-init",**run(train,dev,ids,None,torch,0)},{"method":"pretrained-init",**run(train,dev,ids,initial,torch,0)}]
     report={"format":"athenaeum-bmes-sequence-research","schema":1,"sourceHashes":{k:hashlib.sha256(Path(getattr(a,k)).read_bytes()).hexdigest() for k in ("train","dev")},
-            "trainingSegments":len(train),"trainingRuns":sum(map(len,train)),"developmentSegments":len(dev),"trainingCharacters":sum(len(t) for s in train for t,_ in s),"vocabulary":len(ids),"pretrainedCharacters":len(available),"results":results,
-            "limitations":["Gold-only training; not a matched comparison with earlier pseudo-label augmented model","Development only; no official test read; compare denominator before comparing F1","Constrained BMES decoding; no dictionary senses or grammar interpretation","Pretrained source overlap not ruled out; no model distribution or app activation"]}
+            "trainingSegments":len(train),"trainingRuns":sum(map(len,train)),"developmentSegments":len(dev),"trainingCharacters":sum(len(t) for s in train for t,_ in s),"vocabulary":len(ids),"pretrainedCharacters":len(available),"pseudoSentences":len(pseudo),"pseudoCharacters":sum(len(t) for s in pseudo for t,_ in s),"pseudoUnknownCharacters":sum(c not in ids for s in pseudo for t,_ in s for c in t),"results":results,
+            "limitations":["Additional two-teacher labels are noisy; same gold-only vocabulary and architecture; differing optimization step counts" if a.pseudo else "Gold-only training; not a matched comparison with earlier pseudo-label augmented model","Development only; no official test read; compare denominator before comparing F1","Constrained BMES decoding; no dictionary senses or grammar interpretation","Pretrained source overlap not ruled out; no model distribution or app activation"]}
     Path(a.report).write_text(json.dumps(report)+"\n")
     print("BMES_SEQUENCE "+json.dumps(report),flush=True)
 if __name__=="__main__":main()
