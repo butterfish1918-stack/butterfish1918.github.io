@@ -24,10 +24,20 @@ inline std::vector<ClipSpec> editTimelineClip(const ClipSpec& source,TimelineEdi
  }else throw std::runtime_error("Unknown timeline edit");
  validateClip(c,tracks,steps,bpm);return {c};
 }
+struct TimelineFilter {int track=-1;std::string batch;};
+inline bool timelineVisible(const ClipSpec& c,bool archived,const TimelineFilter& filter){
+ return (filter.track<0||filter.track==c.track)&&(filter.batch.empty()||(c.take&&c.batch==filter.batch))&&(archived||!c.take||c.active);
+}
+struct TimelineViewRange {int first=0,span=16;};
+inline TimelineViewRange timelineFocus(const ClipSpec& c,double bpm,int bars){
+ if(bars<1||bars>4096||!std::isfinite(bpm)||bpm<=0||c.step<0||c.step>=bars*16||!std::isfinite(c.length)||c.length<=0)throw std::runtime_error("Invalid timeline focus");
+ int end=int(std::ceil(std::min(double(bars*16),clipEndStep(c,bpm))));int span=std::clamp(((std::max(1,end-c.step)+15)/16)*16,16,bars*16);
+ return {std::clamp(c.step,0,bars*16-span),span};
+}
 struct TimelineLane {int track=0;std::vector<size_t> clips;};
-inline std::vector<TimelineLane> timelineLanes(const std::vector<ClipSpec>& clips,int tracks,double bpm,bool archived){
+inline std::vector<TimelineLane> timelineLanes(const std::vector<ClipSpec>& clips,int tracks,double bpm,bool archived,const TimelineFilter& filter={}){
  std::vector<TimelineLane> lanes;
- for(int t=0;t<tracks;t++){std::vector<size_t> indices;for(size_t i=0;i<clips.size();i++)if(clips[i].track==t&&(archived||!clips[i].take||clips[i].active))indices.push_back(i);
+ for(int t=0;t<tracks;t++){if(filter.track>=0&&filter.track!=t)continue;std::vector<size_t> indices;for(size_t i=0;i<clips.size();i++)if(clips[i].track==t&&timelineVisible(clips[i],archived,filter))indices.push_back(i);if(!filter.batch.empty()&&indices.empty())continue;
   std::stable_sort(indices.begin(),indices.end(),[&](size_t a,size_t b){return clips[a].step<clips[b].step;});
   auto base=lanes.size();lanes.push_back({t,{}});
   for(auto i:indices){size_t k=base;for(;k<lanes.size();k++)if(lanes[k].clips.empty()||clipEndStep(clips[lanes[k].clips.back()],bpm)<=clips[i].step+1e-8)break;if(k==lanes.size())lanes.push_back({t,{}});lanes[k].clips.push_back(i);}
