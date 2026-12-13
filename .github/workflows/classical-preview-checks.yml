@@ -947,6 +947,9 @@ jobs:
                   print('v0.9 startup validation, damaged-archive preservation, stale-tab save protection, recovery and user guide passed',size,flush=True)
                   skip=btn('Skip to workspace content')
                   skip.focus()
+                  page.keyboard.press('Shift+Tab')
+                  page.keyboard.press('Tab')
+                  expect(skip).to_be_focused()
                   assert page.evaluate("getComputedStyle(document.activeElement).outlineStyle")=='solid'
                   page.keyboard.press('Enter')
                   expect(page.get_by_role('region',name='Selected workspace content',exact=True)).to_be_focused()
