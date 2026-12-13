@@ -1,5 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$PackageDirectory,[Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$Commit)
 $ErrorActionPreference='Stop'
+$version=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'VERSION') -Raw).Trim()
 $package=(Resolve-Path -LiteralPath $PackageDirectory).Path
 $zip=@(Get-ChildItem -LiteralPath $package -File -Filter '*.zip')
 if($zip.Count -ne 1){throw 'Expected one candidate ZIP'}
@@ -13,7 +14,7 @@ try{
  $root=Join-Path $test 'ORION-Windows'
  & (Join-Path $root 'Verify-ORION.ps1') -Root $root
  $metadata=Get-Content -LiteralPath (Join-Path $root 'build.json') -Raw | ConvertFrom-Json
- if($metadata.commit -cne $Commit -or $metadata.version -cne '1.0.0-rc.1' -or $metadata.finalRelease -ne $false){throw 'Wrong release identity'}
+ if($metadata.commit -cne $Commit -or $metadata.version -cne $version -or $metadata.finalRelease -ne $false){throw 'Wrong release identity'}
  $env:LOCALAPPDATA=Join-Path $test 'LocalAppData'
  $studio=Join-Path $env:LOCALAPPDATA 'ORION Studio'
  $project=Join-Path $studio 'DisposableProject'

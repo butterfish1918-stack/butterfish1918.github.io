@@ -19,6 +19,7 @@
 #include "tape.hpp"
 #include "audio_health.hpp"
 #include "performance_profile.hpp"
+#include "release_update.hpp"
 #include "read_ahead.hpp"
 #include "effect_audition.hpp"
 #include "plugin_library.hpp"
@@ -190,7 +191,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   composer=std::make_unique<ComposerView>(opts);addAndMakeVisible(*composer);composer->goToURL(W::getResourceProviderRoot());
  }
 #endif
- std::array<juce::TextButton,7> workspaceTabs;orion::Workspace workspace=orion::Workspace::Recording;orion::StudioProfile studioProfile;orion::TapeSheet tapeSheet;juce::ToggleButton expandComposer{"Expand composition"};juce::Label workspaceHint;juce::TextButton previousWorkspace{"Previous"},nextWorkspace{"Next"},studioNavigator{"Studio navigator"},contextTools{"Context tools"},sessionOverview{"Overview"},archiveDesk{"Archive & Restoration"};bool compositionExpanded=false;
+ std::array<juce::TextButton,7> workspaceTabs;orion::Workspace workspace=orion::Workspace::Recording;orion::StudioProfile studioProfile;orion::TapeSheet tapeSheet;juce::ToggleButton expandComposer{"Expand composition"};juce::Label workspaceHint;juce::TextButton previousWorkspace{"Previous"},nextWorkspace{"Next"},studioNavigator{"Studio navigator"},contextTools{"Context tools"},sessionOverview{"Overview"},archiveDesk{"Archive & Restoration"},updateDesk{"Check updates"};bool compositionExpanded=false;
  juce::ComboBox trackChoice,recordSource;juce::Label title,info,pluginInfo,recordInfo,routeLabel,trackLabel,recordLabel;
  std::unique_ptr<juce::FileChooser> chooser;
  std::unique_ptr<orion::Engine> engine=std::make_unique<orion::Engine>();
@@ -1378,6 +1379,26 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   if(in!=inputPort){if(externalIn)externalIn->stop();externalIn=std::move(newIn);inputPort=in;if(externalIn)externalIn->start();}
   if(out!=outputPort){if(externalOut)externalOut->stopBackgroundThread();externalOut=std::move(newOut);outputPort=out;if(externalOut)externalOut->startBackgroundThread();}
   {const juce::ScopedLock l(lock);hardware=cfg;channels[track].midiChannel=channel;incomingCC=-1;incomingTransport=0;lastAppliedCC=-1;midiInputQueue.reset(sampleRate);}
+ }
+ void checkUpdates(){
+  if(transport||countIn.active||reviewPlaying||printing||captureActive.load()||loadingPlugin){setInfo("Stop transport and finish recording before checking updates.");return;}
+  updateDesk.setEnabled(false);setInfo("Checking published ORION Windows releases...");auto safe=juce::Component::SafePointer<Player>(this);
+  bool started=juce::Thread::launch([safe]{
+   juce::String message,link;
+   try{
+    const std::string current=ORION_RELEASE_VERSION;auto best=orion::parseReleaseVersion(current);if(!best)throw std::runtime_error("Invalid installed version");
+    juce::URL url("https://api.github.com/repos/butterfish1918-stack/butterfish1918.github.io/releases?per_page=100");int status=0;
+    auto stream=url.createInputStream(juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress).withConnectionTimeoutMs(8000).withStatusCode(&status).withExtraHeaders("Accept: application/vnd.github+json\r\nUser-Agent: ORION-Studio\r\n"));
+    if(!stream||status!=200)throw std::runtime_error("Release service unavailable");
+    juce::MemoryBlock bytes;stream->readIntoMemoryBlock(bytes,2*1024*1024+1);if(bytes.getSize()>2*1024*1024)throw std::runtime_error("Release response exceeds limit");
+    auto data=juce::JSON::parse(juce::String::fromUTF8(static_cast<const char*>(bytes.getData()),int(bytes.getSize())));auto* releases=data.getArray();if(!releases)throw std::runtime_error("Invalid release response");
+    std::string found;
+    for(auto& entry:*releases){auto* o=entry.getDynamicObject();if(!o||bool(o->getProperty("draft")))continue;auto tag=o->getProperty("tag_name").toString().toStdString();const std::string prefix="orion-studio-v";if(tag.compare(0,prefix.size(),prefix)!=0)continue;auto ver=tag.substr(prefix.size());auto parsed=orion::parseReleaseVersion(ver);if(!parsed||!(*best<*parsed))continue;auto assets=o->getProperty("assets");auto* list=assets.getArray();if(!list)continue;bool installer=false,checksum=false;auto expected=orion::releaseInstallerName(ver);for(auto& item:*list)if(auto* asset=item.getDynamicObject()){auto name=asset->getProperty("name").toString().toStdString();installer|=name==expected;checksum|=name==expected+".sha256";}if(installer&&checksum){best=parsed;found=ver;}}
+    if(found.empty())message="No newer published ORION Windows installer found. Installed: "+juce::String(current);
+    else{message="ORION "+juce::String(found)+" is available. Save your session, close ORION and run the new setup executable. The installer updates the existing installation. Review release notes and checksum before running.";link="https://github.com/butterfish1918-stack/butterfish1918.github.io/releases/tag/orion-studio-v"+juce::String(found);}
+   }catch(const std::exception& e){message="Update check failed: "+juce::String(e.what())+". You can inspect the releases page manually.";link="https://github.com/butterfish1918-stack/butterfish1918.github.io/releases";}
+   juce::MessageManager::callAsync([safe,message,link]{if(!safe)return;safe->updateDesk.setEnabled(true);safe->setInfo(message);auto opts=juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::InfoIcon).withTitle("ORION Studio updates").withMessage(message).withButton(link.isEmpty()?"OK":"Open release page");if(link.isNotEmpty())opts=opts.withButton("Later");juce::AlertWindow::showAsync(opts,[link](int result){if(result==1&&link.isNotEmpty())juce::URL(link).launchInDefaultBrowser();});});
+  });if(!started){updateDesk.setEnabled(true);setInfo("Cannot start update check.");}
  }
  void showDiagnostics(){
   auto safe=juce::Component::SafePointer<Player>(this);
@@ -2727,7 +2748,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   setSize(1000,650);for(int g=0;g<4;g++)groups[g].settings=orion::Rack{}.groups[g];setLookAndFeel(nullptr);for(auto* b:{&open,&play,&stop,&settings,&loadPlugin,&pluginUI,&unload,&record,&endRecord,&saveRackButton,&openRackButton,&paramSet,&paramClear,&importAudio,&editAudio,&printTake,&toggleTake,&layerEdit,&outputEdit,&performerEdit,&sidechainEdit,&masterEdit,&groupEdit,&multiPrint,&bleedEdit,&roomEdit,&tapeEdit,&micEdit,&soundEdit,&takeEdit,&sessionEdit,&hardwareEdit,&healthEdit,&salvageEdit,&assetEdit,&mixEdit,&pluginCompare,&effectCompare,&safeRackButton,&pluginInventory,&chainPreset,&timelineEdit,&clickEdit,&rehearse,&punchEdit,&compEdit,&patchEdit,&insertEdit,&transferEdit,&batchReampEdit,&batchReviewEdit,&snapshotEdit,&profileEdit,&eraDeskEdit,&methodEdit,&historicalEdit})addAndMakeVisible(*b);
   for(auto* l:{&title,&info,&pluginInfo,&recordInfo,&routeLabel,&trackLabel,&recordLabel})addAndMakeVisible(*l);
   for(auto* c:{&trackChoice,&recordSource,&slotChoice,&paramChoice})addAndMakeVisible(*c);for(auto* slider:{&fader,&panFader,&sendFader,&masterFader}){addAndMakeVisible(*slider);slider->setSliderStyle(juce::Slider::LinearHorizontal);slider->setTextBoxStyle(juce::Slider::TextBoxRight,false,60,22);}addAndMakeVisible(muteButton);addAndMakeVisible(soloButton);addAndMakeVisible(mixerInfo);addAndMakeVisible(paramHint);addAndMakeVisible(paramPoints);paramPoints.setMultiLine(true);paramPoints.setReturnKeyStartsNewLine(true);paramPoints.setTextToShowWhenEmpty("0 0.2\n16 0.8\n32 0.4",juce::Colours::grey);paramChoice.onChange=[this]{refreshParameterCurve();};paramSet.onClick=[this]{editParameterCurve(false);};paramClear.onClick=[this]{editParameterCurve(true);};
-  for(size_t i=0;i<workspaceTabs.size();i++){auto& tab=workspaceTabs[i];addAndMakeVisible(tab);tab.setButtonText(orion::workspaceNames[i]);tab.setClickingTogglesState(true);tab.setRadioGroupId(719);tab.onClick=[this,i]{navigateWorkspace(orion::Workspace(i));};}workspaceTabs[size_t(workspace)].setToggleState(true,juce::dontSendNotification);addAndMakeVisible(workspaceHint);workspaceHint.setFont(juce::FontOptions(14.f));for(auto* b:{&previousWorkspace,&nextWorkspace,&studioNavigator,&contextTools,&sessionOverview,&archiveDesk})addAndMakeVisible(*b);archiveDesk.onClick=[this]{showArchiveDesk();};sessionOverview.onClick=[this]{showSessionOverview();};contextTools.onClick=[this]{showContextTools();};previousWorkspace.onClick=[this]{navigateWorkspace(orion::adjacentWorkspace(studioProfile,workspace,-1));};nextWorkspace.onClick=[this]{navigateWorkspace(orion::adjacentWorkspace(studioProfile,workspace,1));};studioNavigator.onClick=[this]{showStudioNavigator();};
+  for(size_t i=0;i<workspaceTabs.size();i++){auto& tab=workspaceTabs[i];addAndMakeVisible(tab);tab.setButtonText(orion::workspaceNames[i]);tab.setClickingTogglesState(true);tab.setRadioGroupId(719);tab.onClick=[this,i]{navigateWorkspace(orion::Workspace(i));};}workspaceTabs[size_t(workspace)].setToggleState(true,juce::dontSendNotification);addAndMakeVisible(workspaceHint);workspaceHint.setFont(juce::FontOptions(14.f));for(auto* b:{&previousWorkspace,&nextWorkspace,&studioNavigator,&contextTools,&sessionOverview,&archiveDesk,&updateDesk})addAndMakeVisible(*b);updateDesk.onClick=[this]{checkUpdates();};archiveDesk.onClick=[this]{showArchiveDesk();};sessionOverview.onClick=[this]{showSessionOverview();};contextTools.onClick=[this]{showContextTools();};previousWorkspace.onClick=[this]{navigateWorkspace(orion::adjacentWorkspace(studioProfile,workspace,-1));};nextWorkspace.onClick=[this]{navigateWorkspace(orion::adjacentWorkspace(studioProfile,workspace,1));};studioNavigator.onClick=[this]{showStudioNavigator();};
 #if ORION_EMBEDDED
   addAndMakeVisible(expandComposer);expandComposer.onClick=[this]{compositionExpanded=expandComposer.getToggleState();layoutWorkspace();};
 #endif
@@ -3185,13 +3206,13 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   auto tabs=r.removeFromTop(34);auto& era=orion::studioEra(studioProfile);for(size_t i=0;i<era.order.size();i++){auto index=size_t(era.order[i]);auto& tab=workspaceTabs[index];tab.setButtonText(era.tabs[index]);tab.setBounds(tabs.removeFromLeft(tabs.getWidth()/int(era.order.size()-i)).reduced(2));tab.setToggleState(index==size_t(workspace),juce::dontSendNotification);}
   info.setBounds(r.removeFromTop(38));recordInfo.setBounds(r.removeFromTop(24));mixerInfo.setBounds(r.removeFromTop(25));
   row=r.removeFromTop(34);trackLabel.setBounds(row.removeFromLeft(56));trackChoice.setBounds(row.removeFromLeft(row.getWidth()/3).reduced(2));routeLabel.setBounds(row.removeFromLeft(68));slotChoice.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(2));pluginInfo.setBounds(row.reduced(2));
-  workspaceHint.setVisible(!compositionExpanded);for(auto* b:{&previousWorkspace,&nextWorkspace,&studioNavigator,&contextTools,&sessionOverview})b->setVisible(!compositionExpanded);archiveDesk.setVisible(false);
+  workspaceHint.setVisible(!compositionExpanded);for(auto* b:{&previousWorkspace,&nextWorkspace,&studioNavigator,&contextTools,&sessionOverview})b->setVisible(!compositionExpanded);archiveDesk.setVisible(false);updateDesk.setVisible(false);
   if(compositionExpanded)return;
   auto buttons=[&](std::initializer_list<juce::Component*> components){place(r.removeFromTop(36),components);};
   const char* hints[]={"Project and session tools · device, recovery and diagnostics","Instrument layers · routing and performance preparation","Recording chain · F5 rehearse / F6 play / F7 stop","Audio inventory · takes, comping and recovery","Balance and routing · automation and processing","Master gain staging · monitoring and processing","Plugin library · presets, inventory and comparison"};
   workspaceHint.setText(juce::String(hints[size_t(workspace)])+" | "+juce::String(orion::productionTechnique(studioProfile).name),juce::dontSendNotification);auto navigation=r.removeFromTop(30);auto position=orion::workspacePosition(studioProfile,workspace);nextWorkspace.setBounds(navigation.removeFromRight(80).reduced(2));previousWorkspace.setBounds(navigation.removeFromRight(85).reduced(2));studioNavigator.setBounds(navigation.removeFromRight(145).reduced(2));contextTools.setBounds(navigation.removeFromRight(106).reduced(2));sessionOverview.setBounds(navigation.removeFromRight(88).reduced(2));previousWorkspace.setEnabled(position>0);nextWorkspace.setEnabled(position+1<era.order.size());workspaceHint.setText(juce::String(int(position+1))+"/7  "+orion::workspaceGuides[size_t(workspace)].purpose+" | "+orion::productionTechnique(studioProfile).name,juce::dontSendNotification);workspaceHint.setBounds(navigation.reduced(2));
   switch(workspace){
-   case orion::Workspace::Session:buttons({&open,&saveRackButton,&openRackButton,&safeRackButton,&archiveDesk});buttons({&sessionEdit,&settings,&hardwareEdit,&healthEdit,&profileEdit,&eraDeskEdit,&methodEdit,&historicalEdit});break;
+   case orion::Workspace::Session:buttons({&open,&saveRackButton,&openRackButton,&safeRackButton,&archiveDesk,&updateDesk});buttons({&sessionEdit,&settings,&hardwareEdit,&healthEdit,&profileEdit,&eraDeskEdit,&methodEdit,&historicalEdit});break;
    case orion::Workspace::Sources:buttons({&loadPlugin,&pluginUI,&unload,&chainPreset});buttons({&layerEdit,&outputEdit,&performerEdit,&pluginInventory});break;
    case orion::Workspace::Recording:{
     using E=orion::StudioEra;
@@ -3213,12 +3234,12 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
 
 };
 class App final:public juce::JUCEApplication {
- struct Window:juce::DocumentWindow {Window():DocumentWindow("ORION Studio 1.0 RC1",juce::Colour(0xff181e1c),allButtons){setUsingNativeTitleBar(true);setContentOwned(new Player(),true);setResizable(true,true);setResizeLimits(820,500,2560,1800);
+ struct Window:juce::DocumentWindow {Window():DocumentWindow("ORION Studio " ORION_RELEASE_VERSION,juce::Colour(0xff181e1c),allButtons){setUsingNativeTitleBar(true);setContentOwned(new Player(),true);setResizable(true,true);setResizeLimits(820,500,2560,1800);
 #if ORION_EMBEDDED
  setResizeLimits(820,680,2560,1800);
 #endif
  centreWithSize(getWidth(),getHeight());setVisible(true);}void closeButtonPressed()override{juce::JUCEApplication::getInstance()->systemRequestedQuit();}};
  std::unique_ptr<Window> window;
- public:const juce::String getApplicationName()override{return "ORION Native Preview";}const juce::String getApplicationVersion()override{return "1.0.0-rc.1";}void initialise(const juce::String&)override{window=std::make_unique<Window>();}void shutdown()override{window.reset();}
+ public:const juce::String getApplicationName()override{return "ORION Native Preview";}const juce::String getApplicationVersion()override{return ORION_RELEASE_VERSION;}void initialise(const juce::String&)override{window=std::make_unique<Window>();}void shutdown()override{window.reset();}
 };
 START_JUCE_APPLICATION(App)

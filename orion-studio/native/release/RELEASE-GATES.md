@@ -1,13 +1,13 @@
 # ORION Studio — v1.0 release gates
 
-Release status: RC1 candidate, not final. The package includes a commit-specific RC-ACCEPTANCE.md record. No final release designation without evidence tied to the exact candidate commit.
+Release status: release candidate, not final. The package includes a commit-specific RC-ACCEPTANCE.md record. No final release designation without evidence tied to the exact candidate commit.
 
 ## Candidate checklist
 
 | Gate | Required evidence | Blocking condition |
 |---|---|---|
 | G1 Native regression | Linux and Windows core and production-workflow tests pass | Any failed or skipped required test |
-| G2 Distribution | Both Windows variants compile; ZIP SHA-256 and extracted manifest verify | Missing executable or package failure |
+| G2 Distribution | Both Windows variants compile; ZIP and setup SHA-256 verify; graphical setup installation/upgrade/uninstall smoke test passes | Missing executable or package failure |
 | G3 Installation | P01–P04 on a clean Windows user account | Launch, installation, removal or preservation failure |
 | G4 Audio | A01–A03 plus disconnect test A04 | Lost audio, unreported dropout, faulty recording accepted |
 | G5 Plugins | V01–V03 using representative installed VST3s | Unrecoverable project or lost state |

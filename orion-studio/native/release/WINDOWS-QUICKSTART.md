@@ -1,20 +1,12 @@
-# ORION Studio — Windows 1.0 RC1
+# ORION Studio — Windows installation and updates
 
-This is an unsigned release candidate for disposable-data acceptance testing, not the final v1.0. Windows x64 is the current target. No macOS installer is supplied.
+**Recommended:** Download the Windows x64 Setup.exe and matching SHA-256 from the [ORION release page](https://github.com/butterfish1918-stack/butterfish1918.github.io/releases). Double-click the installer, follow the wizard, and launch ORION Studio from the Start Menu. No administrator privileges or PowerShell commands are required. The installer is unsigned; verify the download against the supplied checksum and inspect the release source before trusting it. The integrated edition requires Microsoft WebView2 Evergreen runtime. The native-only fallback and manual are installed alongside it.
 
-1. Download the ZIP and matching SHA-256 file from the same GitHub Actions artifact. Extract the ZIP. Compare its SHA-256 using `Get-FileHash -Algorithm SHA256 <zip>`. The checksum is not a publisher signature.
-2. Launch `Integrated\ORION.exe` for the embedded composition interface. It requires the Microsoft WebView2 Evergreen runtime. Standalone is a fallback with native studio tools but no embedded composition editor. If Windows warns about an unsigned application, inspect the source and checksum before choosing whether to trust it.
-3. Optional per-user installation: run `.\Install-ORION.ps1` in PowerShell from the extracted folder. It installs both variants into a commit-specific LocalAppData release directory and creates a versioned Start Menu shortcut. No elevation. Script policy may block execution; do not disable system-wide policy. Portable use is sufficient.
-4. `.\Launch-ORION.ps1 -Mode Integrated -DiagnosticsOnly` records basic local diagnostics; omit DiagnosticsOnly to launch and record exit status. The script does not upload anything.
-5. To uninstall an installed build, close ORION, run its Uninstall-ORION.ps1 with -ConfirmRemoval. Portable copies can be removed manually. Keep project folders, archives and backups outside release directories.
+## Updating
+Save projects and stop recording. Use Session → Check updates. If a newer published version is available, open its release page, review notes, download the new Setup.exe, close ORION and run Setup. The same installer identity and directory are reused. This is an explicit opt-in update, not silent downloading or executing code. New studio functionality, workspaces and fixes ship as complete application updates. Projects, external plugins, archives, application data and backups remain separate. Use Windows Settings → Apps to uninstall. Keep a separate backup of valuable material and a previous installer; rollback can require an older compatible project snapshot.
 
-## First studio session
-Open audio settings, select interface and output, start at 44.1 or 48 kHz and a conservative buffer, confirm playback at low monitoring volume. Open a test project, load one VST3, save to a separate project folder and reopen before recording important material. Use copies of existing projects. The current build has no native ASIO support; use the exposed Windows device types. RX/Ozone/T-RackS external archive processing uses WAV exchange. Plugins and external software are not bundled.
+## Portable fallback
+The optional verified ZIP remains available in CI artifacts, with Integrated and Standalone executables and the earlier PowerShell utilities. Use these only if the graphical installer is unsuitable. No need to extract nested ZIPs for ordinary installation.
 
-## Known limitations
-Physical audio, MIDI, plugin compatibility, real optical-drive extraction, vinyl capture, and installed launch still require hands-on verification. Archive backups use non-cryptographic FNV-1a for ordinary corruption checks, not adversarial integrity. Package SHA-256 is separate. No automatic cloud sync, signed installer, or crash isolation guarantee. Existing projects should be backed up.
-
-## Further documentation
-Read OPERATING-MANUAL.md for studio workflows and troubleshooting, RELEASE-GATES.md for release criteria and ACCEPTANCE-TESTS.md for hands-on checks.
-
-Copy RC-ACCEPTANCE.md outside the package before recording results. Check the exact candidate workflow and checksum; do not edit files inside the verified package.
+## First session
+Use a disposable arrangement. Select the actual audio device, begin at 44.1/48 kHz and 256–512 samples if supported, lower monitoring gain, test internal instruments, then a trusted VST3 and save/reopen the session. No native ASIO yet. Third-party plugins and WebView2 are not bundled. See OPERATING-MANUAL.md and ACCEPTANCE-TESTS.md. RC builds are not final releases.

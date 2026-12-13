@@ -75,7 +75,7 @@ jobs:
         with:
           name: ORION-Integrated-Desktop-Windows
           path: package-input/integrated
-      - name: Package and verify Windows preview
+      - name: Package and verify Windows candidate
         shell: pwsh
         run: |
           .\orion-studio\native\release\Build-WindowsPackage.ps1 -Standalone package-input/standalone -Integrated package-input/integrated -Output package-output -Commit "$env:GITHUB_SHA"
@@ -83,8 +83,46 @@ jobs:
         shell: pwsh
         run: |
           .\orion-studio\native\release\Test-WindowsPackage.ps1 -PackageDirectory package-output -Commit "$env:GITHUB_SHA"
+      - name: Install Inno Setup compiler
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+      - name: Build graphical installer and test in-place setup
+        shell: pwsh
+        run: |
+          .\orion-studio\native\release\Build-Setup.ps1 -PackageDirectory package-output -Commit "$env:GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         with:
-          name: ORION-Windows-RC1-Package
+          name: ORION-Windows-Installer-Package
           path: package-output/*
           if-no-files-found: error
+
+  publish-orion-candidate:
+    needs: windows-preview-package
+    runs-on: windows-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ORION-Windows-Installer-Package
+          path: distribution
+      - name: Publish immutable versioned pre-release
+        shell: pwsh
+        env:
+          GH_TOKEN: { github.token }
+        run: |
+          $version=(Get-Content -Raw orion-studio/native/release/VERSION).Trim()
+          if($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$'){throw 'Invalid candidate version'}
+          $tag="orion-studio-v$version"
+          gh release view $tag --repo "$env:GITHUB_REPOSITORY" *> $null
+          if($LASTEXITCODE -eq 0){Write-Host 'Version already published; bump VERSION for a new update.';exit 0}
+          $name="ORION-Studio-$version-Windows-x64-Setup.exe"
+          $exe=Join-Path distribution $name
+          $hash="$exe.sha256"
+          if(!(Test-Path $exe) -or !(Test-Path $hash)){throw 'Missing setup assets'}
+          gh release create $tag $exe $hash distribution/SETUP-TEST-RESULT.txt --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "ORION Studio $version (Windows)" --prerelease --notes "Unsigned Windows x64 release candidate. Save and close ORION before installing or updating. Core, desktop build, package and setup smoke tests passed. Hardware and GUI acceptance remain outstanding. Source commit: $env:GITHUB_SHA"
+          if($LASTEXITCODE -ne 0){throw 'Candidate publication failed'}
