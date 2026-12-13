@@ -1,0 +1,125 @@
+name: ORION RC3 upgrade acceptance
+on:
+  workflow_run:
+    workflows: ["ORION Native Build"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Successful RC3 native workflow run ID
+        required: true
+        default: '49111221480'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cross-version-upgrade:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Check candidate identity
+        id: version
+        shell: pwsh
+        run: |
+          $version=(Get-Content -Raw orion-studio/native/release/VERSION).Trim()
+          "rc3=$($version -ceq '1.0.0-rc.3')".ToLowerInvariant() >> $env:GITHUB_OUTPUT
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.rc3 == 'true'
+        with:
+          name: ORION-Windows-Installer-Package
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id || inputs.candidate_run }}
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.rc3 == 'true'
+        with:
+          name: ORION-Native-Preview-Windows
+          path: baseline/standalone
+          github-token: ${{ github.token }}
+          run-id: '49110497850'
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.rc3 == 'true'
+        with:
+          name: ORION-Integrated-Desktop-Windows
+          path: baseline/integrated
+          github-token: ${{ github.token }}
+          run-id: '49110497850'
+      - name: Install Inno Setup compiler
+        if: steps.version.outputs.rc3 == 'true'
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Compiler installation failed' }
+      - name: Test actual RC2 binaries upgraded to RC3
+        if: steps.version.outputs.rc3 == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $candidate=(Resolve-Path candidate).Path
+          $setup=Join-Path $candidate 'ORION-Studio-1.0.0-rc.3-Windows-x64-Setup.exe'
+          $digest=(Get-Content -Raw -LiteralPath ($setup+'.sha256')).Trim().Split(' ')[0]
+          if((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest){throw 'RC3 checksum mismatch'}
+          $zip=@(Get-ChildItem -LiteralPath $candidate -File -Filter '*.zip')
+          if($zip.Count -ne 1){throw 'Missing candidate portable evidence'}
+          $work=Join-Path ([IO.Path]::GetTempPath()) ('orion-upgrade-'+[Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $work | Out-Null
+          try{
+            Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $work
+            $new=Join-Path $work 'ORION-Windows'
+            & (Join-Path $new 'Verify-ORION.ps1') -Root $new
+            $old=Join-Path $work 'RC2-Payload'
+            New-Item -ItemType Directory -Path $old | Out-Null
+            foreach($mode in @('Integrated','Standalone')){
+              $files=@(Get-ChildItem -LiteralPath ('baseline/'+$mode.ToLowerInvariant()) -Recurse -File -Filter '*.exe')
+              if($files.Count -ne 1){throw 'Expected exactly one baseline executable per mode'}
+              $sub=Join-Path $old $mode
+              New-Item -ItemType Directory -Path $sub | Out-Null
+              Copy-Item -LiteralPath $files[0].FullName -Destination (Join-Path $sub 'ORION.exe')
+              if((Get-FileHash -LiteralPath (Join-Path $sub 'ORION.exe')).Hash -ceq (Get-FileHash -LiteralPath (Join-Path $new "$mode\ORION.exe")).Hash){throw 'Baseline and candidate unexpectedly identical'}
+            }
+            Copy-Item -Path (Join-Path $new '*.md') -Destination $old
+            @{product='ORION Studio';version='1.0.0-rc.2';commit='617c70a43a8988fa3df2138e9ddc12e646b95181';fixture=$true} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $old 'build.json')
+            $iscc=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe'
+            & $iscc "/DPayload=$old" "/DOutput=$work" '/DReleaseVersion=1.0.0-rc.2' (Resolve-Path orion-studio/native/release/ORION.iss).Path
+            if($LASTEXITCODE -ne 0){throw 'Baseline setup compilation failed'}
+            $baseline=Join-Path $work 'ORION-Studio-1.0.0-rc.2-Windows-x64-Setup.exe'
+            $dest=Join-Path $work 'Installed'
+            $data=Join-Path $work 'Projects'
+            New-Item -ItemType Directory -Path $data | Out-Null
+            $project=Join-Path $data 'Disposable project.wav'
+            'keep project data' | Set-Content -LiteralPath $project
+            $before=(Get-FileHash -LiteralPath $project).Hash
+            $argsCommon=@('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS','/NOICONS')
+            function RunSetup($exe,$arguments){
+              $proc=Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru
+              if($proc.ExitCode -ne 0){throw "Setup failed: $($proc.ExitCode)"}
+            }
+            RunSetup $baseline ($argsCommon+@('/DIR="'+$dest+'"'))
+            foreach($mode in @('Integrated','Standalone')){
+              if((Get-FileHash -LiteralPath (Join-Path $dest "$mode\ORION.exe")).Hash -cne (Get-FileHash -LiteralPath (Join-Path $old "$mode\ORION.exe")).Hash){throw 'RC2 installed binary differs'}
+            }
+            $unknown=Join-Path $dest 'unmanaged.txt'
+            'preserve unmanaged file' | Set-Content -LiteralPath $unknown
+            # No /DIR for RC3: setup must discover and reuse the registered RC2 directory.
+            RunSetup $setup $argsCommon
+            foreach($mode in @('Integrated','Standalone')){
+              if((Get-FileHash -LiteralPath (Join-Path $dest "$mode\ORION.exe")).Hash -cne (Get-FileHash -LiteralPath (Join-Path $new "$mode\ORION.exe")).Hash){throw 'Upgrade did not replace installed binary with RC3'}
+            }
+            $meta=Get-Content -Raw -LiteralPath (Join-Path $dest 'build.json') | ConvertFrom-Json
+            if($meta.version -cne '1.0.0-rc.3'){throw 'Installed metadata did not update'}
+            if(!(Test-Path -LiteralPath $unknown) -or (Get-FileHash -LiteralPath $project).Hash -cne $before){throw 'Upgrade changed unmanaged files'}
+            $uninstaller=Join-Path $dest 'unins000.exe'
+            RunSetup $uninstaller @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')
+            if((Test-Path -LiteralPath (Join-Path $dest 'Integrated\ORION.exe')) -or !(Test-Path -LiteralPath $unknown) -or (Get-FileHash -LiteralPath $project).Hash -cne $before){throw 'Uninstall altered unmanaged data'}
+            @('PASS: actual RC2 compiled binaries packaged into baseline fixture; RC3 published-candidate setup reused its installation directory and replaced both executables.','RC2 build: 49110497850',"RC3 commit: $($meta.commit)","RC3 installer SHA-256: $digest",'Unmanaged files and separate disposable project survived upgrade and uninstall.','Not tested: live GUI, network download from running app, real project migrations or hardware.') | Set-Content -LiteralPath RC3-UPGRADE-RESULT.txt
+          }finally{Remove-Item -LiteralPath $work -Recurse -Force}
+      - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.rc3 == 'true'
+        with:
+          name: ORION-RC3-Upgrade-Acceptance
+          path: RC3-UPGRADE-RESULT.txt
+          if-no-files-found: error
