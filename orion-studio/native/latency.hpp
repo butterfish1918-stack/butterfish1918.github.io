@@ -6,6 +6,11 @@
 #include <vector>
 namespace orion {
 constexpr int maxCompensation=192000; // bounded, per signal path, in samples
+struct InsertTiming {
+ int latency=0,inputs=0,outputs=0;
+ bool validEffect()const noexcept{return latency>=0&&latency<=maxCompensation&&inputs>=2&&inputs<=4&&outputs==2;}
+ bool matches(const InsertTiming& current)const noexcept{return latency==current.latency&&inputs==current.inputs&&outputs==current.outputs&&current.validEffect();}
+};
 struct LatencyPlan {
  std::array<int,16> instrument{},channel{},clipDelay{},channelDelay{};
  int tracks=0,maximum=0,master=0;

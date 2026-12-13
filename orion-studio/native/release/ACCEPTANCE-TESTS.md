@@ -255,3 +255,14 @@ The private installer is non-ASIO (standard Windows audio backends), unsigned an
 | B06 | Exercise RIFF block limit | Reject block exceeding 32-bit container capacity, retain partial file |
 
 Existing pending live-session journals are not automatically cleared, including journals created by older versions during scanning. User-reported acknowledgement failure still requires exact local error evidence. Discovery remains in-process; native third-party crashes are not process-isolated. Portable save readback temporarily holds a second parsed package (bounded by existing package limits). WAV finalization checks size and metadata, not bit-for-bit audio correctness.
+
+## Stabilization: audio engine and signal integrity
+
+| ID | Action | Expected |
+|---|---|---|
+| B07 | Two inserts report opposite latency changes without changing total latency | Playback/capture stops rather than using stale per-insert compensation |
+| B08 | An active recording, mixing, group or master effect changes its channel count | Processing refuses the unsupported or changed layout, without passing a mismatched buffer |
+| B09 | Invalid audio callback block during playback or review | Stop playback/review; recording/print flagged, output cleared |
+| B10 | Sum or gain multiplication produces nonfinite master audio | Stop and flag recording/print rather than silently presenting zeroed samples as a successful mix |
+
+Group mute is applied after its inserts; channel sends and sidechain taps intentionally precede group mute. Direct monitoring remains at the audio interface. These checks do not certify third-party plugin timing, physical routing or listening quality.
