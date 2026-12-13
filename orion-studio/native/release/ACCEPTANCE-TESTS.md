@@ -219,3 +219,10 @@ Internal clipboard only (not OS clipboard); velocity editing changes selected no
 | E34 | Choose master return, disable output or enable incoming Start/Stop; attempt Record return + play | Preflight blocks unsupported launch; ordinary manual raw recording remains available |
 
 Incoming MIDI clock is observed only, not tempo-following. External Start/Stop is serviced on the UI timer. Hardware capture starts the WAV writer before playback but does not compensate round-trip latency or auto-import/auto-stop the WAV. Monitor physical return through the interface; align manually in timeline. Actual MIDI devices and Windows GUI remain untested.
+
+| E35 | Hardware MIDI → Align / import return; select a WAV with a known isolated reference transient | First-five-second waveform, threshold-based onset candidate and editable expected/recorded times |
+| E36 | Use measured delay, edit offset and destination step; import | Sample-rounded source offset in ordinary clip metadata; original WAV untouched; end clamped to arrangement |
+| E37 | Try negative delay, excessive trim, changed WAV, stale session or committed track | Reject without modifying project audio; no automatic route changes |
+| E38 | Explicitly select disable destination external MIDI route and import | Only destination MIDI note route cleared; internal instruments and original recording unchanged |
+
+Calibration estimates the observed reference delay in an existing WAV (includes instrument attack and capture/scheduling offsets). It is not an automatic electrical loopback measurement, a continuous external clock follower or a persistent device calibration. The candidate must be checked by ear; waveform search is limited to the first five seconds. Early returns require manual placement; negative trim is rejected. Windows listening and UI acceptance pending.
