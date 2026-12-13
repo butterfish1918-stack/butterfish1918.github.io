@@ -94,3 +94,15 @@ The conservative internal print/mix gate covers any uncommitted external MIDI ro
 | D23 | Open safe native rack or send a different track identity set from composer | Prior project recording directory cleared; same-identity arrangement updates retain it |
 | D24 | Remove or make project recording directory unavailable, then Record as... | Manual chooser remains usable at Music folder; automatic recording refuses unavailable destination |
 | D25 | Recording workspace at 820 logical pixels and 125% / 150% Windows scaling | Wider named source selector and explicit Audio device / Hardware MIDI controls; actual visual acceptance required |
+
+## Slice 3 — project/session recall
+
+| ID | Procedure | Pass criterion |
+|---|---|---|
+| P10 | Save a new folder session then choose Save session twice | First save chooses directory; later saves reuse it; three verified immutable manifests remain |
+| P11 | Save session as... and cancel; then save to another dedicated folder | Cancellation retains current folder; successful save switches destination and subsequent takes |
+| P12 | Open a folder session, including relinked assets; then Save session | Save uses original session folder, not alternate asset folder; existing snapshots remain |
+| P13 | Remove confirmed folder or fail save during close | No silent fallback or shutdown; Save as remains available after failure |
+| P14 | Open portable package, new project, recovery or native-only rack | No stale folder reuse; first full folder save requires selection |
+
+Save session writes a new verified timestamped manifest, not an in-place overwrite. Save as copies referenced managed assets, not arbitrary unreferenced raw recordings. Portable-package export remains a separate command. Unsaved-change detection is still conservative; no clean-state claim is made. All procedures require real Windows acceptance.

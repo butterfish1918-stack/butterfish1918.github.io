@@ -37,7 +37,7 @@ jobs:
             orion-studio/native/demo.orion-render
           if-no-files-found: error
   desktop-windows:
-    if: github.ref != 'refs/heads/orion/windows-audio-slice2'
+    if: github.ref != 'refs/heads/orion/windows-audio-slice2' && github.ref != 'refs/heads/orion/project-recall-slice3'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +50,7 @@ jobs:
           path: build/OrionDesktop_artefacts/Release/*.exe
           if-no-files-found: error
   desktop-integrated-windows:
-    if: github.ref != 'refs/heads/orion/windows-audio-slice2'
+    if: github.ref != 'refs/heads/orion/windows-audio-slice2' && github.ref != 'refs/heads/orion/project-recall-slice3'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +67,7 @@ jobs:
 
   # Compile-only experiment: no ASIO executable artifacts or release publication.
   windows-asio-experiment:
-    if: github.ref == 'refs/heads/orion/windows-audio-slice2'
+    if: github.ref == 'refs/heads/orion/windows-audio-slice2' || github.ref == 'refs/heads/orion/project-recall-slice3'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
