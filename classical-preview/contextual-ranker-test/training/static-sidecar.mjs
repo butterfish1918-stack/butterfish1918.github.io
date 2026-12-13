@@ -2,8 +2,10 @@
 import {senseFeatures} from './sense-sidecar.mjs';
 const DIM=32, SIZE=198, WINDOWS=[3,8,24];
 const validString=(s,n)=>typeof s==='string'&&s.length>0&&[...s].length<=n;
-export function loadStatic(data){
- if(data?.format!=='athenaeum-static-student-research'||data.schema!==1||data.inventory!=='CWN 2.0'||data.assertionsEnabled!==false||![256,1024,4096].includes(data.lexicalCap)||data.teacherMix!==.25||data.denseScale!==1||JSON.stringify(data.windows)!==JSON.stringify(WINDOWS))throw Error('Invalid static sidecar');
+export function loadStatic(data,{grammarKeys=null}={}){
+ const fusion=grammarKeys!==null;
+ if(fusion&&(!Array.isArray(grammarKeys)||grammarKeys.length!==87||JSON.stringify(data?.grammarKeys)!==JSON.stringify(grammarKeys)||data?.grammarScale!==2||!(/^[a-f0-9]{64}$/).test(data?.jointSha256)||data?.normalization?.converter!=='opencc-python-reimplemented'||data.normalization.version!=='0.1.7'||data.normalization.configuration!=='t2s'))throw Error('Invalid fusion dependencies');
+ if(data?.format!==(fusion?'athenaeum-fusion-student-research':'athenaeum-static-student-research')||data.schema!==1||data.inventory!=='CWN 2.0'||data.assertionsEnabled!==false||![256,1024,4096].includes(data.lexicalCap)||data.teacherMix!==.25||data.denseScale!==1||JSON.stringify(data.windows)!==JSON.stringify(WINDOWS))throw Error('Invalid static sidecar');
  const t=data.table;
  if(!t||t.dimensions!==DIM||!Number.isFinite(t.scale)||t.scale<=0||t.scale>10||!Array.isArray(t.characters)||t.characters.length>20000||t.characters.some(c=>!validString(c,1))||new Set(t.characters).size!==t.characters.length)throw Error('Invalid character table');
  const n=t.characters.length*DIM;
@@ -22,11 +24,12 @@ export function loadStatic(data){
   const features=w.features.map(f=>{
    if(!validString(f,32))throw Error('Invalid feature');
    if(f.startsWith('@static:')){const match=/^@static:(0|[1-9]\d*)$/.exec(f);if(!match||+match[1]>=SIZE)throw Error('Invalid dense index');return +match[1];}
+   if(f.startsWith('@grammar:')){const match=/^@grammar:(0|[1-9]\d*)$/.exec(f);if(!fusion||!match||+match[1]>=grammarKeys.length)throw Error('Invalid grammar index');return SIZE+ +match[1];}
    if(!/^[LR](?:[1-5])?:.+$/us.test(f))throw Error('Invalid lexical feature');
    return f;
   });
   const rows=w.rows.map(r=>{
-   if(!Number.isFinite(r.scale)||r.scale<=0||r.scale>1000||!Number.isFinite(r.intercept)||Math.abs(r.intercept)>1e6||!Array.isArray(r.weights)||r.weights.length>data.lexicalCap+SIZE)throw Error('Invalid coefficient row');
+   if(!Number.isFinite(r.scale)||r.scale<=0||r.scale>1000||!Number.isFinite(r.intercept)||Math.abs(r.intercept)>1e6||!Array.isArray(r.weights)||r.weights.length>data.lexicalCap+SIZE+(fusion?grammarKeys.length:0))throw Error('Invalid coefficient row');
    const indices=[],weights=[];let last=-1,lexical=0;
    for(const p of r.weights){
     if(!Array.isArray(p)||p.length!==2||!Number.isSafeInteger(p[0])||p[0]<=last||p[0]>=features.length||!Number.isSafeInteger(p[1])||!p[1]||Math.abs(p[1])>32767)throw Error('Invalid coefficient');
@@ -38,7 +41,7 @@ export function loadStatic(data){
   });
   words.set(w.word,{classes:w.classes.slice(),features,rows});
  }
- return {table,words,inventory:data.inventory};
+ return {table,words,inventory:data.inventory,...(fusion?{grammarCount:grammarKeys.length,grammarScale:2,jointSha256:data.jointSha256}:{})};
 }
 function split(word,text){
  if(!validString(word,64)||typeof text!=='string'||text.length>16384)return null;
@@ -59,11 +62,12 @@ export function staticFeatures(model,word,text){
  }
  return {dense,lexical:senseFeatures(word,text)};
 }
-export function rankStatic(model,word,text){
+export function rankStatic(model,word,text,grammar=null){
  const entry=model.words.get(word),f=staticFeatures(model,word,text);
  const empty={inventory:model.inventory,candidates:[],assertion:null};
  if(!entry||!f)return empty;
- const values=entry.features.map(k=>typeof k==='number'?f.dense[k]:Number(f.lexical.has(k)));
+ if(model.grammarCount&&(!(grammar instanceof Float32Array)||grammar.length!==model.grammarCount||grammar.some(v=>!Number.isFinite(v)||v<0||v>1)))return empty;
+ const values=entry.features.map(k=>typeof k==='number'?(k<SIZE?f.dense[k]:Math.fround(grammar[k-SIZE]*model.grammarScale)):Number(f.lexical.has(k)));
  let active=false;
  const scores=entry.rows.map(r=>{
   let s=r.intercept;
