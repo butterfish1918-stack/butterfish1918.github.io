@@ -112,3 +112,9 @@ Save session writes a new verified timestamped manifest, not an in-place overwri
 | P17 | Open selected recent project or recovery after unsaved edits; cancel save/discard prompt | Current project remains open; selected file not loaded |
 
 Recent history is machine-local, bounded to 24 projects and 200 visible snapshots per folder; it is not an asset inventory. Only confirmed saves and successful project restores update recents. Missing or invalid recent-list metadata must not block project save or open. Project names are folder/package names; custom project titles remain a future improvement.
+
+| P18 | Save full session, edit browser notes, mixer gain or routing, wait for idle checks | MODIFIED shown for detected differences; close still asks for save/discard |
+| P19 | Change VST state only, stop and click Check changes | Full plugin-state comparison detects difference when plugin exposes it; no plugin-state polling during playback |
+| P20 | Cancel or fail save; open new or restored project | Prior saved baseline never replaced by failed save; new/open clears comparison until confirmed save |
+
+Change detection compares browser composition JSON, serialized native rack metadata and plugin state at explicit or existing idle recovery checks. Routine idle structural comparison does not query plugin state or reset transport. Hash comparisons are informational, not a permission to skip close confirmation; external sample content, unsent transient edits and state not exposed by plugins are outside this check. A matching status is explicitly point-in-time. Existing project opens start without a comparison baseline until a new full save.
