@@ -1,0 +1,63 @@
+name: Contextual ranker teacher annotation
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - 'classical-preview/contextual-ranker-test/training/annotate_bulk.py'
+      - 'classical-preview/contextual-ranker-test/training/test_annotate_bulk.py'
+      - '.github/workflows/contextual-ranker-teacher.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  annotation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Regression tests
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: python -m unittest -v test_annotate_bulk.py
+      - name: Install versioned research teachers
+        run: |
+          python -m pip install 'spacy==3.8.7' 'jieba==0.42.1' 'https://github.com/explosion/spacy-models/releases/download/zh_core_web_sm-3.8.0/zh_core_web_sm-3.8.0-py3-none-any.whl'
+          python -m pip freeze > teacher-environment.txt
+      - name: Download research corpus and reserved inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/teacher-input
+          base='https://raw.githubusercontent.com/UniversalDependencies/UD_Chinese-GSDSimp/r2.18'
+          for pair in train:cd7f5c6f1e81f04c8eaa81d2a96c42611dd43a54 dev:675d7494ab79442a924a78808b7ab4ff9f9a8132 test:27d7fe6086cd85c75920acf546d5fce0d455a75e; do
+            split="$(echo "$pair" | cut -d: -f1)"
+            sha="$(echo "$pair" | cut -d: -f2)"
+            curl --fail --location --retry 3 --max-time 120 "$base/zh_gsdsimp-ud-$split.conllu" -o "/tmp/teacher-input/$split.conllu"
+            test "$(git hash-object "/tmp/teacher-input/$split.conllu")" = "$sha"
+          done
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/UniversalDependencies/UD_Chinese-CFL/r2.18/zh_cfl-ud-test.conllu' -o /tmp/teacher-input/cfl.conllu
+          test "$(git hash-object /tmp/teacher-input/cfl.conllu)" = 029ae40a23928c11d09a8745ef92acea1b494d5b
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 25000000 'https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2' -o /tmp/teacher-input/cmn.tsv.bz2
+      - name: Annotate deterministic pilot sample
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=classical-preview/contextual-ranker-test
+          python "$root/training/annotate_bulk.py" --source /tmp/teacher-input/cmn.tsv.bz2 --output teacher-annotations.jsonl --report teacher-report.json --reserved /tmp/teacher-input/train.conllu --reserved /tmp/teacher-input/dev.conllu --reserved /tmp/teacher-input/test.conllu --reserved /tmp/teacher-input/cfl.conllu --benchmark "$root/tests/benchmark.json" --benchmark "$root/tests/cue-guardrails.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teacher-research-report
+          path: |
+            teacher-report.json
+            teacher-environment.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teacher-pseudo-labels-research-only
+          path: |
+            teacher-annotations.jsonl
+            classical-preview/contextual-ranker-test/training/SOURCES.md
+          retention-days: 30
+          if-no-files-found: error
