@@ -66,7 +66,9 @@ def crossfit(rows,vectors,np):
             correct+=max(scores,key=scores.get)==rows[i]["gold"]
     return targets,correct
 
-def students(train,dev,targets,np):
+def students(train,dev,targets,np,compress=False):
+    if compress:
+        from sense_compress import new_stats,add_constant,add_word,finalize
     from sklearn.feature_extraction import DictVectorizer
     from sklearn.linear_model import LogisticRegression
     train_by=collections.defaultdict(list);dev_by=collections.defaultdict(list)
@@ -74,6 +76,8 @@ def students(train,dev,targets,np):
     for i,r in enumerate(dev):dev_by[r["word"]].append(i)
     stats=[{"teacherMix":a,"correct":0,"covered":0,"parameterBytes":0,"featureCount":0,
             "gates":{str(m):{"asserted":0,"correct":0} for m in (0,.1,.2,.4,.6,.8,.9)}} for a in (0,.25,.5)]
+    if compress:
+        for out in stats:out["compression"]=new_stats()
     for word,indices in train_by.items():
         eval_ids=dev_by.get(word,[])
         if not eval_ids:continue
@@ -85,6 +89,7 @@ def students(train,dev,targets,np):
             mix=out["teacherMix"]
             if len(classes)==1:
                 out["covered"]+=len(eval_ids);out["correct"]+=sum(dev[i]["gold"]==classes[0] for i in eval_ids)
+                if compress:add_constant(out["compression"],word,classes[0],[dev[i] for i in eval_ids])
                 continue
             src=[];ys=[];weights=[]
             for j,i in enumerate(indices):
@@ -102,6 +107,7 @@ def students(train,dev,targets,np):
             out["parameterBytes"]+=4*(clf.coef_.size+clf.intercept_.size)
             out["featureCount"]+=len(v.vocabulary_)
             probs=clf.predict_proba(z)
+            if compress:add_word(out["compression"],word,v,clf,z,[dev[i] for i in eval_ids],probs,np)
             for j,i in enumerate(eval_ids):
                 order=np.argsort(-probs[j],kind="stable")
                 best,second=order[:2]
@@ -112,6 +118,7 @@ def students(train,dev,targets,np):
                 for m,g in out["gates"].items():
                     if margin>=float(m):g["asserted"]+=1;g["correct"]+=ok
     for out in stats:
+        if compress:finalize(out["compression"],len(dev))
         out["accuracy"]=out["correct"]/len(dev)
         for g in out["gates"].values():
             g["precision"]=g["correct"]/g["asserted"] if g["asserted"] else None
@@ -123,7 +130,7 @@ def main():
     import torch
     from huggingface_hub import snapshot_download
     from transformers import AutoTokenizer,AutoModel
-    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);p.add_argument("--compress",action="store_true");a=p.parse_args()
     rows,_=read_groups(a.train);train,dev=split_rows(rows)
     torch.set_num_threads(4);torch.manual_seed(0)
     path=snapshot_download(MODEL,revision=REVISION,allow_patterns=["config.json","tokenizer.json","tokenizer_config.json","vocab.txt","special_tokens_map.json","model.safetensors"])
@@ -134,7 +141,7 @@ def main():
     targets,correct=crossfit(train,tv,np)
     if not targets:raise ValueError("No cross-fitted teacher targets")
     del encoder
-    report={"format":"athenaeum-cwn-distillation-research","schema":1,"sourceSha256":hashlib.sha256(Path(a.train).read_bytes()).hexdigest(),"teacher":MODEL,"revision":REVISION,"train":len(train),"development":len(dev),"encodedTrain":len(tv),"trainSkips":skips,"crossFittedTargets":len(targets),"crossFittedTeacherAccuracy":correct/len(targets),"students":students(train,dev,targets,np),"limitations":["Development only; official test untouched; exact normalized sentence grouping","Teacher only encodes training rows; student prediction requires neither encoder nor network","No new semantic supervision beyond training examples; transfer may be limited","Parameter bytes exclude vocabulary, serialization and runtime; no export or deployment"]}
+    report={"format":"athenaeum-cwn-distillation-research","schema":1,"sourceSha256":hashlib.sha256(Path(a.train).read_bytes()).hexdigest(),"teacher":MODEL,"revision":REVISION,"train":len(train),"development":len(dev),"encodedTrain":len(tv),"trainSkips":skips,"crossFittedTargets":len(targets),"crossFittedTeacherAccuracy":correct/len(targets),"students":students(train,dev,targets,np,compress=a.compress),"limitations":["Development only; official test untouched; exact normalized sentence grouping","Teacher only encodes training rows; student prediction requires neither encoder nor network","No new semantic supervision beyond training examples; transfer may be limited","Parameter bytes exclude vocabulary, serialization and runtime; no export or deployment"]}
     Path(a.report).write_text(json.dumps(report,ensure_ascii=False)+"\n",encoding="utf-8")
     print("CWN_DISTILLATION "+json.dumps(report,ensure_ascii=False))
 
