@@ -407,6 +407,38 @@ if(teacherPath){
     comparisons.push({kind,totalPseudo:pseudo.length,news:kind==='mixed'?size:0,result:evaluateBoundaries(student,sets.dev,frozenDecoder)});
    }
   }
+  // v41: reuse locally agreed gaps, never fabricate complete tokenizations.
+  const partialPaths=[process.env.ATHENAEUM_PARTIAL_LABELS,process.env.ATHENAEUM_NEWS_PARTIAL_LABELS];
+  if(partialPaths.every(Boolean)){
+   const deny=new Set([...train,...reserved,...merged.accepted,...cleanNews.accepted].map(signature));
+   const pool=[];const screen={supplied:0,overlap:0,accepted:0};
+   for(let sourceIndex=0;sourceIndex<2;sourceIndex++){
+    const rows=fs.readFileSync(partialPaths[sourceIndex],'utf8').trim().split(/\r?\n/).filter(Boolean).map(JSON.parse);
+    const expected=sourceIndex?nr:teacherReport;
+    assert.equal(rows.length,expected.stats.partialSentences||0);
+    assert.equal(rows.reduce((n,r)=>n+r.labels.length,0),expected.stats.partialGaps||0);
+    for(const row of rows){
+     screen.supplied++;assert.equal(row.source,sourceIndex?'wikinews':'tatoeba');assert.equal(row.offsetUnit,'Unicode code point');
+     assert.equal(row.boundaryEvidence,'local shared spans: spacy+ jieba');
+     assert(typeof row.text==='string'&&Array.isArray(row.labels)&&row.labels.length);
+     const sig=signature({tokens:[{form:row.text}]});if(deny.has(sig)){screen.overlap++;continue;}deny.add(sig);screen.accepted++;
+     pool.push({text:row.text,labels:row.labels,source:row.source,key:digest({tokens:[{form:row.text}]})});
+    }
+   }
+   pool.sort((a,b)=>a.key.localeCompare(b.key));
+   const full=[...train,...train,...nested.slice(0,2000),...diverse.slice(0,2000)];
+   const control=trainBoundaries(full,counts,index.terms,frozenCfg);
+   const partialCandidates=[];
+   for(const cap of [10000,30000]){
+    let gaps=0;const sample=[];
+    for(const row of pool){if(gaps+row.labels.length>cap)continue;sample.push(row);gaps+=row.labels.length;if(gaps===cap)break;}
+    if(!gaps)continue;
+    const student=trainBoundaries(full,counts,index.terms,{...frozenCfg,partialRows:sample});
+    assert.equal(student.partialTrainingGaps,gaps);assert.equal(student.fullTrainingGaps,control.trainingGaps);
+    partialCandidates.push({cap,gaps,sentences:sample.length,result:evaluateBoundaries(student,sets.dev,frozenDecoder)});
+   }
+   report.partialAgreementExperiment={scope:'development only; partial boundary labels, no grammar or senses; same complete supervision and decoder',screen,availableGaps:pool.reduce((n,r)=>n+r.labels.length,0),control:evaluateBoundaries(control,sets.dev,frozenDecoder),candidates:partialCandidates};
+  }
   report.multiSourceTeacherExperiment={scope:'development only; exact overlap screening, not near-duplicate clearance; matched number of pseudo sentences, not character gaps; no grammar or sense claims',newsSource:nr.source,screen:cleanNews.stats,eligibleAfterArticleCap:diverse.length,articleCount:articleCounts.size,comparisons};
  }
  report.teacherStudentExperiment={scope:'development only; research pseudo-labels; no additional sense or grammar supervision; no release or independent accuracy claim',source:teacherReport.source,teachers:teacherReport.teachers,screen:merged.stats,sampling:{originalPilot:originalPilot.length,additional:expanded.length,nested:true},baseline,matchedGoldRepetitionControl:evaluateBoundaries(matchedControl,sets.dev,frozenDecoder),candidates};
