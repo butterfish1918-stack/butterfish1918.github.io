@@ -16,7 +16,7 @@ with sync_playwright() as p:
         b('Archive and preferences').click()
         b('Install or repair offline shell').click()
         page.wait_for_function("navigator.serviceWorker.controller?.scriptURL.endsWith('/classical-preview/offline-worker.js')",timeout=30000)
-        b('Language modules').click()
+        b('Manage packs').click()
         expect(page.get_by_role('heading',name='Manage packs')).to_be_visible()
         expect(b('Install')).to_be_enabled()
         assert not any('/packs/' in u for u in requests)
@@ -27,7 +27,7 @@ with sync_playwright() as p:
         page.reload(wait_until='domcontentloaded')
         expect(b('Classical Desk')).to_be_visible(timeout=30000)
         b('Classical Desk').click()
-        b('Language modules').click()
+        b('Manage packs').click()
         page.get_by_label('Search reference').fill('之')
         b('之 — zhī').click()
         expect(page.get_by_text('Object pronoun; linking particle; verb meaning go to. Determine its role from syntax.',exact=True)).to_be_visible()
@@ -63,6 +63,25 @@ with sync_playwright() as p:
         assert saved()==before
         expect(page.get_by_text('Installed version: 1.0.0',exact=False)).to_be_visible()
         page.unroute('**/packs/*.json')
+        # Cancel a pending replacement and verify the old download is still usable.
+        held=[]
+        page.route('**/packs/*.json',lambda route:held.append(route))
+        b('Reinstall').click()
+        expect(b('Cancel installation')).to_be_visible()
+        b('Cancel installation').click()
+        expect(page.get_by_text('Installation cancelled. Previous download retained.',exact=True)).to_be_visible()
+        for route in held:
+            try: route.abort()
+            except Exception: pass
+        page.unroute('**/packs/*.json')
+        assert saved()==before
+        b('Remove download').click()
+        expect(page.get_by_text('Review paused — pack unavailable. Progress retained.',exact=True)).to_be_visible()
+        assert saved()==before
+        b('Install').click()
+        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible()
+        expect(page.get_by_text('Review scheduled · 1 review events',exact=True)).to_be_visible()
+        assert saved()==before
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
         ctx.close()
         print('Optional pack: lazy download, offline lookup, preservation, removal, reinstall and failed update passed',size,flush=True)

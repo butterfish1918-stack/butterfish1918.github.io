@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08", "deploy/classical-preview-v081", "deploy/classical-preview-v09", "deploy/classical-preview-v091", "deploy/classical-preview-v092", "deploy/classical-preview-v10rc1", "deploy/classical-preview-v10", "feature/classical-offline-study, feature/classical-language-packs"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08", "deploy/classical-preview-v081", "deploy/classical-preview-v09", "deploy/classical-preview-v091", "deploy/classical-preview-v092", "deploy/classical-preview-v10rc1", "deploy/classical-preview-v10", "feature/classical-offline-study", "feature/classical-language-packs"]
 permissions:
   contents: read
 jobs:
