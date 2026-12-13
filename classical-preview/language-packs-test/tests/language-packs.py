@@ -79,7 +79,7 @@ with sync_playwright() as p:
         expect(page.get_by_text('Review paused — pack unavailable. Progress retained.',exact=True)).to_be_visible()
         expect(b('Reveal reference answer')).to_have_count(0)
         assert saved()==before
-        assert page.evaluate("async()=>{const c=await caches.open('classical-packs-test-shell-v15-default-packs');return (await c.keys()).length}")==7
+        assert page.evaluate("async()=>{const c=await caches.open('classical-packs-test-shell-v16-contextual-grammar');return (await c.keys()).length}")==7
         ctx.set_offline(False)
         b('Install').click()
         expect(page.get_by_text(re.compile(r'^(Pack installed successfully\.|Installation failed\.)'))).to_be_visible(timeout=90000)
