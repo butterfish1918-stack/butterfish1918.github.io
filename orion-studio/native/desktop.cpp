@@ -641,7 +641,6 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   if(!loaded||loadingPlugin||captureActive.load())throw std::runtime_error("Send the composition to native and stop recording or plugin loading first.");
   auto snapshot=packageSnapshot(payload);auto json=packageComposition(payload);
   auto rack=captureRack();orion::verifyCompositionSnapshot(rack,snapshot.first,snapshot.second);
-  for(auto& n:rack.generationHistory.nodes)if(!n.equipmentPath.empty())throw std::runtime_error("Use Save session folder to include generation equipment; single-file package support is not yet available.");
   auto package=std::make_shared<orion::ProjectPackage>();package->composition=std::move(json);package->rack=std::move(rack);
   size_t used=0;std::vector<std::string> paths;
   orion::forEachAsset(package->rack,[&](std::string& ref){auto it=std::find(paths.begin(),paths.end(),ref);size_t index=size_t(it-paths.begin());if(it==paths.end()){
@@ -650,13 +649,20 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
     juce::MemoryBlock bytes;if(!source.loadFileAsData(bytes)||bytes.getSize()>orion::assetLimit-used)throw std::runtime_error("Cannot read audio source");
     used+=bytes.getSize();package->waves.emplace_back(static_cast<const char*>(bytes.getData()),bytes.getSize());paths.push_back(ref);
    }ref=orion::assetName(index);});
+  std::map<std::string,std::string> equipmentPaths;
+  for(auto& node:package->rack.generationHistory.nodes){auto& ref=node.equipmentPath;if(ref.empty())continue;auto found=equipmentPaths.find(ref);if(found!=equipmentPaths.end()){ref=found->second;continue;}
+   auto original=ref;juce::String path(ref);if(!juce::File::isAbsolutePath(path))throw std::runtime_error("Invalid equipment source path");auto bytes=orion::loadEquipmentAsset(fsPath(juce::File(path)));orion::readGenerationEquipment(bytes);
+   auto existing=std::find(package->equipment.begin(),package->equipment.end(),bytes);size_t index=size_t(existing-package->equipment.begin());
+   if(existing==package->equipment.end()){if(bytes.size()>orion::assetLimit-used)throw std::runtime_error("Project assets exceed 256 MiB; use Save session folder");used+=bytes.size();package->equipment.push_back(std::move(bytes));}
+   ref=orion::packageEquipmentName(index);equipmentPaths.emplace(original,ref);
+  }
   orion::validatePackage(*package);
   chooser=std::make_unique<juce::FileChooser>("Save complete ORION project",juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("ORION.orion-project"),"*.orion-project");
   auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles,[safe,package](const juce::FileChooser& f){
    if(!safe||f.getResult()==juce::File())return;try{auto file=f.getResult().withFileExtension("orion-project");if(file.exists())throw std::runtime_error("Choose a new filename; existing project files are not overwritten.");
     juce::TemporaryFile temp(file);{std::ofstream out(std::filesystem::u8path(temp.getFile().getFullPathName().toStdString()),std::ios::binary|std::ios::trunc);orion::writePackage(out,*package);out.close();if(!out)throw std::runtime_error("Project write failed");}
     if(file.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize project file");
-    safe->bridgeStatus("Complete project saved: "+file.getFileName());safe->setInfo("Project saved · "+juce::String(int(package->waves.size()))+" WAV assets.");
+    safe->bridgeStatus("Complete project saved: "+file.getFileName());safe->setInfo("Project saved · "+juce::String(int(package->waves.size()))+" WAV assets / "+juce::String(int(package->equipment.size()))+" equipment snapshots.");
    }catch(const std::exception& e){safe->bridgeStatus("Project save failed: "+juce::String(e.what()));}
   });
  }
@@ -684,12 +690,16 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   if(loadingPlugin||captureActive.load()||printing)throw std::runtime_error("Stop recording or plugin loading first.");
   // Extract only generated filenames to a unique local directory. Never use stored paths as extraction targets.
   juce::File folder;
-  try{if(!package->waves.empty()){
+  try{if(!package->waves.empty()||!package->equipment.empty()){
    auto root=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ORION Studio").getChildFile("Imported projects");
    if(!root.createDirectory().wasOk())throw std::runtime_error("Cannot create project asset directory");
    folder=root.getChildFile(juce::Uuid().toString());if(!folder.createDirectory().wasOk())throw std::runtime_error("Cannot create unique asset directory");
+   uint64_t required=4096;for(auto& w:package->waves)required+=w.size();for(auto& e:package->equipment)required+=e.size();auto free=folder.getBytesFreeOnVolume();if(free>=0&&uint64_t(free)<required)throw std::runtime_error("Insufficient disk space to extract project");
    for(size_t i=0;i<package->waves.size();i++){auto& w=package->waves[i];auto asset=folder.getChildFile(juce::String(orion::assetName(i)));if(!asset.replaceWithData(w.data(),w.size()))throw std::runtime_error("Cannot extract project WAV");}
-   orion::forEachAsset(package->rack,[&](std::string& ref){ref=folder.getChildFile(juce::String(ref)).getFullPathName().toStdString();});}
+   for(size_t i=0;i<package->equipment.size();i++){auto& e=package->equipment[i];auto asset=folder.getChildFile(juce::String(orion::packageEquipmentName(i)));if(!asset.replaceWithData(e.data(),e.size())||orion::loadEquipmentAsset(fsPath(asset))!=e)throw std::runtime_error("Cannot extract verified equipment snapshot");}
+   orion::forEachAsset(package->rack,[&](std::string& ref){ref=folder.getChildFile(juce::String(ref)).getFullPathName().toStdString();});
+   if(!package->equipment.empty())for(auto& n:package->rack.generationHistory.nodes)if(!n.equipmentPath.empty())n.equipmentPath=folder.getChildFile(juce::String(n.equipmentPath)).getFullPathName().toStdString();
+  }
    restoreRackData(std::move(package->rack),pendingSafeOpen);
   }catch(...){if(folder.isDirectory())folder.deleteRecursively();throw;}
   if(composer)composer->emitEventIfBrowserIsVisible("orion-package-loaded",token);
