@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061"]
 permissions:
   contents: read
 jobs:
@@ -579,7 +579,7 @@ jobs:
                   assert not errors, errors
                   print('v0.5.1 targeted remediation, larger exercise bank, preserved daily allowance and passage navigation passed',size,flush=True)
                   btn('Extended reading').click()
-                  expect(page.get_by_text('5 matching readings',exact=True)).to_be_visible()
+                  expect(page.get_by_text('6 matching readings',exact=True)).to_be_visible()
                   page.get_by_label('Historical period',exact=True).select_option('Pre-Qin')
                   expect(page.get_by_text('3 matching readings',exact=True)).to_be_visible()
                   page.get_by_label('Historical genre',exact=True).select_option('Philosophical dialogue')
@@ -630,6 +630,66 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
                   assert not errors, errors
                   print('v0.6 corpus filters, attested readings, concealed annotations, vocabulary, assessment and persistence passed',size,flush=True)
+                  page.get_by_label('Historical period',exact=True).select_option('Qing')
+                  page.get_by_label('Historical genre',exact=True).select_option('Administrative memorial')
+                  expect(page.get_by_text('1 matching readings',exact=True)).to_be_visible()
+                  btn('Famine relief and repatriation · Level 3').click()
+                  expect(page.get_by_role('heading',name='Clause-by-clause reading',exact=True)).to_have_count(0)
+                  page.get_by_label('Independent reading attempt',exact=True).fill('The official reports refugees and relief provisions.')
+                  btn('Record extended reading').click()
+                  expect(page.get_by_text('0 of 7 clauses reviewed',exact=True)).to_be_visible()
+                  expect(btn('Reveal clause analysis')).to_be_disabled()
+                  page.get_by_label('Clause interpretation',exact=True).fill('The official returned from Changsha.')
+                  btn('Reveal clause analysis').click()
+                  expect(page.get_by_text('1 of 7 clauses reviewed',exact=True)).to_be_visible()
+                  btn('Clause 5').click()
+                  page.get_by_label('Clause interpretation',exact=True).fill('Daily grain allowance.')
+                  btn('Reveal clause analysis').click()
+                  expect(page.get_by_text('2 of 7 clauses reviewed',exact=True)).to_be_visible()
+                  btn('Save vocabulary: 盤費').click()
+                  with page.expect_download() as dl:
+                      btn('Export extended reading record (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Clause 5: Daily grain allowance.' in exported and 'Saved vocabulary: 盤費' in exported
+                  btn('Cross-period comparison').click()
+                  expect(page.get_by_role('heading',name='Cross-period comparison: embedded actors',exact=True)).to_be_visible()
+                  btn('Adaptive study').click()
+                  btn('Daily study').click()
+                  expect(page.get_by_text(re.compile(r'2 vocabulary items due'))).to_be_visible()
+                  btn('Open vocabulary reviews').click()
+                  expect(page.get_by_text('2 vocabulary items due · 0 scheduled for later',exact=True)).to_be_visible()
+                  btn('盤費 · Famine relief and repatriation').click()
+                  expect(btn('Reveal vocabulary meaning')).to_be_disabled()
+                  page.get_by_label('Vocabulary recall attempt',exact=True).fill('Travel costs.')
+                  btn('Reveal vocabulary meaning').click()
+                  expect(page.get_by_text('Travel expenses.',exact=True)).to_be_visible()
+                  btn('Recalled independently · 7d').click()
+                  expect(page.get_by_text('1 vocabulary items due · 1 scheduled for later',exact=True)).to_be_visible()
+                  btn('女 · Knowing and not knowing').click()
+                  page.get_by_label('Vocabulary recall attempt',exact=True).fill('Not remembered.')
+                  btn('Reveal vocabulary meaning').click()
+                  btn('Forgot · 1d').click()
+                  expect(page.get_by_text('0 vocabulary items due · 2 scheduled for later',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export historical vocabulary reviews (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Travel costs.' in exported and 'Not remembered.' in exported
+                  rec=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).historicalVocabReviews",KEY)
+                  assert rec['maizhu-1730-extended:盤費']['history'][0]['rating']=='good'
+                  assert rec['analects-217:女']['history'][0]['rating']=='again'
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Extended reading').click()
+                  btn('Famine relief and repatriation · Level 3').click()
+                  expect(page.get_by_text('2 of 7 clauses reviewed',exact=True)).to_be_visible()
+                  btn('Clause 5').click()
+                  expect(page.get_by_label('Clause interpretation',exact=True)).to_have_value('Daily grain allowance.')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).historicalVocabReviews['maizhu-1730-extended:盤費'].history.length",KEY)==1
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.6.1 administrative reading, clause history, vocabulary scheduling and cross-period comparison passed',size,flush=True)
                   context.close()
               browser.close()
           PY

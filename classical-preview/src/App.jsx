@@ -1289,9 +1289,9 @@ const AdaptiveStudy=({data,persist,onNavigate})=>{
  {tab==='daily'&&<>
  <h3>Personal daily study</h3><p>Due items first, then new drills, prioritizing recorded difficulties. At most one daily drill session per local calendar day.</p>
  <label>Daily drill limit<select aria-label="Daily drill limit" style={classicalField} value={size} onChange={e=>setSize(e.target.value)}>{['3','4','6'].map(n=><option key={n} value={n}>{n} items</option>)}</select></label>
- <p>{adaptiveQueue(data,Number(size)).length} new or due drills available · {historicalDue} historical reviews due · {completed}/{CURRICULUM.length} curriculum cycles recorded</p>
+ <p>{adaptiveQueue(data,Number(size)).length} new or due drills available · {historicalDue} historical reviews due · {historicalVocabDue(data).length} vocabulary items due · {completed}/{CURRICULUM.length} curriculum cycles recorded</p>
  <ClassicalButton disabled={!!running||state.lastDaily===day||!adaptiveQueue(data,Number(size)).length} onClick={()=>start('daily')}>{state.lastDaily===day?'Daily session completed':'Start daily study'}</ClassicalButton>
- <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:12}}><ClassicalButton onClick={()=>onNavigate('curriculum')}>Continue curriculum</ClassicalButton><ClassicalButton onClick={()=>onNavigate('schedule')}>Open scheduled historical reviews</ClassicalButton></div>
+ <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:12}}><ClassicalButton onClick={()=>onNavigate('curriculum')}>Continue curriculum</ClassicalButton><ClassicalButton onClick={()=>onNavigate('schedule')}>Open scheduled historical reviews</ClassicalButton><ClassicalButton onClick={()=>onNavigate('vocabReview')}>Open vocabulary reviews</ClassicalButton></div>
  </>}
  {tab==='remediation'&&<>
  <h3>Targeted remediation</h3><p>Choose a recorded difficulty to practise related constructions. New examples are preferred; repeated items remain labelled as repeats. These optional sessions do not consume the daily study allowance.</p>
@@ -1351,8 +1351,68 @@ const EXTENDED_CORPUS=[
  translation:'Take rhubarb, tea and Huzhou silk, for instance: all are valuable products of our country. If your country could not obtain them, it would have no means of sustaining itself. Yet the Celestial Court treats all with equal benevolence, allowing them to be traded overseas without withholding them, extending its favour beyond its borders and taking the mind of Heaven and Earth as its own.',
  vocab:[['湖絲','Silk associated with Huzhou.'],['靳惜','Be reluctant to give; withhold.'],['外服','Outlying or external domains in the imperial rhetorical vocabulary.'],['無以','Lack the means to do something.']]}
 ];
+
+/* Extended administrative reading: contiguous transcription, with exact clause boundaries
+   kept separately. The earlier short relief exercise is from the same memorial. */
+const RELIEF_CLAUSES=[
+ ['奏竊〈臣〉自長沙回署','The memorialist opens formally and reports returning from Changsha to his office.'],
+ ['聞山東河南被水之民','聞 introduces what the official learned; 被水 describes the flood-affected people.'],
+ ['因楚米價平有㩦挈眷口来至武昌漢口就食者','因 introduces the reason; the existential 有…者 refers to people coming with dependants in search of food.'],
+ ['〈臣〉現行署布政司確查人口數目','臣 directs the acting provincial administration commissioner to ascertain the number of people. 署 marks an acting appointment here.'],
+ ['每口日給米一升小口五合','Daily grain allowance: one sheng per person, five he for children. These are historical capacity units; five he is half a sheng.'],
+ ['膳至来春和暖','Provide food until warmer weather next spring. The official apparatus is the implied agent.'],
+ ['再行資給口糧盤費送回原籍復業','Then supply provisions and travel expenses and arrange return to their original registered places to resume their livelihoods.']
+];
+EXTENDED_CORPUS.push({
+ id:'maizhu-1730-extended',title:'Famine relief and repatriation',period:'Qing',genre:'Administrative memorial',level:3,
+ work:'硃批諭㫖 (四庫全書本)/卷213之4',locator:'邁柱, memorial of 雍正八年十一月二十九日, 同日又奏, opening passage through 復業. Transcription mirror checked 13 December 2026.',
+ url:'https://wk.100ke.info/wiki/'+encodeURIComponent('硃批諭㫖_(四庫全書本)/卷213之4'),
+ text:RELIEF_CLAUSES.map(c=>c[0]).join(''),
+ punctuation:'奏竊〈臣〉自長沙回署，聞山東、河南被水之民，因楚米價平，有㩦挈眷口来至武昌、漢口就食者。〈臣〉現行署布政司確查人口數目，每口日給米一升，小口五合，膳至来春和暖，再行資給口糧盤費，送回原籍復業。',
+ context:'The Huguang governor-general Maizhu describes refugees from Shandong and Henan seeking subsistence in Hubei. He reports a planned grain allowance and return assistance. This is the official’s report, not independent evidence that the relief was delivered. An earlier short exercise comes from later in the same memorial. The spelling and brackets follow the online transcription mirror.',
+ grammar:'The passage shifts from the memorialist’s movements to the refugees’ movements, then to the official apparatus. 因 introduces a reason; 有…者 identifies a group; 行 introduces an administrative directive. The final clauses omit the agents of distribution and return arrangements.',
+ translation:'I respectfully report that, after returning to my office from Changsha, I heard that among the flood-stricken people of Shandong and Henan, some had brought their families to Wuchang and Hankou seeking food because rice prices in Hubei were moderate. I am directing the acting provincial administration commissioner to ascertain their numbers accurately. Each person is to receive one sheng of rice per day, children five he, with food supplied until the warmer weather next spring. They are then to be provided with provisions and travelling expenses and sent back to their home places to resume their livelihoods.',
+ vocab:[['就食','Go elsewhere to obtain food or subsistence.'],['署布政司','The acting provincial administration commissioner in this context.'],['小口','Children, or those classified as small mouths for relief rations.'],['盤費','Travel expenses.'],['復業','Resume one’s livelihood or occupation.']],
+ clauses:RELIEF_CLAUSES
+});
+const VOCAB_REVIEW_RATINGS=[{id:'again',label:'Forgot',days:1},{id:'hard',label:'Recalled with difficulty',days:3},{id:'good',label:'Recalled independently',days:7}];
+const historicalVocabCards=data=>EXTENDED_CORPUS.flatMap(p=>(corpusState(data)[p.id]?.vocab||[]).flatMap(term=>{
+ const pair=p.vocab.find(v=>v[0]===term);return pair?[{id:p.id+':'+term,p,term,meaning:pair[1]}]:[];
+}));
+const historicalVocabRecords=data=>data.historicalVocabReviews&&typeof data.historicalVocabReviews==='object'&&!Array.isArray(data.historicalVocabReviews)?data.historicalVocabReviews:{};
+const historicalVocabDue=(data,now=Date.now())=>historicalVocabCards(data).filter(c=>!historicalVocabRecords(data)[c.id]?.dueAt||historicalVocabRecords(data)[c.id].dueAt<=now);
+const HistoricalVocabReview=({data,persist})=>{
+ const [active,setActive]=useState(''),[attempt,setAttempt]=useState(''),[revealed,setRevealed]=useState(false);
+ const cards=historicalVocabCards(data),records=historicalVocabRecords(data),due=historicalVocabDue(data);
+ const card=due.find(c=>c.id===active);
+ const choose=id=>{setActive(id);setAttempt('');setRevealed(false);};
+ const grade=r=>{if(!card||!revealed||!attempt.trim())return;const now=Date.now(),next=now+r.days*86400000;const prior=records[card.id]?.history||[];persist({historicalVocabReviews:{...records,[card.id]:{dueAt:next,history:[...prior,{at:new Date(now).toISOString(),attempt:attempt.trim(),rating:r.id,dueAt:next}]}}});choose('');};
+ const exportVocab=()=>classicalDownload(['HISTORICAL VOCABULARY REVIEW','Contextual meanings; learner self-assessment.','',...cards.flatMap(c=>[c.term,c.p.work+' · '+c.p.locator,c.p.url,c.meaning,'Next: '+classicalDate(records[c.id]?.dueAt),...(records[c.id]?.history||[]).map(h=>[h.at,h.rating,h.attempt].join(' | ')),''])].join('\n'),'historical-vocabulary-review.txt');
+ return <section style={classicalCard}><h2>Historical vocabulary review</h2><p>Contextual vocabulary saved in Extended reading. Each source-specific meaning has its own review history, separate from Mandarin cards.</p><p role="status">{due.length} vocabulary items due · {cards.length-due.length} scheduled for later</p>
+ {!cards.length&&<p>Save vocabulary from a historical reading to begin.</p>}
+ {due.map(c=><ClassicalButton key={c.id} aria-pressed={active===c.id} onClick={()=>choose(c.id)}>{c.term} · {c.p.title}</ClassicalButton>)}
+ {card&&<div style={{marginTop:14}}><ClassicalChinese>{card.term}</ClassicalChinese><p>{card.p.work} · {card.p.title}</p><label>Vocabulary recall attempt<textarea aria-label="Vocabulary recall attempt" style={classicalField} rows={3} value={attempt} readOnly={revealed} onChange={e=>setAttempt(e.target.value)}/></label>
+ {!revealed?<ClassicalButton disabled={!attempt.trim()} onClick={()=>setRevealed(true)}>Reveal vocabulary meaning</ClassicalButton>:<><p>{card.meaning}</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{VOCAB_REVIEW_RATINGS.map(r=><ClassicalButton key={r.id} onClick={()=>grade(r)}>{r.label} · {r.days}d</ClassicalButton>)}</div></>}
+ </div>}
+ {cards.length>0&&<><h3>Review catalogue</h3>{cards.map(c=><details key={c.id}><summary>{c.term} · {c.p.title} · {records[c.id]?.dueAt?classicalDate(records[c.id].dueAt):'New'}</summary>{(records[c.id]?.history||[]).map((h,i)=><p key={i}>{classicalDate(h.at)} · {h.rating}: {h.attempt}</p>)}</details>)}<ClassicalButton onClick={exportVocab}>Export historical vocabulary reviews (.txt)</ClassicalButton></>}
+ </section>;
+};
+const ClauseReading=({entry,record,update})=>{
+ const [index,setIndex]=useState(0);
+ const clauses=entry.clauses||[];
+ const item=clauses[index];
+ const notes=record.clauseNotes||{};
+ const note=notes[index]||{attempt:'',revealed:false};
+ const save=patch=>update({clauseNotes:{...notes,[index]:{...note,...patch}}});
+ if(!item)return null;
+ return <section style={{borderTop:'1px solid #57534e',marginTop:16,paddingTop:10}}><h3>Clause-by-clause reading</h3><p>Editorial segments retain every source character. Try the segment before revealing the analysis.</p>
+ <p role="status">{Object.values(notes).filter(x=>x.revealed).length} of {clauses.length} clauses reviewed</p>
+ <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{clauses.map((c,i)=><ClassicalButton key={i} aria-pressed={i===index} onClick={()=>setIndex(i)}>Clause {i+1}</ClassicalButton>)}</div>
+ <ClassicalChinese>{item[0]}</ClassicalChinese><label>Clause interpretation<textarea aria-label="Clause interpretation" style={classicalField} rows={3} value={note.attempt} readOnly={note.revealed} onChange={e=>save({attempt:e.target.value})}/></label>
+ {!note.revealed?<ClassicalButton disabled={!note.attempt.trim()} onClick={()=>save({revealed:true})}>Reveal clause analysis</ClassicalButton>:<p>{item[1]}</p>}</section>;
+};
 const corpusState=data=>data.extendedCorpus&&typeof data.extendedCorpus==='object'&&!Array.isArray(data.extendedCorpus)?data.extendedCorpus:{};
-const corpusFresh=()=>({attempt:'',submitted:false,hints:[],seen:[],assisted:false,familiar:false,revision:'',rating:'',vocab:[]});
+const corpusFresh=()=>({attempt:'',submitted:false,hints:[],seen:[],assisted:false,familiar:false,revision:'',rating:'',vocab:[],clauseNotes:{}});
 const ExtendedReading=({data,persist})=>{
  const [period,setPeriod]=useState('All periods'),[genre,setGenre]=useState('All genres'),[selected,setSelected]=useState(''),[tab,setTab]=useState('read');
  const store=corpusState(data),p=EXTENDED_CORPUS.find(x=>x.id===selected),r={...corpusFresh(),...(store[selected]||{})};
@@ -1360,7 +1420,7 @@ const ExtendedReading=({data,persist})=>{
  const update=patch=>persist({extendedCorpus:{...store,[selected]:{...r,...patch}}});
  const vocab=EXTENDED_CORPUS.flatMap(x=>(store[x.id]?.vocab||[]).map(term=>({p:x,term,meaning:x.vocab.find(v=>v[0]===term)?.[1]||''})));
  const [revealed,setRevealed]=useState({});
- const exportCorpus=()=>classicalDownload(['EXTENDED HISTORICAL READING','Online transcriptions, not manuscript collation. Assessments are self-reported.','',...EXTENDED_CORPUS.filter(x=>store[x.id]).flatMap(x=>{const a=store[x.id];return [x.title,x.period+' | '+x.genre,x.work,x.locator,x.url,x.text,'First reading: '+a.attempt,'Previously familiar: '+(a.familiar?'Yes':'Not reported'),'Assistance: '+(a.assisted?'Yes':'Not reported'),'Annotations revealed: '+a.seen.join(', '),'Revised reading: '+a.revision,'Self-assessment: '+a.rating,'Saved vocabulary: '+a.vocab.join(', '),''];})].join('\n'),'extended-historical-reading.txt');
+ const exportCorpus=()=>classicalDownload(['EXTENDED HISTORICAL READING','Online transcriptions, not manuscript collation. Assessments are self-reported.','',...EXTENDED_CORPUS.filter(x=>store[x.id]).flatMap(x=>{const a=store[x.id];return [x.title,x.period+' | '+x.genre,x.work,x.locator,x.url,x.text,'First reading: '+a.attempt,'Previously familiar: '+(a.familiar?'Yes':'Not reported'),'Assistance: '+(a.assisted?'Yes':'Not reported'),'Annotations revealed: '+a.seen.join(', '),'Revised reading: '+a.revision,'Self-assessment: '+a.rating,'Saved vocabulary: '+a.vocab.join(', '),...Object.entries(a.clauseNotes||{}).map(([i,n])=>'Clause '+(Number(i)+1)+': '+n.attempt+' | Analysis revealed: '+(n.revealed?'Yes':'No')),''];})].join('\n'),'extended-historical-reading.txt');
  return <section style={classicalCard}><h2>Extended historical reading</h2><p>Read across early philosophical texts, Han historiography and later imperial documents. Period describes the received textual tradition or composition, not necessarily the events described. Levels are editorial estimates.</p>
  <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>{[['read','Corpus reader'],['vocab','Historical vocabulary'],['compare','Cross-period comparison']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>setTab(id)}>{label}</ClassicalButton>)}</div>
  {tab==='read'&&<>
@@ -1374,13 +1434,14 @@ const ExtendedReading=({data,persist})=>{
  <label>Independent reading attempt<textarea aria-label="Independent reading attempt" style={classicalField} rows={5} readOnly={r.submitted} value={r.attempt} onChange={e=>update({attempt:e.target.value})}/></label>
  {!r.submitted?<ClassicalButton disabled={!r.attempt.trim()} onClick={()=>update({submitted:true})}>Record extended reading</ClassicalButton>:<>
  {[['Punctuation',p.punctuation],['Grammatical analysis',p.grammar],['Translation',p.translation]].map(([label,content],i)=><div key={label} style={{marginTop:10}}><ClassicalButton aria-expanded={r.hints.includes(i)} onClick={()=>update({hints:r.hints.includes(i)?r.hints.filter(n=>n!==i):[...r.hints,i],seen:[...new Set([...r.seen,i])]})}>{r.hints.includes(i)?'Hide ':'Reveal '}{label}</ClassicalButton>{r.hints.includes(i)&&<p>{content}</p>}</div>)}
+ {p.clauses&&<ClauseReading key={p.id} entry={p} record={r} update={update}/>}
  <h4>Contextual vocabulary</h4>{p.vocab.map(([term,meaning])=><div key={term}><p><strong lang="zh-Hant">{term}</strong> — {meaning}</p><ClassicalButton disabled={r.vocab.includes(term)} onClick={()=>update({vocab:[...r.vocab,term]})}>{r.vocab.includes(term)?'Saved: ':'Save vocabulary: '}{term}</ClassicalButton></div>)}
  <label>Revised extended reading<textarea aria-label="Revised extended reading" rows={4} style={classicalField} readOnly={!!r.rating} value={r.revision} onChange={e=>update({revision:e.target.value})}/></label>
  {!r.rating?<><label><input type="checkbox" checked={r.assisted} onChange={e=>update({assisted:e.target.checked})}/> I needed outside help or the annotations to understand the text.</label><p>Assess your first reading after comparing the translation. This is not an automated grade.</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{CLASSICAL_RATINGS.map(x=><ClassicalButton key={x.id} disabled={!r.seen.includes(2)||!r.revision.trim()||(x.id==='independent'&&r.assisted)} onClick={()=>update({rating:x.id,assessedAt:new Date().toISOString()})}>{x.label}</ClassicalButton>)}</div></>:<p role="status">Reading assessment saved: {CLASSICAL_RATINGS.find(x=>x.id===r.rating)?.label}.</p>}
  </>}</>}
  </>}
- {tab==='vocab'&&<><h3>Historical vocabulary notebook</h3><p>Saved terms retain their source-specific sense. Reveal the gloss after recalling it; this is manual practice, not a scheduled flashcard deck.</p>{!vocab.length&&<p>No terms saved yet.</p>}{vocab.map(x=>{const id=x.p.id+':'+x.term;return <article key={id} style={{borderTop:'1px solid #44403c',padding:'10px 0'}}><ClassicalChinese>{x.term}</ClassicalChinese><p>{x.p.work} · {x.p.title}</p><ClassicalButton onClick={()=>setRevealed({...revealed,[id]:!revealed[id]})}>{revealed[id]?'Hide gloss':'Recall gloss'}: {x.term}</ClassicalButton>{revealed[id]&&<p>{x.meaning}</p>}</article>;})}</>}
- {tab==='compare'&&<><h3>Cross-period comparison: 無以</h3><p>These are excerpts from readings above. Opening the comparison may make their wording familiar.</p><ClassicalChinese>無以致千里</ClassicalChinese><p>荀子 · a philosophical analogy about cumulative effort.</p><ClassicalChinese>則無以為命</ClassicalChinese><p>林則徐 · a diplomatic argument about dependence on trade.</p><p>Both employ 無以 followed by a verbal expression to indicate a lack of means. Similarity of construction does not imply identical historical meanings or rhetorical purposes.</p><p><a href={EXTENDED_CORPUS[2].url} target="_blank" rel="noreferrer">Xunzi source</a> · <a href={EXTENDED_CORPUS[4].url} target="_blank" rel="noreferrer">Lin Zexu source</a></p></>}
+ {tab==='vocab'&&<><h3>Historical vocabulary notebook</h3><p>Saved terms retain their source-specific sense. Reveal the gloss after recalling it; this is manual practice. Scheduled reviews are available in PAIN → Historical vocabulary review.</p>{!vocab.length&&<p>No terms saved yet.</p>}{vocab.map(x=>{const id=x.p.id+':'+x.term;return <article key={id} style={{borderTop:'1px solid #44403c',padding:'10px 0'}}><ClassicalChinese>{x.term}</ClassicalChinese><p>{x.p.work} · {x.p.title}</p><ClassicalButton onClick={()=>setRevealed({...revealed,[id]:!revealed[id]})}>{revealed[id]?'Hide gloss':'Recall gloss'}: {x.term}</ClassicalButton>{revealed[id]&&<p>{x.meaning}</p>}</article>;})}</>}
+ {tab==='compare'&&<><h3>Cross-period comparison: 無以</h3><p>These are excerpts from readings above. Opening the comparison may make their wording familiar.</p><ClassicalChinese>無以致千里</ClassicalChinese><p>荀子 · a philosophical analogy about cumulative effort.</p><ClassicalChinese>則無以為命</ClassicalChinese><p>林則徐 · a diplomatic argument about dependence on trade.</p><p>Both employ 無以 followed by a verbal expression to indicate a lack of means. Similarity of construction does not imply identical historical meanings or rhetorical purposes.</p><p><a href={EXTENDED_CORPUS[2].url} target="_blank" rel="noreferrer">Xunzi source</a> · <a href={EXTENDED_CORPUS[4].url} target="_blank" rel="noreferrer">Lin Zexu source</a></p><h3>Cross-period comparison: embedded actors</h3><ClassicalChinese>王之不王</ClassicalChinese><p>孟子: a ruler is both the referent of the first 王 and the understood agent of the second, verbal 王.</p><ClassicalChinese>〈臣〉現行署布政司確查人口數目</ClassicalChinese><p>邁柱: the memorialist initiates an order; the acting commissioner is to ascertain the numbers. Identifying the grammatical actor requires identifying the administrative relationship, not just locating the first noun.</p><p><a href={EXTENDED_CORPUS[1].url} target="_blank" rel="noreferrer">Mengzi source</a> · <a href={EXTENDED_CORPUS[5].url} target="_blank" rel="noreferrer">Maizhu source</a></p></>}
  <div style={{marginTop:16}}><ClassicalButton onClick={exportCorpus}>Export extended reading record (.txt)</ClassicalButton></div></section>;
 };
 
@@ -1437,9 +1498,9 @@ const ClassicalDesk = ({view,navigate}) => {
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
         <nav aria-label="Classical workspaces" style={{display:'flex',flexWrap:'wrap',gap:8,margin:'12px 0 18px'}}>
-            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['adaptive','Adaptive study'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['corpus','Extended reading'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study'],['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>{setLibraryTarget('');setPanel(id);}}>{label}</ClassicalButton>)}
+            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['vocabReview','Historical vocabulary review'],['adaptive','Adaptive study'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['corpus','Extended reading'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study'],['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>{setLibraryTarget('');setPanel(id);}}>{label}</ClassicalButton>)}
         </nav>
-        {panel==='corpus'?<ExtendedReading data={data} persist={persist}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading data={data} persist={persist}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -3611,7 +3672,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.6 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.6.1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
