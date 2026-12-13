@@ -1875,16 +1875,22 @@ const packVerifyBytes=async(bytes,d)=>{if(bytes.length!==d.bytes)throw Error('In
 const packVerify=async(raw,d)=>packVerifyBytes(new TextEncoder().encode(raw),d);
 const packFetchBytes=async(url,descriptor,signal)=>{const res=await fetch(url,{cache:'no-store',credentials:'omit',signal});if(!res.ok)throw Error('Reference download failed.');const bytes=new Uint8Array(await res.arrayBuffer());await packVerifyBytes(bytes,descriptor);return bytes;};
 const CN_ATTRIBUTION='Chinese Notes (Fo Guang Shan 佛光山, 2013–2025); CC BY-SA 3.0; Literary Chinese subset. Converted from TSV; traditional headword preferred, original English gloss retained.';
+// Upstream IDs are not always unique. Collapse identical senses, retain distinct
+// meanings with content-derived suffixes, and keep the first original ID stable.
+const cnSenseSuffix=s=>{let h=14695981039346656037n;for(const c of s){h=BigInt.asUintN(64,(h^BigInt(c.codePointAt(0)))*1099511628211n);}return h.toString(16).padStart(16,'0');};
 const cnDictionaryEntries=raw=>{
- const rows=[],seen=new Set();
+ const rows=[],seen=new Map(),keys=new Set();
  for(const line of raw.split(/\r?\n/)){
   if(!line||line.startsWith('#'))continue;
   const f=line.split('\t');if(f.length!==16||f[9]!=='Literary Chinese')continue;
   const [id,simp,trad,reading,meaning]=f;
   if(!/^\d+$/.test(id)||!simp||simp==='\\N'||!meaning||meaning==='\\N')continue;
-  const key='cn-'+id;if(seen.has(key))throw Error('Duplicate upstream lexical sense ID.');seen.add(key);
-  const term=trad&&trad!=='\\N'?trad:simp;
-  rows.push({id:key,kind:'dictionary',term,aliases:simp===term?'':simp,reading:reading==='\\N'?'':reading,meaning,example:'',translation:'',source:CN_ATTRIBUTION+' Entry '+id+'.'+(f[14]&&f[14]!=='\\N'?' Upstream reference: '+f[14]:'')});
+  const term=trad&&trad!=='\\N'?trad:simp,aliases=simp===term?'':simp,pronunciation=reading==='\\N'?'':reading,reference=f[14]&&f[14]!=='\\N'?f[14]:'';
+  const signature=JSON.stringify([term,aliases,pronunciation,meaning,reference]);
+  let group=seen.get(id);if(!group){group=new Set();seen.set(id,group);}if(group.has(signature))continue;
+  const key='cn-'+id+(group.size?'-'+cnSenseSuffix(signature):'');if(keys.has(key))throw Error('Ambiguous dictionary sense key.');
+  group.add(signature);keys.add(key);
+  rows.push({id:key,kind:'dictionary',term,aliases,reading:pronunciation,meaning,example:'',translation:'',source:CN_ATTRIBUTION+' Entry '+id+'.'+(reference?' Upstream reference: '+reference:'')});
  }
  if(rows.length<1000)throw Error('Literary Chinese dictionary incomplete: '+rows.length+' entries.');return rows;
 };

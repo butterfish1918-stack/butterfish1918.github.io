@@ -7,8 +7,14 @@ assert len(raw)==25733240
 assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\x00'+raw).hexdigest()=='1960bb42d707939f42c0fc6e8bc96270cead4340'
 rows=[line.split('\t') for line in raw.decode('utf-8').splitlines() if not line.startswith('#')]
 literary=[row for row in rows if len(row)==16 and row[9]=='Literary Chinese' and row[0].isdigit() and row[1] and row[4] and row[4]!='\\N']
-print('Upstream Literary Chinese senses:',len(literary),flush=True)
-assert len(literary)>1000
+def sense(row):
+    id,simp,trad,reading,meaning=row[:5]
+    term=trad if trad and trad!='\\N' else simp
+    return (id,term,'' if simp==term else simp,'' if reading=='\\N' else reading,meaning,row[14] if row[14] and row[14]!='\\N' else '')
+literary=[row for row in literary if row[1]!='\\N']
+distinct=len({sense(row) for row in literary})
+print('Upstream Literary Chinese records:',len(literary),'distinct sense records:',distinct,flush=True)
+assert distinct>1000
 class SourceServer(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -41,7 +47,8 @@ with sync_playwright() as p:
         expect(b('Install')).to_be_enabled()
         assert not any('/packs/' in u or 'cnotes_zh_en_dict.tsv' in u for u in requests)
         b('Install').click()
-        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible(timeout=90000)
+        expect(page.get_by_text(re.compile(r'^(Pack installed successfully\.|Installation failed\.)'))).to_be_visible(timeout=90000)
+        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible()
         expect(page.get_by_text('Available offline',exact=True)).to_be_visible()
         ctx.set_offline(True)
         page.reload(wait_until='domcontentloaded')
@@ -56,7 +63,7 @@ with sync_playwright() as p:
         expect(page.get_by_text('slender (of a woman)',exact=True)).to_be_visible()
         expect(page.get_by_text('Chinese Notes (Fo Guang Shan',exact=False).last).to_be_visible()
         count=page.get_by_text(re.compile(r'[\d,]+ dictionary senses · 18 grammar constructions')).inner_text()
-        assert int(count.split(' dictionary')[0].replace(',',''))==len(literary)+47
+        assert int(count.split(' dictionary')[0].replace(',',''))==distinct+47
         page.get_by_label('Reference type').select_option('grammar')
         page.get_by_label('Search reference').fill('conditional')
         b('若…則… — Conditional consequence').click()
@@ -74,7 +81,8 @@ with sync_playwright() as p:
         assert page.evaluate("async()=>{const c=await caches.open('classical-preview-shell-v13-private-reference');return (await c.keys()).length}")==7
         ctx.set_offline(False)
         b('Install').click()
-        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible(timeout=90000)
+        expect(page.get_by_text(re.compile(r'^(Pack installed successfully\.|Installation failed\.)'))).to_be_visible(timeout=90000)
+        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible()
         assert saved()==before
         b('Reveal reference answer').click()
         expect(page.get_by_text('If one does not study, one will not know.',exact=False)).to_be_visible()
@@ -105,7 +113,8 @@ with sync_playwright() as p:
         expect(page.get_by_text('Review paused — pack unavailable. Progress retained.',exact=True)).to_be_visible()
         assert saved()==before
         b('Install').click()
-        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible(timeout=90000)
+        expect(page.get_by_text(re.compile(r'^(Pack installed successfully\.|Installation failed\.)'))).to_be_visible(timeout=90000)
+        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible()
         expect(page.get_by_text('Review scheduled · 1 review events',exact=True)).to_be_visible()
         assert saved()==before
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
