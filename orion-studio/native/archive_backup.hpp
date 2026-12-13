@@ -1,5 +1,6 @@
 #pragma once
 #include "project_folder.hpp"
+#include <functional>
 namespace orion {
 struct BackupItem{std::string relative;uint64_t bytes=0,hash=0;};
 inline AssetFingerprint fingerprintBackup(const std::filesystem::path& p,const std::function<bool()>& cancel){

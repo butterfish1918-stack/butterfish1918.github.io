@@ -60,3 +60,26 @@ jobs:
           name: ORION-Integrated-Desktop-Windows
           path: build/OrionDesktop_artefacts/Release/*.exe
           if-no-files-found: error
+
+  windows-preview-package:
+    needs: [core, desktop-windows, desktop-integrated-windows]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ORION-Native-Preview-Windows
+          path: package-input/standalone
+      - uses: actions/download-artifact@v4
+        with:
+          name: ORION-Integrated-Desktop-Windows
+          path: package-input/integrated
+      - name: Package and verify Windows preview
+        shell: pwsh
+        run: |
+          .\orion-studio\native\release\Build-WindowsPackage.ps1 -Standalone package-input/standalone -Integrated package-input/integrated -Output package-output -Commit "$env:GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ORION-Windows-Preview-Package
+          path: package-output/*
+          if-no-files-found: error
