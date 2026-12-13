@@ -1920,10 +1920,11 @@ const SharedLookupCard=props=>{
  const {packId,source,range,onRange,documentId='',cold=false,data,persist,contextGlosses=[],onClose,initialGrammar=false}=props;
  const ref=useReferenceEntries(packId),store=useLookupArchive(data,persist),ctx=React.useContext(OfflineStudyContext);
  const [grammar,setGrammar]=useState(initialGrammar),[more,setMore]=useState(false),[advanced,setAdvanced]=useState(false),[active,setActive]=useState(0),[status,setStatus]=useState(''),[practice,setPractice]=useState(null),[attempt,setAttempt]=useState(''),[revealed,setRevealed]=useState(false);
- useEffect(()=>{setGrammar(initialGrammar);setActive(0);setStatus('');setPractice(null);setAttempt('');setRevealed(false);},[range?.start,range?.end,documentId,initialGrammar]);
+ useEffect(()=>{setGrammar(initialGrammar);setSentenceMode(false);setActive(0);setStatus('');setPractice(null);setAttempt('');setRevealed(false);},[range?.start,range?.end,documentId,initialGrammar]);
  useEffect(()=>{const key=e=>{if(e.key==='Escape'&&!e.isComposing){e.stopPropagation();onClose?.();}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[onClose]);
  const modern=packId==='modern-mandarin-reference',phrase=range?.text||'';
- const candidates=useMemo(()=>modern&&ref.installed&&range?grammarMatches(source,range,grammar):[],[modern,ref.installed,source,range?.start,range?.end,grammar]);
+ const [sentenceMode,setSentenceMode]=useState(false);
+ const candidates=useMemo(()=>modern&&ref.installed&&range?grammarMatches(source,range,sentenceMode||range.start===0&&range.end===source.length):[],[modern,ref.installed,source,range?.start,range?.end,sentenceMode]);
  const ranked=useMemo(()=>phrase?ref.entries.filter(e=>e.kind==='dictionary').map(e=>({e,m:lookupRank(e,phrase)})).filter(x=>x.m).sort((a,b)=>a.m.rank-b.m.rank):[],[ref.entries,phrase]);
  const cue=lookupContextCue(packId,source,range);
  const match=candidates[active]||candidates[0],ambiguous=match?.confidence.startsWith('Ambiguous');
@@ -1933,11 +1934,12 @@ const SharedLookupCard=props=>{
  const save=()=>{if(!canSave)return;const state=store.state,key=lookupOccurrenceKey(packId,documentId,source,range),prev=state.notes[key];if(store.write({...state,notes:{...state.notes,[key]:{packId,documentId,start:range.start,end:range.end,quote:phrase,context:clue,note:prev?.note||'',preferred:match&&!ambiguous?match.use.id:prev?.preferred||entry?.id||'',sourceFingerprint:cnSenseSuffix(source)}}}))setStatus('Example saved.');};
  const queue=()=>{if(!canSave||!match||ambiguous)return;const c=LOOKUP_CONTRASTS.find(c=>c.id===match.use.id);if(!c||!lookupContrastAvailable(c,ref.entries))return;const state=store.state,k=lookupContrastKey(c);if(!state.contrasts[k]&&!store.write({...state,contrasts:{...state.contrasts,[k]:{packId,contrastId:c.id,documentId,quote:phrase,context:clue,dueAt:Date.now(),history:[]}}}))return;setPractice(c);setAttempt('');setRevealed(false);setStatus('Pattern queued for review.');};
  if(cold||!range)return null;
- return <section style={{...classicalCard,padding:12,marginTop:8}} aria-label="Contextual reader lookup"><div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center'}}><h3 style={{margin:0}}>{grammar?'What this does here':'Meaning here'}</h3>{onClose&&<ClassicalButton onClick={onClose}>Close lookup card</ClassicalButton>}</div><p lang="zh" style={{fontSize:22,color:'#fde68a',margin:'8px 0'}}>{phrase}</p>
+ return <section className={modern?"contextual-reader-card":"contextual-reader-card classical-contextual-sheet"} style={{...classicalCard,padding:12,marginTop:8}} aria-label="Contextual reader lookup"><div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center'}}><h3 style={{margin:0}}>{grammar?'What this does here':'Meaning here'}</h3>{onClose&&<ClassicalButton onClick={onClose}>Close lookup card</ClassicalButton>}</div><p lang="zh" style={{fontSize:22,color:'#fde68a',margin:'8px 0'}}>{phrase}</p>
  {ref.loading?<p role="status">Loading reference data…</p>:!ref.installed?<p>Reference pack unavailable. Open Manage packs to install it.</p>:<>{ambiguous?<><p><strong>Ambiguous — context needed.</strong> A verb-final 了 can mark a bounded event or a newly relevant situation. This line alone does not decide.</p><GrammarSpanLine source={source} match={match}/></>:match&&(grammar||phrase==='了'||phrase==='再')?<><p><strong>{match.use.name}</strong> · {match.confidence}</p><p>{match.use.meaning}</p><p style={{color:'#d6d3d1'}}><strong>Context clue:</strong> {match.use.clue}</p><GrammarSpanLine source={source} match={match}/><p>{match.use.example} — {match.use.translation} <small>(constructed)</small></p></>:grammar?<><p>No reliable contextual grammar match for this selection. The grammar index and dictionary remain available; a marker alone is not a parse.</p>{!modern&&contextGlosses[0]&&<p>{contextGlosses[0].meaning}</p>}</>:<><p>{contextGlosses[0]?.meaning||entry?.meaning||'No matching installed sense.'}</p><p style={{color:'#d6d3d1'}}><strong>Context clue:</strong> {cue?.why||contextGlosses[0]?.caution||(ranked.length>1?'Dictionary candidate; the context does not resolve all senses.':'Dictionary match, not a verified contextual interpretation.')}</p>{entry?.example&&<p>{entry.example} — {entry.translation} <small>(reference example)</small></p>}{!entry?.example&&<p>In this line: {clue}</p>}</>}
- <div style={{display:'flex',gap:6,flexWrap:'wrap'}}><ClassicalButton onClick={()=>{setGrammar(v=>!v);setActive(0);}}>{grammar?'Meaning here':'Explain this sentence'}</ClassicalButton><ClassicalButton disabled={!canSave} onClick={save}>Save this example</ClassicalButton>{match&&!ambiguous&&<ClassicalButton disabled={!canSave} onClick={queue}>Practise this pattern</ClassicalButton>}</div>
+ <div style={{display:'flex',gap:6,flexWrap:'wrap'}}><ClassicalButton onClick={()=>{setGrammar(v=>!v);setSentenceMode(!grammar);setActive(0);}}>{grammar?'Meaning here':'Explain this sentence'}</ClassicalButton><ClassicalButton disabled={!canSave} onClick={save}>Save this example</ClassicalButton>{match&&!ambiguous&&<ClassicalButton disabled={!canSave} onClick={queue}>Practise this pattern</ClassicalButton>}</div>
  {practice&&<section style={{borderTop:'1px solid #57534e',marginTop:8}}><h4>Fresh contrast</h4><p>{practice.ex}</p><label>Your answer<textarea aria-label="Inline pattern answer" style={classicalField} value={attempt} onChange={e=>{setAttempt(e.target.value);setRevealed(false);}}/></label><ClassicalButton disabled={!attempt.trim()} onClick={()=>setRevealed(true)}>Reveal explanation</ClassicalButton>{revealed&&<p>{practice.answer}</p>}<p>Queued for scheduled study; this immediate attempt does not grade the review.</p></section>}
- <details open={more} onToggle={e=>setMore(e.currentTarget.open)}><summary>More</summary>{more&&<><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{candidates.map((m,i)=><ClassicalButton key={m.use.id+':'+i} onClick={()=>{setActive(i);setGrammar(true);setPractice(null);}}>{m.use.name}</ClassicalButton>)}</div>{match&&<><p>Contrast: {match.use.contrast}</p><p>Reference: {match.use.source}</p></>}{ranked.slice(0,8).map(({e,m})=><p key={e.id}><strong>{e.term} · {e.reading}</strong> — {e.meaning} <small>{m.label} · {e.source}</small></p>)}<details open={advanced} onToggle={e=>setAdvanced(e.currentTarget.open)}><summary>Advanced reference and research tools</summary>{advanced&&<LegacyLookupCard {...props}/>}</details></>}</details></>}
+ </>}
+ <details open={more} onToggle={e=>setMore(e.currentTarget.open)}><summary>More</summary>{more&&<><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{candidates.map((m,i)=><ClassicalButton key={m.use.id+':'+i} onClick={()=>{setActive(i);setGrammar(true);setPractice(null);}}>{m.use.name}</ClassicalButton>)}</div>{match&&<><p>Contrast: {match.use.contrast}</p><p>Reference: {match.use.source}</p></>}{ranked.slice(0,8).map(({e,m})=><p key={e.id}><strong>{e.term} · {e.reading}</strong> — {e.meaning} <small>{m.label} · {e.source}</small></p>)}<details open={advanced} onToggle={e=>setAdvanced(e.currentTarget.open)}><summary>Advanced reference and research tools</summary>{advanced&&<LegacyLookupCard {...props}/>}</details></>}</details>
  {status&&<p role="status">{status}</p>}{store.error&&<p role="alert">{store.error}</p>}</section>;
 };
 
@@ -1952,7 +1954,7 @@ const ScholarText=({entry,active,onLookup,fontSize,punct=false,range})=>{
 const ScholarReader=({data,persist,onNavigate,initialSelected=''})=>{
  const [selected,setSelected]=useState(SCHOLAR_DOCUMENTS.some(x=>x.id===initialSelected)?initialSelected:SCHOLAR_DOCUMENTS[0].id),[tab,setTab]=useState('lookup'),[lookup,setLookup]=useState(''),[search,setSearch]=useState(''),[quote,setQuote]=useState(''),[note,setNote]=useState(''),[punct,setPunct]=useState(false),[status,setStatus]=useState('');
  const p=SCHOLAR_DOCUMENTS.find(x=>x.id===selected);
- const [lookupSelection,setLookupSelection]=useState(null);
+ const [lookupSelection,setLookupSelection]=useState(null);const classicalLookupFocus=useRef(null);
  useEffect(()=>{const map=exposureMap(data);if(!map[selected])persist({readingExposure:{...map,[selected]:new Date().toISOString()}});},[selected]);
  const fontSize=({small:'clamp(19px,3vw,24px)',standard:classicalText.fontSize,large:'clamp(28px,5vw,40px)'})[readingPrefs(data).font]||classicalText.fontSize;
  const stored=scholarNotes(data),notes=stored[p.id]||[];
@@ -1966,7 +1968,7 @@ const ScholarReader=({data,persist,onNavigate,initialSelected=''})=>{
  const readings=philoState(data).readings[p.id]||[];
  const personalRefs=philoState(data).references||[];
  const switchDoc=id=>{setSelected(id);setLookupSelection(null);setLookup('');setQuote('');setNote('');setPunct(false);setStatus('');};
- const selectLookup=(t,r=null)=>{setLookup(t);const os=termOccurrences(p.text,t);setLookupSelection(r||(os.length===1?lookupRange(p.text,os[0],os[0]+t.length):null));setTab('lookup');};
+ const selectLookup=(t,r=null)=>{if(!lookupSelection)classicalLookupFocus.current=document.activeElement;setLookup(t);const os=termOccurrences(p.text,t);setLookupSelection(r||(os.length===1?lookupRange(p.text,os[0],os[0]+t.length):null));setTab('lookup');};
  const addNote=()=>{const start=uniqueOffset(p.text,quote);if(start<0||!note.trim())return;const item={id:dossierNewId(),quote,start,end:start+quote.length,note:note.trim(),createdAt:new Date().toISOString()};persist({scholarNotes:{...stored,[p.id]:[...notes,item]}});setQuote('');setNote('');setStatus('Source-anchored reader note saved.');};
  const exportReader=()=>classicalDownload(['SCHOLARLY READING — '+p.title,researchCitation(p),'UNCHANGED TRANSCRIPTION',p.text,'EDITORIAL PUNCTUATION',p.punctuation||'','EDITORIAL GRAMMAR',p.grammar||p.feedback||'','EDITORIAL TRANSLATION',p.translation||'','PERSONAL READER NOTES',...notes.flatMap(n=>[n.quote+' | UTF-16 '+n.start+'–'+n.end,n.note]),'PERSONAL ALIGNED TRANSLATIONS AND ANNOTATIONS',...alignments.flatMap(a=>[a.base,a.translation,a.note]),'PERSONAL ALTERNATIVE READINGS',...readings.flatMap(r=>[r.text,r.interpretation])].join('\n'),'scholarly-reading-notes.txt');
  return <section style={classicalCard}><h2>Scholarly reader</h2><p>Research mode: editorial answers and contextual references are available without a learning attempt. Opening them may affect later cold-reading assessments. Existing study histories remain separate.</p>
@@ -1979,7 +1981,7 @@ const ScholarReader=({data,persist,onNavigate,initialSelected=''})=>{
  <p style={{fontSize:13}}>Select an indexed phrase, or enter any exact character or phrase in the lookup panel. The punctuation view is editorial and does not alter the source.</p>
  <ClassicalButton onClick={()=>onNavigate(p.id==='cangue-reform'?'transfer':EXTENDED_CORPUS.some(x=>x.id===p.id)?'corpus':CLASSICAL_LIBRARY.some(x=>x.id===p.id)?'library':'main',p.id)}>Open learning workspace</ClassicalButton>
  </article>
- <aside style={{...classicalCard,padding:12}}><SharedLookupCard packId="classical-chinese-reference" source={p.text} range={lookupSelection} onRange={r=>selectLookup(r.text,r)} documentId={p.id} data={data} persist={persist} referentNote={p.grammar||''} contextGlosses={lookupSelection?glosses.filter(g=>g.quote===lookupSelection.text&&termOccurrences(p.text,g.quote).length===1):[]} onClose={()=>{setLookupSelection(null);setLookup('');}}/><h3>Reading tools</h3><div style={{display:'flex',flexWrap:'wrap',gap:6}}>{[['lookup','Phrase lookup'],['grammar','Grammar and translation'],['notes','Reader annotations'],['search','Corpus concordance'],['references','Reference navigation']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setStatus('');}}>{label}</ClassicalButton>)}</div>
+ <aside style={{...classicalCard,padding:12}}><SharedLookupCard packId="classical-chinese-reference" source={p.text} range={lookupSelection} onRange={r=>selectLookup(r.text,r)} documentId={p.id} data={data} persist={persist} referentNote={p.grammar||''} contextGlosses={lookupSelection?glosses.filter(g=>g.quote===lookupSelection.text&&termOccurrences(p.text,g.quote).length===1):[]} onClose={()=>{setLookupSelection(null);setLookup('');const target=classicalLookupFocus.current;requestAnimationFrame(()=>{if(target?.isConnected)target.focus({preventScroll:true});});}}/><h3>Reading tools</h3><div style={{display:'flex',flexWrap:'wrap',gap:6}}>{[['lookup','Phrase lookup'],['grammar','Grammar and translation'],['notes','Reader annotations'],['search','Corpus concordance'],['references','Reference navigation']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setStatus('');}}>{label}</ClassicalButton>)}</div>
  {tab==='lookup'&&<><label>Exact phrase lookup<input aria-label="Exact phrase lookup" style={classicalField} value={lookup} onChange={e=>setLookup(e.target.value)}/></label>{exact&&<><p role="status">{offsets.length} exact occurrence{offsets.length===1?'':'s'} in this transcription</p>{(lookupSelection?.text===exact?[]:lookupGloss).map((g,i)=><article key={i}><h4>{g.term}</h4><p>{g.meaning}</p><p>{g.caution}</p></article>)}{lookupRef.map((g,i)=><article key={'ref'+i}><h4>{g.term} · {g.type}</h4><p>{g.meaning}</p><p>{g.scope}</p></article>)}{!lookupGloss.length&&!lookupRef.length&&<p>No curated contextual entry for this phrase. Exact occurrence counts are not dictionary definitions.</p>}<p><a href={'https://www.zdic.net/hans/'+encodeURIComponent(exact)} target="_blank" rel="noreferrer">Consult 漢典 for this query</a></p><ClassicalButton onClick={()=>{setSearch(exact);setTab('search');}}>Find across corpus</ClassicalButton></>}<h4>Indexed phrases in this passage</h4><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{glosses.map((g,i)=><ClassicalButton key={i} onClick={()=>selectLookup(g.quote)}>{g.term}</ClassicalButton>)}{indexed.map((g,i)=><ClassicalButton key={'r'+i} onClick={()=>selectLookup(g.term)}>{g.term}</ClassicalButton>)}</div></>}
  {tab==='grammar'&&<><h4>Editorial grammatical analysis</h4><p>{p.grammar||p.feedback||'No analysis available.'}</p>{p.clauses&&<details><summary>Clause analysis ({p.clauses.length})</summary>{p.clauses.map(([text,analysis],i)=><div key={i}><ClassicalChinese>{text}</ClassicalChinese><p>{analysis}</p></div>)}</details>}<h4>Editorial translation</h4><p>{p.translation}</p>{p.modern&&<><h4>Modern Mandarin paraphrase</h4><ClassicalChinese>{p.modern}</ClassicalChinese></>}</>}
  {tab==='notes'&&<><h4>Source-anchored reader notes</h4><label>Exact reader quotation<textarea aria-label="Exact reader quotation" style={classicalField} value={quote} onChange={e=>setQuote(e.target.value)}/></label>{quote&&uniqueOffset(p.text,quote)<0&&<p role="alert">Quotation must occur exactly once in the source.</p>}<label>Reader annotation<textarea aria-label="Reader annotation" style={classicalField} rows={3} value={note} onChange={e=>setNote(e.target.value)}/></label><ClassicalButton disabled={uniqueOffset(p.text,quote)<0||!note.trim()} onClick={addNote}>Save reader note</ClassicalButton>{notes.map(n=><article key={n.id}><ClassicalChinese>{n.quote}</ClassicalChinese><p>{n.note}</p><ClassicalButton onClick={()=>persist({scholarNotes:{...stored,[p.id]:notes.filter(x=>x.id!==n.id)}})}>Remove reader note</ClassicalButton></article>)}<h4>Existing research apparatus</h4>{alignments.length?alignments.map(a=><article key={a.id}><ClassicalChinese>{a.base}</ClassicalChinese><p>{a.translation}</p><p>{a.note}</p></article>):<p>No aligned research annotations for this document.</p>}<h4>Existing alternative readings</h4>{readings.length?readings.map(r=><article key={r.id}><ClassicalChinese>{r.text}</ClassicalChinese><p>{r.interpretation}</p></article>):<p>No alternative readings saved.</p>}</>}
@@ -2606,6 +2608,7 @@ const App = () => {
   const [syntaxMode, setSyntaxMode] = useState(false);
   const [selection, setSelection] = useState(null);
   const [readerPanelOpen, setReaderPanelOpen] = useState(false);
+  const lookupReturnFocus=useRef(null);
   const [userDict, setUserDict] = useState({});
   const [conversionCodex, setConversionCodex] = useState({});
   const [library, setLibrary] = useState([]);
@@ -2704,7 +2707,7 @@ const App = () => {
 
   // --- GLOBALS & HANDLERS ---
   const toggleScript = useCallback(() => setScript(prev => prev === 'SC' ? 'TC' : 'SC'), []);
-  const closeModal = useCallback(() => { setSelection(null); setReaderPanelOpen(false); window.getSelection()?.removeAllRanges(); }, []);
+  const closeModal = useCallback(() => { setSelection(null); setReaderPanelOpen(false); window.getSelection()?.removeAllRanges(); const target=lookupReturnFocus.current;requestAnimationFrame(()=>{if(target?.isConnected)target.focus({preventScroll:true});}); }, []);
   useEffect(()=>{if(!readerPanelOpen)return;const closeOnEscape=e=>{if(e.key==='Escape'&&!e.isComposing){e.preventDefault();closeModal();}};window.addEventListener('keydown',closeOnEscape);return()=>window.removeEventListener('keydown',closeOnEscape);},[readerPanelOpen,closeModal]);
   const reportProgress = useCallback((label, current = 0, total = 0, scope = 'global') => {
       setImportProgress({ label, current, total, scope });
@@ -3213,6 +3216,7 @@ const App = () => {
   };
 
   const handleTextMouseUp = (segmentId) => {
+    lookupReturnFocus.current=document.activeElement;
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed) return;
     let text = sel.toString().trim();
@@ -3233,6 +3237,7 @@ const App = () => {
   };
 
   const handleCharClick = (char, segmentId, start) => {
+    lookupReturnFocus.current=Array.from(document.querySelectorAll('[data-segment-id][data-source-start]')).find(n=>n.dataset.segmentId===segmentId&&Number(n.dataset.sourceStart)===start)||document.activeElement;
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
     if (/[，。！？；：、「」『』]/.test(char)) return;
@@ -4662,6 +4667,8 @@ const App = () => {
         .custom-scrollbar::-webkit-scrollbar-thumb { background: #44403c; border-radius: 4px; }
         .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #e11d48; }
         
+        .mandarin-contextual-sheet {position:fixed;right:0;top:0;bottom:0;width:min(440px,100%);max-height:100vh;}
+        @media (max-width:639px){.mandarin-contextual-sheet{top:auto;width:100%;max-height:72dvh;}.classical-contextual-sheet{position:fixed;z-index:50;bottom:0;left:0;right:0;max-height:72dvh;overflow:auto;background:#1c1917;box-shadow:0 -8px 30px #000a;}}
         .coffin-btn { clip-path: polygon(10% 0, 90% 0, 100% 50%, 90% 100%, 10% 100%, 0 50%); }
         .perspective-1000 { perspective: 1000px; }
         .preserve-3d { transform-style: preserve-3d; }
@@ -4874,7 +4881,7 @@ const App = () => {
                           {data.map((segment) => (
                           <div key={segment.id} className={`group relative transition-all duration-500 ${mode === 'bilingual' ? 'flex flex-col md:grid md:grid-cols-2 gap-6 md:gap-12 items-baseline border-b border-stone-900 pb-8 md:pb-10 hover:border-rose-900/50 w-full' : 'flex flex-col items-center gap-4 md:gap-6 pb-8 md:pb-12 w-full'}`}>
                               <div className={`${mode === 'monolingual' ? 'text-center w-full max-w-2xl' : 'text-left md:text-right w-full'} font-cn text-2xl md:text-3xl leading-loose tracking-wide text-stone-300 break-words`}>
-                                  {renderInteractiveText(segment.sc, segment.id)} <button type="button" style={{...classicalBtn,fontSize:12}} onClick={()=>{setSelection({text:segment.sc,segmentId:segment.id,start:0,end:segment.sc.length,grammar:true});setReaderPanelOpen(true);}}>Explain this sentence</button>
+                                  {renderInteractiveText(segment.sc, segment.id)} <button type="button" style={{...classicalBtn,fontSize:12}} onClick={e=>{lookupReturnFocus.current=e.currentTarget;setSelection({text:segment.sc,segmentId:segment.id,start:0,end:segment.sc.length,grammar:true});setReaderPanelOpen(true);}}>Explain this sentence</button>
                               </div>
                               {mode === 'bilingual' && ( <div className="font-body text-lg md:text-xl text-stone-500 leading-relaxed italic border-l-2 border-stone-800 pl-4 md:pl-10 h-full flex items-center min-h-0 md:min-h-[40px] break-words w-full">{segment.en}</div> )}
                               {segmentAnnotations[segment.id] && (
@@ -5577,7 +5584,7 @@ const App = () => {
 
           {/* --- READER: DEEP DIVE MODAL --- */}
           {selection && activeManuscriptId && currentAppView === 'reader' && readerPanelOpen && (
-            <div className="fixed right-0 bottom-0 z-50 flex items-stretch justify-end bg-black/40 pointer-events-auto no-print p-2 w-full sm:w-[420px] sm:top-0" style={{maxHeight:window.innerWidth<640?'72vh':'100vh'}}>
+            <div className="mandarin-contextual-sheet fixed right-0 bottom-0 z-50 flex items-stretch justify-end bg-black/40 pointer-events-auto no-print p-2">
               <div className="relative w-full bg-zinc-950 border border-stone-800 shadow-2xl p-1 rounded-sm overflow-y-auto custom-scrollbar">
                 <div className="p-6 md:p-8 relative overflow-hidden">
                   <button aria-label="Close reader lookup" onClick={closeModal} className="absolute top-2 right-2 md:top-4 md:right-4 text-stone-600 hover:text-rose-600 p-2"><X className="w-5 h-5" /></button>
