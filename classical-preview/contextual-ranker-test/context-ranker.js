@@ -92,6 +92,48 @@
   return {method:'bounded joint hypotheses; adjacent pair compatibility breaks ties only',hypotheses:result};
  }
 
+
+ // Experimental UPOS sequence hypotheses. Observed word/tag counts and smoothed
+ // adjacent tag transitions only; not a dependency parse or a dictionary sense.
+ function corpusTags(tokens,model){
+  if(model?.format!=='athenaeum-upos-model'||model.schema!==1||model.language!=='zh-Hans'||!model.forms||!model.transitions||!model.totals||!Number.isFinite(model.weight)||model.weight<0||model.weight>1)return undefined;
+  const tags=['ADJ','ADP','ADV','AUX','CCONJ','DET','INTJ','NOUN','NUM','PART','PRON','PROPN','SCONJ','SYM','VERB','X'];
+  const count=(obj,k)=>obj&&Object.hasOwn(obj,k)&&Number.isSafeInteger(obj[k])&&obj[k]>0?obj[k]:0;
+  const choices=t=>{
+   if(t.kind!=='dictionary'&&t.kind!=='corpus')return [];
+   const key=norm(t.text),row=Object.hasOwn(model.forms,key)?model.forms[key]:null;
+   const total=tags.reduce((s,k)=>s+count(row,k),0);
+   if(total<2)return [];
+   return tags.filter(k=>count(row,k)>0).map(tag=>({tag,observations:count(row,tag),score:Math.log(count(row,tag)/total)}));
+  };
+  const transition=(a,b)=>{
+   const row=Object.hasOwn(model.transitions,a)?model.transitions[a]:null;
+   const total=count(model.totals,a),n=count(row,b);
+   if(!total||n>total)return 0;
+   return model.weight*Math.log((n+1)/(total+tags.length));
+  };
+  const assignments=[];let beam=[],run=[];
+  const flush=()=>{
+   if(!run.length)return;
+   const best=beam[0];
+   for(let i=0;i<run.length;i++){const {t,c}=run[i],tag=best.sequence[i];assignments.push({start:t.start,end:t.end,text:t.text,tag,observations:c.find(x=>x.tag===tag).observations,alternatives:c.map(x=>({tag:x.tag,observations:x.observations})).sort((a,b)=>b.observations-a.observations||a.tag.localeCompare(b.tag))});}
+   beam=[];run=[];
+  };
+  const order=(a,b)=>b.score-a.score||a.sequence.join(',').localeCompare(b.sequence.join(','));
+  for(const t of tokens){
+   const c=choices(t);
+   if(!c.length){flush();continue;}
+   const prev=run.at(-1)?.t;if(prev&&prev.end!==t.start)flush();
+   const next=new Map();
+   for(const x of c){
+    const candidates=beam.length?beam.map(p=>({score:p.score+x.score+transition(p.sequence.at(-1),x.tag),sequence:[...p.sequence,x.tag]})):[{score:x.score,sequence:[x.tag]}];
+    next.set(x.tag,candidates.sort(order)[0]);
+   }
+   beam=[...next.values()].sort(order);run.push({t,c});
+  }
+  flush();return {method:'training-corpus word/tag observations and smoothed adjacent UPOS transitions; diagnostic only',assignments};
+ }
+
  // Bounded k-best dictionary lattice. Costs are search heuristics, not probabilities.
  // UTF-16 offsets always refer to the immutable original source.
  function segmentation(index,text,r,pack={}){
@@ -170,7 +212,7 @@
   add(all[0]);for(const kind of ['exact','overlapping','split'])add(all.find(x=>x.selection===kind));
   for(const x of all){if(chosen.length>=6)break;add(x);}
   return {status:'candidate-paths',range:{start,end},method:pairEnabled?'dictionary lattice with bounded adjacent word-form evidence; diagnostic only':minCount?'dictionary and unglossed corpus-only spans; diagnostic only':usable?'dictionary lattice with bounded Mandarin corpus-frequency discount; diagnostic only':'dictionary coverage and token count; boundary-aligned grammar and editorial cues break ties; no probability or verified parse',
-   paths:chosen.map(({cost,unknown,tokens,selection,compatible,relations,grammarAligned})=>({cost,unknown,tokens,selection,compatible,relations,grammarAligned,joint:jointHypotheses(index,tokens,relations,evidence,pack.joint)}))};
+   paths:chosen.map(({cost,unknown,tokens,selection,compatible,relations,grammarAligned})=>({cost,unknown,tokens,selection,compatible,relations,grammarAligned,joint:jointHypotheses(index,tokens,relations,evidence,pack.joint),...(usable&&freq.upos?{corpusTags:corpusTags(tokens,freq.upos)}:{})}))};
  }
  function rank(index,pack,text,r,opts={}){
   if(!r||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end>text.length||r.start>=r.end)return {status:'ordinary',senses:[],grammar:[],boundaries:[]};
@@ -194,5 +236,5 @@
   const status=ambiguousGrammar&&!opts.whole?'ambiguous':baseGate&&senses[0]?.id===baseTop?.id?'supported':supported.length>1?'alternatives':exact.length?'ordinary':'missing';
   return {status,segmentation:opts.segmentation?segmentation(index,text,r,pack):undefined,senses:senses.slice(0,32),candidateIds:senses.map(s=>s.id),top:status==='supported'?senses[0]:null,grammar,boundaries:boundaries.slice(0,16),fixedRange:{start:r.start,end:r.end},unresolvedActor:(pack.unresolvedActors||[]).some(a=>{const at=text.indexOf(a.text);return at>=0&&(!a.unless||!text.includes(a.unless))&&(opts.whole||at<r.end&&at+a.text.length>r.start);}),grammarUses:pack.grammar?.uses||[],ambiguousGrammar};
  }
- root.AthenaRanker={indexEntries,rank,grammarMatches,norm,segmentation,grammarRelations,jointHypotheses};
+ root.AthenaRanker={indexEntries,rank,grammarMatches,norm,segmentation,grammarRelations,jointHypotheses,corpusTags};
 })(typeof self!=='undefined'?self:globalThis);
