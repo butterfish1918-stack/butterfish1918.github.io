@@ -7,7 +7,7 @@ assert(a>=0&&b>a);
 const parser=new Function(app.slice(a,b).replace(/CN_ATTRIBUTION/g,'"Chinese Notes"')+';return cnDictionaryEntries;')();
 const base=JSON.parse(fs.readFileSync(new URL('packs/modern-mandarin-reference-1.0.0.json',root),'utf8'));
 const entries=[...base.entries,...parser(fs.readFileSync(process.argv[2],'utf8'),true)];
-const dictionary=entries.filter(e=>e.kind==='dictionary').map(({id,kind,term,aliases})=>({id,kind,term,aliases}));
+const dictionary=entries.filter(e=>e.kind==='dictionary').map(({id,kind,term,aliases,meaning})=>({id,kind,term,aliases,...(process.env.ATHENAEUM_ALIGNMENT==='1'?{meaning}:{})}));
 assert.equal(new Set(dictionary.map(e=>e.id)).size,dictionary.length);
 fs.writeFileSync(process.argv[3],JSON.stringify(dictionary));
 console.log('DICTIONARY_AUDIT_ENTRIES '+dictionary.length);
