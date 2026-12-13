@@ -429,15 +429,23 @@ if(teacherPath){
    const full=[...train,...train,...nested.slice(0,2000),...diverse.slice(0,2000)];
    const control=trainBoundaries(full,counts,index.terms,frozenCfg);
    const partialCandidates=[];
-   for(const cap of [10000,30000]){
+   const caps=process.env.ATHENAEUM_EXPANDED_PARTIAL==='1'?[10000,30000,100000,300000]:[10000,30000];
+   for(const cap of caps){
     let gaps=0;const sample=[];
     for(const row of pool){if(gaps+row.labels.length>cap)continue;sample.push(row);gaps+=row.labels.length;if(gaps===cap)break;}
     if(!gaps)continue;
     const student=trainBoundaries(full,counts,index.terms,{...frozenCfg,partialRows:sample});
     assert.equal(student.partialTrainingGaps,gaps);assert.equal(student.fullTrainingGaps,control.trainingGaps);
-    partialCandidates.push({cap,gaps,sentences:sample.length,result:evaluateBoundaries(student,sets.dev,frozenDecoder)});
+    const sourceGaps=Object.create(null),sourceSentences=Object.create(null);
+    let positive=0;
+    for(const row of sample){
+     sourceGaps[row.source]=(sourceGaps[row.source]||0)+row.labels.length;
+     sourceSentences[row.source]=(sourceSentences[row.source]||0)+1;
+     positive+=row.labels.filter(([,y])=>y===1).length;
+    }
+    partialCandidates.push({cap,gaps,sentences:sample.length,sourceGaps,sourceSentences,positiveGaps:positive,negativeGaps:gaps-positive,result:evaluateBoundaries(student,sets.dev,frozenDecoder)});
    }
-   report.partialAgreementExperiment={scope:'development only; partial boundary labels, no grammar or senses; same complete supervision and decoder',screen,availableGaps:pool.reduce((n,r)=>n+r.labels.length,0),control:evaluateBoundaries(control,sets.dev,frozenDecoder),candidates:partialCandidates};
+   report.partialAgreementExperiment={scope:'development only; partial boundary labels, no grammar or senses; same complete supervision and decoder',screen,availableGaps:pool.reduce((n,r)=>n+r.labels.length,0),caps,control:evaluateBoundaries(control,sets.dev,frozenDecoder),candidates:partialCandidates};
   }
   report.multiSourceTeacherExperiment={scope:'development only; exact overlap screening, not near-duplicate clearance; matched number of pseudo sentences, not character gaps; no grammar or sense claims',newsSource:nr.source,screen:cleanNews.stats,eligibleAfterArticleCap:diverse.length,articleCount:articleCounts.size,comparisons};
  }
