@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03"]
 permissions:
   contents: read
 jobs:
@@ -243,6 +243,81 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
                   assert not errors, errors
                   print('v0.2.1 historical library, ratings, due dates, repeat history and isolation passed',size,flush=True)
+                  btn('Open Classical Desk').click()
+                  btn('Reading dossiers').click()
+                  expect(page.get_by_role('heading',name='Reading dossier · Conditional argument in Qing official writing')).to_be_visible()
+                  expect(page.get_by_text('The Qing throne',exact=False)).to_be_visible()
+                  reserved='假若逞愚昩之見沽一時虚譽稍為優柔瞻顧則朕此番徹底清理之舉殊為可惜也'
+                  expect(page.get_by_text(reserved,exact=True)).to_have_count(0)
+                  btn('A question of penal reform segment 2: 以省併繁文之故').click()
+                  page.get_by_label('A question of penal reform text annotation',exact=True).fill('Policy motive rather than instrument.')
+                  btn('Save text annotation').click()
+                  btn('Pin selected evidence').click()
+                  expect(btn('Evidence pinned')).to_be_disabled()
+                  btn('Compare passages').click()
+                  expect(page.get_by_text('Parallel documentary reading',exact=True)).to_be_visible()
+                  expect(page.get_by_text(reserved,exact=True)).to_have_count(0)
+                  lin=page.locator('section').filter(has=page.get_by_role('heading',name='Trade and dependence',exact=True)).filter(has=page.get_by_role('button',name='Trade and dependence segment 2: 若不得此',exact=True)).last
+                  btn('Trade and dependence segment 2: 若不得此').click()
+                  lin.get_by_role('button',name='Pin selected evidence',exact=True).click()
+                  check_width(page)
+                  btn('Evidence and research notes').click()
+                  expect(page.get_by_text('Policy motive rather than instrument.',exact=False)).to_be_visible()
+                  page.get_by_label('Research note',exact=True).fill('The texts use conditional arguments for different audiences.')
+                  expect(btn('Save research note')).to_be_disabled()
+                  page.get_by_label('Research note type',exact=True).select_option('Interpretation / hypothesis')
+                  page.get_by_role('checkbox',name='以省併繁文之故',exact=True).check()
+                  page.get_by_role('checkbox',name='若不得此',exact=True).check()
+                  btn('Save research note').click()
+                  expect(page.get_by_text('Research note saved.',exact=True)).to_be_visible()
+                  expect(btn('Remove evidence 若不得此')).to_be_disabled()
+                  btn('Edit research note').click()
+                  expect(page.get_by_label('Research note',exact=True)).to_have_value('The texts use conditional arguments for different audiences.')
+                  page.get_by_label('Research note',exact=True).fill('Conditional argument changes rhetorical function with audience.')
+                  btn('Update research note').click()
+                  page.get_by_label('Research note type',exact=True).select_option('Open question')
+                  page.get_by_label('Research note',exact=True).fill('How common is this pattern in other memorials?')
+                  btn('Save research note').click()
+                  expect(page.get_by_text('2 evidence pins · 2 research notes · Recall pending',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export research dossier (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Conditional argument changes rhetorical function with audience.' in exported and '以省併繁文之故' in exported and '若不得此' in exported and 'justice-1907:1, lin-1839-trade:1' in exported
+                  assert reserved not in exported
+                  btn('Register bridge').click()
+                  expect(page.get_by_text('Modern formal paraphrase',exact=True)).to_have_count(2)
+                  expect(page.get_by_text('Everyday paraphrase',exact=True)).to_have_count(2)
+                  btn('Dossier recall').click()
+                  expect(page.get_by_text(reserved,exact=True)).to_have_count(0)
+                  btn('Begin dossier recall').click()
+                  expect(page.get_by_text(reserved,exact=True)).to_be_visible()
+                  expect(btn('Record dossier recall')).to_be_disabled()
+                  expect(btn('Reveal dossier recall feedback')).to_have_count(0)
+                  page.get_by_label('Dossier recall attempt',exact=True).fill('The ruler warns against hesitation and the pursuit of praise.')
+                  btn('Record dossier recall').click()
+                  expect(page.get_by_label('Dossier recall attempt',exact=True)).to_have_attribute('readonly','')
+                  btn('Reveal dossier recall feedback').click()
+                  expect(page.get_by_text('No prior exposure reported; novelty cannot be independently verified.',exact=True)).to_be_visible()
+                  page.get_by_label('Dossier recall reflection',exact=True).fill('The emperor is speaking rather than being addressed.')
+                  with page.expect_download() as dl:
+                      btn('Export research dossier (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert reserved in exported and 'Recall source:' in exported and 'The emperor is speaking rather than being addressed.' in exported
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Reading dossiers').click()
+                  expect(page.get_by_text('2 evidence pins · 2 research notes · Recall reviewed',exact=True)).to_be_visible()
+                  btn('Evidence and research notes').click()
+                  expect(page.get_by_text('Conditional argument changes rhetorical function with audience.',exact=True)).to_be_visible()
+                  expect(page.get_by_text('How common is this pattern in other memorials?',exact=True)).to_be_visible()
+                  btn('Dossier recall').click()
+                  expect(page.get_by_label('Dossier recall reflection',exact=True)).to_have_value('The emperor is speaking rather than being addressed.')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).libraryStudy['lin-1839-trade'].history.length",KEY)==2
+                  assert not errors, errors
+                  print('v0.3 dossier, evidence anchors, linked research notes, recall, register and export passed',size,flush=True)
                   context.close()
               browser.close()
           PY
