@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { trainBoundaries,characterBoundaries,decodeBoundaries } from './character-boundaries.mjs';
+import { trainBoundaries,characterBoundaries,decodeBoundaries,buildProductivity } from './character-boundaries.mjs';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 await import('../context-ranker.js');
@@ -178,6 +178,21 @@ for(const bias of [0,-.25,-.5,-1,-2])for(const lexicalWeight of [0,.5,1,2]){
 }
 const decoderBest=[...decoderCandidates].sort((a,b)=>b.f1-a.f1||Math.abs(a.decoder.bias)-Math.abs(b.decoder.bias)||a.decoder.lexicalWeight-b.decoder.lexicalWeight)[0];
 report.structuredExperiment={scope:'development only; no deployment or new held-out claim',baseline:characterResults[1],selected:decoderBest,candidates:decoderCandidates};
+// v28: learn positional productivity from the fixed dictionary and train-only types.
+const roleFixture=buildProductivity({'研究':3,'研究所':1,'历史':2},new Map([['研究',[]],['研究所',[]],['研',[]]]));
+assert.deepEqual(roleFixture.dictionary['研'],{single:1,initial:2,medial:0,final:0,total:3});
+assert.equal(roleFixture.corpus['研'].initial,1);
+assert.equal(roleFixture.corpus['所'],undefined);
+const productivityCandidates=[];
+for(const epochs of [4,8]){
+ const model=trainBoundaries(train,counts,index.terms,{epochs,productivity:true});
+ assert(model.productivity&&Object.keys(model.productivity.dictionary).length>0);
+ for(const decoder of [null,decoderBest.decoder,{bias:-1,lexicalWeight:1,maxSpan:24}]){
+  productivityCandidates.push(evaluateBoundaries(model,sets.dev,decoder));
+ }
+}
+const productivityBest=[...productivityCandidates].sort((a,b)=>b.f1-a.f1||a.epochs-b.epochs)[0];
+report.productivityExperiment={scope:'development only; fixed dictionary and train-only lexical types; not a claim of morphological parsing',baseline:decoderBest,selected:productivityBest,candidates:productivityCandidates};
 report.targets={segmentationF1:.95,contextualSensePrecision:.95,contextualSenseCoverageFloor:.9,independentEvaluationRequired:true};
 console.log('CORPUS_EVALUATION '+JSON.stringify(report));
 if(process.env.CORPUS_REPORT)fs.writeFileSync(process.env.CORPUS_REPORT,JSON.stringify(report,null,2)+'\n');
