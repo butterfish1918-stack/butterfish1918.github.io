@@ -134,3 +134,24 @@ assert.equal(A.segmentation(pIndex,pText,pRange,pPack).paths[0].corpusTags.assig
 assert.deepEqual(A.rank(pIndex,pPack,pText,pRange),A.rank(pIndex,pBase,pText,pRange));
 assert(!A.segmentation(pIndex,pText,pRange,{...pPack,packId:'classical-chinese-reference'}).paths.some(p=>p.corpusTags));
 console.log('CORPUS_UPOS guardrails passed; contextual diagnostic, abstention and language isolation');
+
+// v31: sense examples are occurrence-anchored and never activate an assertion.
+const exIndex=A.indexEntries([
+ {id:'ex-ability',kind:'dictionary',term:'会',meaning:'ability',example:'她会游泳。',collocations:'会游泳、会唱歌',source:'synthetic fixture'},
+ {id:'ex-meeting',kind:'dictionary',term:'会',meaning:'meeting',example:'今天开会。',collocations:'开大会',source:'synthetic fixture'},
+ {id:'ex-unsourced',kind:'dictionary',term:'会',meaning:'unsupported',example:'他会游泳。'},
+ {id:'ex-bare',kind:'dictionary',term:'会',meaning:'bare',collocations:'会',source:'synthetic fixture'}
+]);
+const exPack={packId:'modern-mandarin-reference'},exText='他会游泳，他会。',exRange={start:1,end:2};
+const exResult=A.rank(exIndex,exPack,exText,exRange,{senseExamples:true});
+assert.deepEqual(exResult.senseExamples.map(x=>x.id),['ex-ability']);
+assert.equal(exResult.senseExamples[0].evidence[0].spans[0].text,'游泳');
+assert.equal(exResult.senseExamples[0].evidence[0].spans[0].start,2);
+assert.equal(exResult.top,null);
+const {senseExamples:exDiagnostic,...exOrdinary}=exResult;
+assert.deepEqual(exOrdinary,A.rank(exIndex,exPack,exText,exRange));
+assert.deepEqual(A.senseExamples(exIndex,exPack,exText,{start:6,end:7}),[]);
+assert.deepEqual(A.senseExamples(exIndex,exPack,'他会，游泳。',{start:1,end:2}),[]);
+assert.deepEqual(A.senseExamples(exIndex,{packId:'classical-chinese-reference'},exText,exRange),[]);
+assert.deepEqual(A.senseExamples(exIndex,exPack,'他会唱。',{start:1,end:2}),[]);
+console.log('SENSE_EXAMPLE guardrails passed; exact occurrence, no unsupported assertion, no Classical leakage');
