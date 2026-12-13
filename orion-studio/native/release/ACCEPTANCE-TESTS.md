@@ -266,3 +266,15 @@ Existing pending live-session journals are not automatically cleared, including 
 | B10 | Sum or gain multiplication produces nonfinite master audio | Stop and flag recording/print rather than silently presenting zeroed samples as a successful mix |
 
 Group mute is applied after its inserts; channel sends and sidechain taps intentionally precede group mute. Direct monitoring remains at the audio interface. These checks do not certify third-party plugin timing, physical routing or listening quality.
+
+## Stabilization: timeline and comp consistency
+
+| ID | Action | Expected |
+|---|---|---|
+| B11 | Repeat an identical move, fade setting or crossfade | No new undo step or clip revision |
+| B12 | Edit timeline while review/save active | Operation refused before changing local history |
+| B13 | Save/import comp recipe using a second member of its own base batch or excessive fade | Invalid recipe rejected consistently at UI, persistence and render validation |
+| B14 | Match a single dry channel when another member lacks dry audio | Selected-channel review requires only its own source; linked review still requires every member |
+| B15 | Start take review with unapproved or unavailable audio device | Explicit refusal |
+
+Generation history and long-file review have been inspected, but generation recall and actual audio listening still require further acceptance. No source WAV edits are introduced by this patch.

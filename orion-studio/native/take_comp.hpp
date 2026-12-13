@@ -18,10 +18,14 @@ inline TakeMembers takeMembers(const std::vector<ClipSpec>& clips,size_t index){
 inline bool sameTakeTracks(const TakeMembers& a,const TakeMembers& b){
  if(a.size()!=b.size())return false;auto x=a.begin(),y=b.begin();for(;x!=a.end();++x,++y)if(x->first!=y->first)return false;return true;
 }
+inline bool compatibleCompDonor(const std::vector<ClipSpec>& clips,size_t base,size_t donor){
+ auto a=takeMembers(clips,base),b=takeMembers(clips,donor);return a!=b&&sameTakeTracks(a,b);
+}
+inline void validateCompRange(PunchRange range,int steps,double bpm);
 inline void validateCompRecipe(const std::vector<CompPassage>& recipe,const std::vector<ClipSpec>& clips,size_t base,int steps,double bpm,double rate,uint64_t frames){
  if(recipe.empty()||recipe.size()>compPassageLimit)throw std::runtime_error("Select 1-32 replacement passages");
  auto members=takeMembers(clips,base);uint64_t end=0;
- for(auto& r:recipe){auto donor=takeMembers(clips,r.donor);if(!sameTakeTracks(members,donor)||donor==members)throw std::runtime_error("Donor must be a different take with the same channel membership");
+ for(auto& r:recipe){validateCompRange(r.range,steps,bpm);auto donor=takeMembers(clips,r.donor);if(!sameTakeTracks(members,donor)||donor==members)throw std::runtime_error("Donor must be a different take with the same channel membership");
   auto f=punchFrames(r.range,steps,bpm,rate,frames);if(f.first<end)throw std::runtime_error("Passages must be sorted and non-overlapping");end=f.last;}
 }
 inline const std::string& compSourcePath(const ClipSpec& c,bool dry){
@@ -43,7 +47,7 @@ inline std::string writeCompDocument(const CompDocument& doc,const std::vector<C
  if(doc.dry)validateDryComp(clips,doc.base,doc.passages);
  std::ostringstream out;out.imbue(std::locale::classic());out<<std::setprecision(17)<<"ORION_COMP 2 "<<steps<<' '<<bpm<<' '<<doc.passages.size()<<' '<<int(doc.dry)<<'\n';
  auto source=[&](size_t i){auto& c=clips.at(i);if(!c.take||c.path.empty()||c.path.size()>4096)throw std::runtime_error("Invalid recipe source");out<<c.track<<' '<<std::quoted(c.path)<<' ';};
- source(doc.base);out<<'\n';int prev=0;for(auto& p:doc.passages){if(p.range.firstStep<prev||p.range.lastStep<=p.range.firstStep||p.range.lastStep>steps||!std::isfinite(p.range.fade)||p.range.fade<0||p.range.fade>.5||p.donor==doc.base||!sameTakeTracks(takeMembers(clips,doc.base),takeMembers(clips,p.donor)))throw std::runtime_error("Invalid comp passage");source(p.donor);out<<p.range.firstStep<<' '<<p.range.lastStep<<' '<<p.range.fade<<'\n';prev=p.range.lastStep;}return out.str();
+ source(doc.base);out<<'\n';int prev=0;for(auto& p:doc.passages){validateCompRange(p.range,steps,bpm);if(p.range.firstStep<prev||!compatibleCompDonor(clips,doc.base,p.donor))throw std::runtime_error("Invalid comp passage");source(p.donor);out<<p.range.firstStep<<' '<<p.range.lastStep<<' '<<p.range.fade<<'\n';prev=p.range.lastStep;}return out.str();
 }
 inline CompDocument readCompDocument(const std::string& bytes,const std::vector<ClipSpec>& clips,int steps,double bpm){
  if(bytes.size()>1024*1024)throw std::runtime_error("Comp recipe too large");std::istringstream in(bytes);in.imbue(std::locale::classic());std::string magic,path,extra;int version=0,nsteps=0;double tempo=0;size_t n=0;

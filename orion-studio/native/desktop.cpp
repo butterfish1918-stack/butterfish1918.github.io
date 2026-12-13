@@ -723,17 +723,18 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   std::map<std::string,double> sourceDurations;for(const auto& c:audioClips){double rate=c.audio?c.audio->rate:c.diskRate;uint64_t frames=c.audio?c.audio->left.size():c.diskFrames;if(rate>0&&frames)sourceDurations[c.spec.path]=frames/rate;}
   auto panel=std::make_unique<AudioTimelinePanel>(clipSpecs(),trackNames,committed,session.bars,session.bpm,std::move(sourceDurations),[safe,revision,history](size_t index,orion::TimelineEdit mode,int step,orion::TimelineFades fades){
    if(!safe||!safe->mixEditable()||safe->clipRevision!=*revision )throw std::runtime_error("Session changed or recording active; reopen timeline");
-   const juce::ScopedLock l(safe->lock);if(safe->transport||safe->countIn.active)throw std::runtime_error("Stop playback before editing");
+   const juce::ScopedLock l(safe->lock);if(safe->transport||safe->countIn.active||safe->reviewPlaying||safe->saveHold())throw std::runtime_error("Stop playback, review or saving before editing");
    std::vector<orion::AudioClip> next;
    if(mode==orion::TimelineEdit::Undo||mode==orion::TimelineEdit::Redo){next=history->restore(safe->audioClips,mode==orion::TimelineEdit::Undo);}
    else if(mode==orion::TimelineEdit::Crossfade){
     auto pair=orion::timelineCrossfade(safe->clipSpecs(),index,step,int(safe->session.tracks.size()),safe->session.bars*16,safe->session.bpm);
     next=safe->audioClips;next[pair.left].spec=pair.first;next[pair.right].spec=pair.second;
-    next[pair.left].validateSource();next[pair.right].validateSource();history->record(safe->audioClips);
+    next[pair.left].validateSource();next[pair.right].validateSource();if(orion::sameTimelineEdit(safe->audioClips[pair.left].spec,pair.first)&&orion::sameTimelineEdit(safe->audioClips[pair.right].spec,pair.second))throw std::runtime_error("No audio edit needed; crossfade already applied");history->record(safe->audioClips);
    }else{
     if(index>=safe->audioClips.size())throw std::runtime_error("Select an audio clip");
     auto original=safe->audioClips[index];if(mode!=orion::TimelineEdit::Remove)original.validateSource();double rate=original.audio?original.audio->rate:original.diskRate;uint64_t frames=original.audio?original.audio->left.size():original.diskFrames;
     auto specs=mode==orion::TimelineEdit::SetFades?std::vector<orion::ClipSpec>{orion::setTimelineFades(original.spec,fades,int(safe->session.tracks.size()),safe->session.bars*16,safe->session.bpm)}:orion::editTimelineClip(original.spec,mode,step,int(safe->session.tracks.size()),safe->session.bars*16,safe->session.bpm,rate>0?frames/rate:-1.);
+    if(specs.size()==1&&orion::sameTimelineEdit(original.spec,specs.front()))throw std::runtime_error("No audio edit needed; values unchanged");
     if(safe->audioClips.size()-1+specs.size()>orion::clipLimit)throw std::runtime_error("Maximum 128 clips");
     next=safe->audioClips;
     if(specs.empty())next.erase(next.begin()+index);
@@ -2295,7 +2296,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   {const juce::ScopedLock l(lock);audioClips.swap(next);++clipRevision;}appendSessionEvent("Archived graphical comp: "+std::to_string(members.size())+" channels, "+std::to_string(recipe.size())+" passages.");setInfo("Comp archived for review; activate in Takes / comp. Original takes unchanged.");
  }
  void startTakeReview(size_t index,int first,int last,bool dry=false){
-  if(!mixEditable()||index>=audioClips.size())throw std::runtime_error("Take unavailable or recording active");
+  if(!mixEditable()||!audioReady()||index>=audioClips.size())throw std::runtime_error("Take or audio device unavailable, or recording active");
   auto& c=audioClips[index];if(!orion::fullCompTake(c,sampleRate,uint64_t(std::floor(session.bars*16*15./session.bpm*sampleRate))))throw std::runtime_error("Review requires full-length takes at the device sample rate");
   auto window=orion::punchFrames({first,last,0},session.bars*16,session.bpm,sampleRate,c.diskFrames);
   auto r=openWave(juce::File(juce::String(orion::compSourcePath(c.spec,dry))));if(r->sampleRate!=sampleRate||uint64_t(r->lengthInSamples)!=c.diskFrames||r->numChannels!=2)throw std::runtime_error("Review WAV changed or dry archive mismatched");
@@ -2305,9 +2306,9 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   reviewFirst=reviewFrame=window.first;reviewEnd=window.last;reviewPlaying=true;setInfo(dry?"Direct dry WAV review; no project take changes.":"Direct wet WAV review; no project take changes.");
  }
  struct ReviewPlan {orion::TakeMembers members;std::vector<std::string> paths;orion::PunchFrames window;double rate=48000;uint64_t frames=0;};
- ReviewPlan planBatchReview(size_t index,int first,int last,bool dry){
+ ReviewPlan planBatchReview(size_t index,int first,int last,bool dry,bool linked=true){
   if(!mixEditable())throw std::runtime_error("Finish recording or plugin loading first");
-  ReviewPlan p;p.members=orion::takeMembers(clipSpecs(),index);p.rate=sampleRate;p.frames=uint64_t(std::floor(session.bars*16*15./session.bpm*p.rate));
+  ReviewPlan p;p.members=linked?orion::takeMembers(clipSpecs(),index):orion::TakeMembers{{audioClips.at(index).spec.track,index}};p.rate=sampleRate;p.frames=uint64_t(std::floor(session.bars*16*15./session.bpm*p.rate));
   p.window=orion::punchFrames({first,last,0},session.bars*16,session.bpm,p.rate,p.frames);
   for(auto& m:p.members){auto& c=audioClips.at(m.second);if(!orion::fullCompTake(c,p.rate,p.frames))throw std::runtime_error("Review requires full-length takes at current device rate");p.paths.push_back(orion::compSourcePath(c.spec,dry));}
   return p;
@@ -2328,7 +2329,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   std::vector<std::unique_ptr<WaveReadAhead>> staged;
   orion::ClipSpec spec;spec.offset=std::nextafter(double(p.window.first)/p.rate,0.);spec.length=double(p.window.last-p.window.first)/p.rate;
   for(auto& path:p.paths)staged.push_back(std::make_unique<WaveReadAhead>(readThread,openReviewSource(p,path),spec));
-  const juce::ScopedLock l(lock);if(!mixEditable()||sampleRate!=p.rate)throw std::runtime_error("Audio device or session changed");
+  const juce::ScopedLock l(lock);if(!mixEditable()||!audioReady()||sampleRate!=p.rate)throw std::runtime_error("Audio device unavailable or session changed");
   resetLocked();reviewReaders=std::move(staged);reviewFirst=reviewFrame=p.window.first;reviewEnd=p.window.last;reviewGain=gain;reviewPlaying=true;
   setInfo("Direct synchronized take review; equal channel weights, no mix effects.");
  }
@@ -2742,7 +2743,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
    if(!valid())throw std::runtime_error("Session changed");
    if(mode==0){const juce::ScopedLock l(safe->lock);if(safe->reviewPlaying)safe->resetLocked();return "Review stopped.";}
    if(!batch&&!match){safe->startTakeReview(mode==1?a:b,first,last,dry);return "Direct selected-channel WAV review; recipe unchanged.";}
-   auto plan=[&](size_t i){auto p=safe->planBatchReview(i,first,last,dry);if(!batch){auto track=safe->audioClips.at(i).spec.track;auto it=p.members.find(track);auto ordinal=size_t(std::distance(p.members.begin(),it));auto path=p.paths.at(ordinal);p.paths={path};p.members={{track,i}};}return p;};
+   auto plan=[&](size_t i){return safe->planBatchReview(i,first,last,dry,batch);};
    auto chosen=plan(mode==1?a:b);float gain=1;juce::String message=batch?"Linked-channel direct monitor average":"Selected-channel direct WAV review";
    if(match){auto pa=plan(a),pb=plan(b);if(!orion::sameTakeTracks(pa.members,pb.members))throw std::runtime_error("Review sources require identical channels");auto levels=orion::matchReview(safe->measureReview(pa),safe->measureReview(pb));gain=mode==1?levels.a:levels.b;message<<" | A "<<juce::String(orion::levelDb(levels.a),1)<<" dB / B "<<juce::String(orion::levelDb(levels.b),1)<<" dB";}
    safe->startBatchReview(chosen,gain);return message;

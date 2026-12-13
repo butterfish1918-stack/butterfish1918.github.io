@@ -39,6 +39,9 @@ inline std::vector<ClipSpec> editTimelineClip(const ClipSpec& source,TimelineEdi
  validateClip(c,tracks,steps,bpm);return {c};
 }
 // A crossfade changes only the two overlapping metadata envelopes, never source audio.
+inline bool sameTimelineEdit(const ClipSpec& a,const ClipSpec& b) noexcept{
+ return a.track==b.track&&a.step==b.step&&a.offset==b.offset&&a.length==b.length&&a.fadeIn==b.fadeIn&&a.fadeOut==b.fadeOut&&a.inCurve==b.inCurve&&a.outCurve==b.outCurve;
+}
 struct TimelineCrossfade {size_t left,right;ClipSpec first,second;};
 inline TimelineCrossfade timelineCrossfade(const std::vector<ClipSpec>& clips,size_t selected,int cursor,int tracks,int steps,double bpm){
  if(selected>=clips.size()||cursor<0||cursor>steps)throw std::runtime_error("Select a clip and place cursor in overlap");
