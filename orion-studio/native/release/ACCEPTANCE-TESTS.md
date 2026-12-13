@@ -66,3 +66,8 @@ Device recall, mono capture, meters and take naming are not implemented by this 
 | D06 | Unplug a saved interface before launch or during disposable capture | No unapproved audio processing or capture; previous profile retained; interrupted recording remains flagged |
 | D07 | Change channels in Audio device without Use and remember; then approve explicitly | Changed route stays muted until approved; explicit approval writes local profile; no project modification |
 | D08 | Corrupt a disposable local Audio device v1.xml profile | No automatic device fallback; settings accessible; explicit approval replaces invalid profile |
+
+| D09 | Enable only physical input 2, select its named mono source, record known signal | One-channel 24-bit WAV contains input 2, not input 1 or duplicated stereo |
+| D10 | Enable both physical inputs, record each mono then pair with distinct tones | Each mono file contains its own signal; stereo file preserves L/R physical order |
+| D11 | Record master and premaster, then vinyl after mono recording | All remain two-channel WAV; no stale mono configuration |
+| D12 | Change or disconnect device during file selection or capture | Explicit source reselection required; existing partial recording retained |
