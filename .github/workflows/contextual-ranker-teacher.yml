@@ -14,7 +14,7 @@ permissions:
 jobs:
   annotation:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -47,22 +47,24 @@ jobs:
           curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/UniversalDependencies/UD_Chinese-CFL/r2.18/zh_cfl-ud-test.conllu' -o /tmp/teacher-input/cfl.conllu
           test "$(git hash-object /tmp/teacher-input/cfl.conllu)" = 029ae40a23928c11d09a8745ef92acea1b494d5b
           curl --fail --location --retry 3 --max-time 180 --max-filesize 25000000 'https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2' -o /tmp/teacher-input/cmn.tsv.bz2
+          echo '1cd5a2b08087461ca741ebc99241356d48991a667c73f67333e988426245ed7a  /tmp/teacher-input/cmn.tsv.bz2' | sha256sum -c -
           for split in train dev test; do
             ln -s "/tmp/teacher-input/$split.conllu" "/tmp/teacher-input/zh_gsdsimp-ud-$split.conllu"
           done
           curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/alexamies/chinesenotes.com/165b261a2a42540b7b4aaec60859e75e6a9e72de/data/cnotes_zh_en_dict.tsv' -o /tmp/teacher-input/dictionary.tsv
           test "$(git hash-object /tmp/teacher-input/dictionary.tsv)" = 1960bb42d707939f42c0fc6e8bc96270cead4340
-      - name: Annotate deterministic pilot sample
+      - name: Annotate expanded deterministic sample
         shell: bash
         run: |
           set -euo pipefail
           root=classical-preview/contextual-ranker-test
-          python "$root/training/annotate_bulk.py" --source /tmp/teacher-input/cmn.tsv.bz2 --output teacher-annotations.jsonl --report teacher-report.json --reserved /tmp/teacher-input/train.conllu --reserved /tmp/teacher-input/dev.conllu --reserved /tmp/teacher-input/test.conllu --reserved /tmp/teacher-input/cfl.conllu --benchmark "$root/tests/benchmark.json" --benchmark "$root/tests/cue-guardrails.json"
+          python "$root/training/annotate_bulk.py" --source /tmp/teacher-input/cmn.tsv.bz2 --output teacher-annotations.jsonl --report teacher-report.json --modulus 2 --limit 50000 --reserved /tmp/teacher-input/train.conllu --reserved /tmp/teacher-input/dev.conllu --reserved /tmp/teacher-input/test.conllu --reserved /tmp/teacher-input/cfl.conllu --benchmark "$root/tests/benchmark.json" --benchmark "$root/tests/cue-guardrails.json"
       - name: Evaluate student training
         env:
           UD_CORPUS_DIR: /tmp/teacher-input
           UD_CFL_FILE: /tmp/teacher-input/cfl.conllu
           CLASSICAL_DICTIONARY_TSV: /tmp/teacher-input/dictionary.tsv
+          NODE_OPTIONS: --max-old-space-size=4096
           ATHENAEUM_TEACHER_LABELS: teacher-annotations.jsonl
           ATHENAEUM_TEACHER_REPORT: teacher-report.json
           CORPUS_REPORT: teacher-student-evaluation.json
