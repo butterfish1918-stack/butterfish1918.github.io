@@ -1,0 +1,2223 @@
+{
+  "schema": 1,
+  "baseline": "76163d8fd660be05772132c29c03044337fce794",
+  "provenance": "Original constructed Mandarin fixtures. Labels refer to the pinned Chinese Notes 165b261 and existing editorial/grammar IDs. Source families isolated by split; grammar minimal pairs retained in a single family. Editorial labels not independently double annotated.",
+  "cases": [
+    {
+      "id": "lex-0-0",
+      "split": "development",
+      "family": "lex-行",
+      "source": "constructed-dialogue-0-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "这办法行吗？",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "行"
+      },
+      "acceptable": [
+        "cn-11500",
+        "cn-1260"
+      ],
+      "evidence": [
+        {
+          "start": 1,
+          "end": 3,
+          "text": "办法"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-0-1",
+      "split": "development",
+      "family": "lex-行",
+      "source": "constructed-dialogue-0-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "他在银行这一行做了十年。",
+      "range": {
+        "start": 6,
+        "end": 7,
+        "text": "行"
+      },
+      "acceptable": [
+        "cn-1261"
+      ],
+      "evidence": [
+        {
+          "start": 4,
+          "end": 7,
+          "text": "这一行"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-1-0",
+      "split": "replay",
+      "family": "lex-打",
+      "source": "constructed-dialogue-1-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "周六我们打篮球吧。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "打"
+      },
+      "acceptable": [
+        "cn-11751"
+      ],
+      "evidence": [
+        {
+          "start": 5,
+          "end": 7,
+          "text": "篮球"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-1-1",
+      "split": "replay",
+      "family": "lex-打",
+      "source": "constructed-dialogue-1-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "把地址打在纸上。",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "打"
+      },
+      "acceptable": [
+        "cn-11755"
+      ],
+      "evidence": [
+        {
+          "start": 4,
+          "end": 7,
+          "text": "在纸上"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-2-0",
+      "split": "heldout",
+      "family": "lex-开",
+      "source": "constructed-prose-2-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "工人开货车送货。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "开"
+      },
+      "acceptable": [
+        "cn-15276"
+      ],
+      "evidence": [
+        {
+          "start": 3,
+          "end": 5,
+          "text": "货车"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-2-1",
+      "split": "heldout",
+      "family": "lex-开",
+      "source": "constructed-prose-2-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "明天开个短会。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "开"
+      },
+      "acceptable": [
+        "cn-15275"
+      ],
+      "evidence": [
+        {
+          "start": 3,
+          "end": 6,
+          "text": "个短会"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-3-0",
+      "split": "heldout",
+      "family": "lex-上",
+      "source": "constructed-prose-3-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "他每天上楼送报。",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "上"
+      },
+      "acceptable": [
+        "cn-586"
+      ],
+      "evidence": [
+        {
+          "start": 4,
+          "end": 5,
+          "text": "楼"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-3-1",
+      "split": "heldout",
+      "family": "lex-上",
+      "source": "constructed-prose-3-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "上个月我没出差。",
+      "range": {
+        "start": 0,
+        "end": 1,
+        "text": "上"
+      },
+      "acceptable": [
+        "cn-33668"
+      ],
+      "evidence": [
+        {
+          "start": 1,
+          "end": 3,
+          "text": "个月"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-4-0",
+      "split": "development",
+      "family": "lex-下",
+      "source": "constructed-dialogue-4-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "下星期再见。",
+      "range": {
+        "start": 0,
+        "end": 1,
+        "text": "下"
+      },
+      "acceptable": [
+        "cn-580"
+      ],
+      "evidence": [
+        {
+          "start": 1,
+          "end": 3,
+          "text": "星期"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-4-1",
+      "split": "development",
+      "family": "lex-下",
+      "source": "constructed-dialogue-4-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "雪从屋顶滑下。",
+      "range": {
+        "start": 5,
+        "end": 6,
+        "text": "下"
+      },
+      "acceptable": [
+        "cn-582"
+      ],
+      "evidence": [
+        {
+          "start": 4,
+          "end": 5,
+          "text": "滑"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-5-0",
+      "split": "replay",
+      "family": "lex-过",
+      "source": "constructed-prose-5-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "他以前读过这本书。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "过"
+      },
+      "acceptable": [
+        "cn-1970"
+      ],
+      "evidence": [
+        {
+          "start": 3,
+          "end": 4,
+          "text": "读"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-5-1",
+      "split": "replay",
+      "family": "lex-过",
+      "source": "constructed-prose-5-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "我们从桥上过河。",
+      "range": {
+        "start": 5,
+        "end": 6,
+        "text": "过"
+      },
+      "acceptable": [
+        "cn-829"
+      ],
+      "evidence": [
+        {
+          "start": 6,
+          "end": 7,
+          "text": "河"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-6-0",
+      "split": "heldout",
+      "family": "lex-还",
+      "source": "constructed-dialogue-6-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "她还没回来。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "还"
+      },
+      "acceptable": [
+        "cn-99861"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 3,
+          "text": "没"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-6-1",
+      "split": "heldout",
+      "family": "lex-还",
+      "source": "constructed-dialogue-6-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "请把借的钱还给我。",
+      "range": {
+        "start": 5,
+        "end": 6,
+        "text": "还"
+      },
+      "acceptable": [
+        "cn-33341"
+      ],
+      "evidence": [
+        {
+          "start": 6,
+          "end": 8,
+          "text": "给我"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-7-0",
+      "split": "heldout",
+      "family": "lex-得",
+      "source": "constructed-dialogue-7-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "你得早点走。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "得"
+      },
+      "acceptable": [
+        "cn-1460",
+        "cn-9459",
+        "cn-1461"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "早点"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-7-1",
+      "split": "heldout",
+      "family": "lex-得",
+      "source": "constructed-dialogue-7-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "他跑得非常快。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "得"
+      },
+      "acceptable": [
+        "m-de-degree",
+        "cn-58521"
+      ],
+      "evidence": [
+        {
+          "start": 3,
+          "end": 6,
+          "text": "非常快"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-8-0",
+      "split": "development",
+      "family": "lex-地",
+      "source": "constructed-prose-8-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "她认真地读信。",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "地"
+      },
+      "acceptable": [
+        "m-de-manner",
+        "cn-1330"
+      ],
+      "evidence": [
+        {
+          "start": 1,
+          "end": 3,
+          "text": "认真"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-8-1",
+      "split": "development",
+      "family": "lex-地",
+      "source": "constructed-prose-8-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "这块地不能种菜。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "地"
+      },
+      "acceptable": [
+        "cn-803",
+        "cn-30488"
+      ],
+      "evidence": [
+        {
+          "start": 0,
+          "end": 2,
+          "text": "这块"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-9-0",
+      "split": "replay",
+      "family": "lex-的",
+      "source": "constructed-dialogue-9-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "这是我的书。",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "的"
+      },
+      "acceptable": [
+        "m-de-noun",
+        "cn-273",
+        "cn-41103"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 3,
+          "text": "我"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-9-1",
+      "split": "replay",
+      "family": "lex-的",
+      "source": "constructed-dialogue-9-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "红的比蓝的贵。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "的"
+      },
+      "acceptable": [
+        "cn-41105",
+        "m-de-noun"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 3,
+          "text": "比"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-10-0",
+      "split": "heldout",
+      "family": "lex-把",
+      "source": "constructed-prose-10-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "她把文件放在桌上。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "把"
+      },
+      "acceptable": [
+        "m-ba",
+        "cn-1530"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "文件"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-10-1",
+      "split": "heldout",
+      "family": "lex-把",
+      "source": "constructed-prose-10-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "我买了一把剪刀。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "把"
+      },
+      "acceptable": [
+        "cn-1531"
+      ],
+      "evidence": [
+        {
+          "start": 3,
+          "end": 4,
+          "text": "一"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-11-0",
+      "split": "heldout",
+      "family": "lex-会",
+      "source": "constructed-dialogue-11-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "我会游泳。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "会"
+      },
+      "acceptable": [
+        "m-hui",
+        "cn-567",
+        "cn-606"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "游泳"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-11-1",
+      "split": "heldout",
+      "family": "lex-会",
+      "source": "constructed-dialogue-11-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "下午的会取消了。",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "会"
+      },
+      "acceptable": [
+        "cn-2240"
+      ],
+      "evidence": [
+        {
+          "start": 4,
+          "end": 6,
+          "text": "取消"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-12-0",
+      "split": "development",
+      "family": "lex-能",
+      "source": "constructed-prose-12-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "他今天能走路了。",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "能"
+      },
+      "acceptable": [
+        "m-neng",
+        "cn-1263"
+      ],
+      "evidence": [
+        {
+          "start": 4,
+          "end": 6,
+          "text": "走路"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-12-1",
+      "split": "development",
+      "family": "lex-能",
+      "source": "constructed-prose-12-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "太阳能越来越便宜。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "能"
+      },
+      "acceptable": [
+        "cn-39463"
+      ],
+      "evidence": [
+        {
+          "start": 0,
+          "end": 2,
+          "text": "太阳"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-13-0",
+      "split": "replay",
+      "family": "lex-要",
+      "source": "constructed-dialogue-13-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "我要一杯茶。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "要"
+      },
+      "acceptable": [
+        "cn-335",
+        "cn-9461",
+        "cn-51843"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "一杯"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-13-1",
+      "split": "replay",
+      "family": "lex-要",
+      "source": "constructed-dialogue-13-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "你要是有空就来。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "要"
+      },
+      "acceptable": [
+        "cn-336"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 3,
+          "text": "是"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-14-0",
+      "split": "heldout",
+      "family": "lex-走",
+      "source": "constructed-prose-14-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "他每天走两公里。",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "走"
+      },
+      "acceptable": [
+        "cn-1343"
+      ],
+      "evidence": [
+        {
+          "start": 4,
+          "end": 7,
+          "text": "两公里"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-14-1",
+      "split": "heldout",
+      "family": "lex-走",
+      "source": "constructed-prose-14-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "客人已经走了。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "走"
+      },
+      "acceptable": [
+        "cn-44722"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "已经"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-15-0",
+      "split": "heldout",
+      "family": "lex-看",
+      "source": "constructed-dialogue-15-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "我去医院看病。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "看"
+      },
+      "acceptable": [
+        "cn-12707"
+      ],
+      "evidence": [
+        {
+          "start": 5,
+          "end": 6,
+          "text": "病"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-15-1",
+      "split": "heldout",
+      "family": "lex-看",
+      "source": "constructed-dialogue-15-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "周末我去看奶奶。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "看"
+      },
+      "acceptable": [
+        "cn-12706"
+      ],
+      "evidence": [
+        {
+          "start": 5,
+          "end": 7,
+          "text": "奶奶"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-16-0",
+      "split": "development",
+      "family": "lex-花",
+      "source": "constructed-prose-16-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "他花了三百元。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "花"
+      },
+      "acceptable": [
+        "cn-5013"
+      ],
+      "evidence": [
+        {
+          "start": 3,
+          "end": 6,
+          "text": "三百元"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-16-1",
+      "split": "development",
+      "family": "lex-花",
+      "source": "constructed-prose-16-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "瓶里的花开了。",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "花"
+      },
+      "acceptable": [
+        "cn-3076"
+      ],
+      "evidence": [
+        {
+          "start": 0,
+          "end": 2,
+          "text": "瓶里"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-17-0",
+      "split": "replay",
+      "family": "lex-点",
+      "source": "constructed-dialogue-17-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "我们七点见。",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "点"
+      },
+      "acceptable": [
+        "cn-158068"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 3,
+          "text": "七"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-17-1",
+      "split": "replay",
+      "family": "lex-点",
+      "source": "constructed-dialogue-17-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "她在餐厅点了面。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "点"
+      },
+      "acceptable": [
+        "cn-158069"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "餐厅"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-18-0",
+      "split": "heldout",
+      "family": "lex-关系",
+      "source": "constructed-prose-18-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "两人的关系很亲密。",
+      "range": {
+        "start": 3,
+        "end": 5,
+        "text": "关系"
+      },
+      "acceptable": [
+        "m-guanxi",
+        "cn-262",
+        "cn-27962"
+      ],
+      "evidence": [
+        {
+          "start": 0,
+          "end": 2,
+          "text": "两人"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-18-1",
+      "split": "heldout",
+      "family": "lex-关系",
+      "source": "constructed-prose-18-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "此事关系到大家的安全。",
+      "range": {
+        "start": 2,
+        "end": 4,
+        "text": "关系"
+      },
+      "acceptable": [
+        "cn-45633"
+      ],
+      "evidence": [
+        {
+          "start": 4,
+          "end": 5,
+          "text": "到"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-19-0",
+      "split": "heldout",
+      "family": "lex-意思",
+      "source": "constructed-dialogue-19-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "这个词是什么意思？",
+      "range": {
+        "start": 6,
+        "end": 8,
+        "text": "意思"
+      },
+      "acceptable": [
+        "cn-106298"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 3,
+          "text": "词"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-19-1",
+      "split": "heldout",
+      "family": "lex-意思",
+      "source": "constructed-dialogue-19-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "他的意思是明天再谈。",
+      "range": {
+        "start": 2,
+        "end": 4,
+        "text": "意思"
+      },
+      "acceptable": [
+        "cn-5246"
+      ],
+      "evidence": [
+        {
+          "start": 5,
+          "end": 9,
+          "text": "明天再谈"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-20-0",
+      "split": "development",
+      "family": "lex-方便",
+      "source": "constructed-dialogue-20-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "现在打电话方便吗？",
+      "range": {
+        "start": 5,
+        "end": 7,
+        "text": "方便"
+      },
+      "acceptable": [
+        "cn-2515"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 5,
+          "text": "打电话"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-20-1",
+      "split": "development",
+      "family": "lex-方便",
+      "source": "constructed-dialogue-20-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "他找了个地方方便。",
+      "range": {
+        "start": 6,
+        "end": 8,
+        "text": "方便"
+      },
+      "acceptable": [
+        "cn-45789"
+      ],
+      "evidence": [
+        {
+          "start": 4,
+          "end": 6,
+          "text": "地方"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-21-0",
+      "split": "replay",
+      "family": "lex-起来",
+      "source": "constructed-prose-21-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "她从椅子上起来。",
+      "range": {
+        "start": 5,
+        "end": 7,
+        "text": "起来"
+      },
+      "acceptable": [
+        "cn-1643"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "椅子"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-21-1",
+      "split": "replay",
+      "family": "lex-起来",
+      "source": "constructed-prose-21-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "雨越下越大，大家急起来。",
+      "range": {
+        "start": 9,
+        "end": 11,
+        "text": "起来"
+      },
+      "acceptable": [
+        "cn-50940"
+      ],
+      "evidence": [
+        {
+          "start": 8,
+          "end": 9,
+          "text": "急"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-22-0",
+      "split": "heldout",
+      "family": "lex-读",
+      "source": "constructed-dialogue-22-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "这个字怎么读？",
+      "range": {
+        "start": 5,
+        "end": 6,
+        "text": "读"
+      },
+      "acceptable": [
+        "cn-66820"
+      ],
+      "evidence": [
+        {
+          "start": 3,
+          "end": 5,
+          "text": "怎么"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-22-1",
+      "split": "heldout",
+      "family": "lex-读",
+      "source": "constructed-dialogue-22-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "他每天读报纸。",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "读"
+      },
+      "acceptable": [
+        "cn-4000"
+      ],
+      "evidence": [
+        {
+          "start": 4,
+          "end": 6,
+          "text": "报纸"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-23-0",
+      "split": "heldout",
+      "family": "lex-见",
+      "source": "constructed-prose-23-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "详情见附录。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "见"
+      },
+      "acceptable": [
+        "cn-15121"
+      ],
+      "evidence": [
+        {
+          "start": 3,
+          "end": 5,
+          "text": "附录"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-23-1",
+      "split": "heldout",
+      "family": "lex-见",
+      "source": "constructed-prose-23-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "明天我去见客户。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "见"
+      },
+      "acceptable": [
+        "cn-96690"
+      ],
+      "evidence": [
+        {
+          "start": 5,
+          "end": 7,
+          "text": "客户"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-24-0",
+      "split": "development",
+      "family": "lex-发",
+      "source": "constructed-dialogue-24-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "请发邮件给我。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "发"
+      },
+      "acceptable": [
+        "cn-1603"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "邮件"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-24-1",
+      "split": "development",
+      "family": "lex-发",
+      "source": "constructed-dialogue-24-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "树枝开始发芽。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "发"
+      },
+      "acceptable": [
+        "cn-33115"
+      ],
+      "evidence": [
+        {
+          "start": 5,
+          "end": 6,
+          "text": "芽"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-25-0",
+      "split": "replay",
+      "family": "lex-放",
+      "source": "constructed-prose-25-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "把书放在桌子上。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "放"
+      },
+      "acceptable": [
+        "cn-1290"
+      ],
+      "evidence": [
+        {
+          "start": 3,
+          "end": 7,
+          "text": "在桌子上"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-25-1",
+      "split": "replay",
+      "family": "lex-放",
+      "source": "constructed-prose-25-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "他们决定放了那只鸟。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "放"
+      },
+      "acceptable": [
+        "cn-12013"
+      ],
+      "evidence": [
+        {
+          "start": 8,
+          "end": 9,
+          "text": "鸟"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-26-0",
+      "split": "heldout",
+      "family": "lex-叫",
+      "source": "constructed-dialogue-26-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "我叫王明。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "叫"
+      },
+      "acceptable": [
+        "cn-27602"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "王明"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-26-1",
+      "split": "heldout",
+      "family": "lex-叫",
+      "source": "constructed-dialogue-26-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "他大声叫了一声。",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "叫"
+      },
+      "acceptable": [
+        "cn-27588"
+      ],
+      "evidence": [
+        {
+          "start": 1,
+          "end": 3,
+          "text": "大声"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-27-0",
+      "split": "heldout",
+      "family": "lex-好",
+      "source": "constructed-dialogue-27-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "好，我们明天出发。",
+      "range": {
+        "start": 0,
+        "end": 1,
+        "text": "好"
+      },
+      "acceptable": [
+        "cn-12257"
+      ],
+      "evidence": [
+        {
+          "start": 1,
+          "end": 2,
+          "text": "，"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-27-1",
+      "split": "heldout",
+      "family": "lex-好",
+      "source": "constructed-dialogue-27-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "材料准备好了。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "好"
+      },
+      "acceptable": [
+        "cn-10303"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "准备"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-28-0",
+      "split": "development",
+      "family": "lex-分",
+      "source": "constructed-prose-28-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "会议开了十分钟。",
+      "range": {
+        "start": 5,
+        "end": 6,
+        "text": "分"
+      },
+      "acceptable": [
+        "cn-29390"
+      ],
+      "evidence": [
+        {
+          "start": 4,
+          "end": 5,
+          "text": "十"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-28-1",
+      "split": "development",
+      "family": "lex-分",
+      "source": "constructed-prose-28-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "请把蛋糕分成四份。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "分"
+      },
+      "acceptable": [
+        "cn-1427"
+      ],
+      "evidence": [
+        {
+          "start": 5,
+          "end": 6,
+          "text": "成"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-29-0",
+      "split": "replay",
+      "family": "lex-长",
+      "source": "constructed-prose-29-0",
+      "genre": "prose",
+      "type": "sense",
+      "text": "这条路很长。",
+      "range": {
+        "start": 4,
+        "end": 5,
+        "text": "长"
+      },
+      "acceptable": [
+        "cn-1324"
+      ],
+      "evidence": [
+        {
+          "start": 3,
+          "end": 4,
+          "text": "很"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-29-1",
+      "split": "replay",
+      "family": "lex-长",
+      "source": "constructed-prose-29-1",
+      "genre": "prose",
+      "type": "sense",
+      "text": "孩子又长高了。",
+      "range": {
+        "start": 3,
+        "end": 4,
+        "text": "长"
+      },
+      "acceptable": [
+        "cn-1323"
+      ],
+      "evidence": [
+        {
+          "start": 4,
+          "end": 5,
+          "text": "高"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-30-0",
+      "split": "heldout",
+      "family": "lex-重",
+      "source": "constructed-dialogue-30-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "这个箱子很重。",
+      "range": {
+        "start": 5,
+        "end": 6,
+        "text": "重"
+      },
+      "acceptable": [
+        "cn-3279"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "箱子"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-30-1",
+      "split": "heldout",
+      "family": "lex-重",
+      "source": "constructed-dialogue-30-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "请重做这一题。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "重"
+      },
+      "acceptable": [
+        "cn-14301",
+        "cn-3280"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 3,
+          "text": "做"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-31-0",
+      "split": "heldout",
+      "family": "lex-借",
+      "source": "constructed-dialogue-31-0",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "我想借你的书。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "借"
+      },
+      "acceptable": [
+        "cn-5702"
+      ],
+      "evidence": [
+        {
+          "start": 3,
+          "end": 6,
+          "text": "你的书"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "lex-31-1",
+      "split": "heldout",
+      "family": "lex-借",
+      "source": "constructed-dialogue-31-1",
+      "genre": "dialogue",
+      "type": "sense",
+      "text": "我借给他一本书。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "借"
+      },
+      "acceptable": [
+        "cn-30030"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "给他"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "g-le-a",
+      "split": "heldout",
+      "family": "g-le-repeated",
+      "source": "constructed-g-le-repeated",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "我买了三本书，天气冷了。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "了"
+      },
+      "acceptable": [
+        "use-le-event"
+      ],
+      "evidence": [
+        {
+          "start": 1,
+          "end": 2,
+          "text": "买"
+        },
+        {
+          "start": 3,
+          "end": 6,
+          "text": "三本书"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "g-le-b",
+      "split": "heldout",
+      "family": "g-le-repeated",
+      "source": "constructed-g-le-repeated",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "我买了三本书，天气冷了。",
+      "range": {
+        "start": 10,
+        "end": 11,
+        "text": "了"
+      },
+      "acceptable": [
+        "use-le-change"
+      ],
+      "evidence": [
+        {
+          "start": 9,
+          "end": 10,
+          "text": "冷"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "g-le-both",
+      "split": "heldout",
+      "family": "g-le-repeated",
+      "source": "constructed-g-le-repeated",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "我买了三本书，天气冷了。",
+      "range": {
+        "start": 0,
+        "end": 12,
+        "text": "我买了三本书，天气冷了。"
+      },
+      "acceptable": [
+        "use-le-event",
+        "use-le-change"
+      ],
+      "evidence": [
+        {
+          "start": 1,
+          "end": 2,
+          "text": "买"
+        },
+        {
+          "start": 3,
+          "end": 6,
+          "text": "三本书"
+        },
+        {
+          "start": 9,
+          "end": 10,
+          "text": "冷"
+        }
+      ],
+      "policy": "compatible",
+      "whole": true
+    },
+    {
+      "id": "g-le-amb",
+      "split": "heldout",
+      "family": "g-le-ambiguous",
+      "source": "constructed-g-le-ambiguous",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "他走了。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "了"
+      },
+      "acceptable": [
+        "use-le-event",
+        "use-le-change"
+      ],
+      "evidence": [
+        {
+          "start": 1,
+          "end": 2,
+          "text": "走"
+        }
+      ],
+      "policy": "ambiguous"
+    },
+    {
+      "id": "g-le-negative",
+      "split": "heldout",
+      "family": "g-le-false",
+      "source": "constructed-g-le-false",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "他在了解情况。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "了"
+      },
+      "acceptable": [],
+      "evidence": [],
+      "policy": "abstain"
+    },
+    {
+      "id": "g-ba",
+      "split": "development",
+      "family": "g-ba",
+      "source": "constructed-g-ba",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "请把窗户关上。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "把"
+      },
+      "acceptable": [
+        "use-ba-result"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "窗户"
+        },
+        {
+          "start": 4,
+          "end": 6,
+          "text": "关上"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "g-ba-false",
+      "split": "heldout",
+      "family": "g-ba-measure",
+      "source": "constructed-g-ba-measure",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "这一把剪刀很锋利。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "把"
+      },
+      "acceptable": [],
+      "evidence": [],
+      "policy": "abstain"
+    },
+    {
+      "id": "g-bei",
+      "split": "heldout",
+      "family": "g-bei",
+      "source": "constructed-g-bei",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "门被风吹开了。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "被"
+      },
+      "acceptable": [
+        "use-bei-agent"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 3,
+          "text": "风"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "text": "吹开"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "g-bei-false",
+      "split": "heldout",
+      "family": "g-bei-lexical",
+      "source": "constructed-g-bei-lexical",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "被子在床上。",
+      "range": {
+        "start": 0,
+        "end": 1,
+        "text": "被"
+      },
+      "acceptable": [],
+      "evidence": [],
+      "policy": "abstain"
+    },
+    {
+      "id": "g-de-noun",
+      "split": "heldout",
+      "family": "g-de-noun",
+      "source": "constructed-g-de-noun",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "我喜欢新买的茶杯。",
+      "range": {
+        "start": 5,
+        "end": 6,
+        "text": "的"
+      },
+      "acceptable": [
+        "use-de-noun"
+      ],
+      "evidence": [
+        {
+          "start": 3,
+          "end": 5,
+          "text": "新买"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "text": "茶杯"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "g-de-degree",
+      "split": "development",
+      "family": "g-de-degree",
+      "source": "constructed-g-de-degree",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "她唱得很轻。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "得"
+      },
+      "acceptable": [
+        "use-de-degree"
+      ],
+      "evidence": [
+        {
+          "start": 1,
+          "end": 2,
+          "text": "唱"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "text": "很轻"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "g-guo",
+      "split": "heldout",
+      "family": "g-guo",
+      "source": "constructed-g-guo",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "我读过那篇文章。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "过"
+      },
+      "acceptable": [
+        "use-guo-experience"
+      ],
+      "evidence": [
+        {
+          "start": 1,
+          "end": 2,
+          "text": "读"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "g-guo-false",
+      "split": "heldout",
+      "family": "g-guo-motion",
+      "source": "constructed-g-guo-motion",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "她走过桥。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "过"
+      },
+      "acceptable": [],
+      "evidence": [],
+      "policy": "abstain"
+    },
+    {
+      "id": "g-zai",
+      "split": "heldout",
+      "family": "g-zai",
+      "source": "constructed-g-zai",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "下周再讨论。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "再"
+      },
+      "acceptable": [
+        "use-zai-repeat"
+      ],
+      "evidence": [
+        {
+          "start": 0,
+          "end": 2,
+          "text": "下周"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "text": "讨论"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "g-cause-a",
+      "split": "heldout",
+      "family": "g-causal-pair",
+      "source": "constructed-g-causal-pair",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "因为路太滑，所以我们走得很慢。",
+      "range": {
+        "start": 0,
+        "end": 2,
+        "text": "因为"
+      },
+      "acceptable": [
+        "use-cause-pair"
+      ],
+      "evidence": [
+        {
+          "start": 0,
+          "end": 2,
+          "text": "因为"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "text": "所以"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "g-cause-b",
+      "split": "heldout",
+      "family": "g-causal-pair",
+      "source": "constructed-g-causal-pair",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "因为路太滑，所以我们走得很慢。",
+      "range": {
+        "start": 6,
+        "end": 8,
+        "text": "所以"
+      },
+      "acceptable": [
+        "use-cause-pair"
+      ],
+      "evidence": [
+        {
+          "start": 0,
+          "end": 2,
+          "text": "因为"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "text": "所以"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "g-cause-false",
+      "split": "heldout",
+      "family": "g-cause-separated",
+      "source": "constructed-g-cause-separated",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "因为天气不好。所以上班。",
+      "range": {
+        "start": 7,
+        "end": 9,
+        "text": "所以"
+      },
+      "acceptable": [],
+      "evidence": [],
+      "policy": "abstain"
+    },
+    {
+      "id": "g-topic",
+      "split": "heldout",
+      "family": "g-topic",
+      "source": "constructed-g-topic",
+      "genre": "prose",
+      "type": "grammar",
+      "text": "那张照片，我还没看。",
+      "range": {
+        "start": 0,
+        "end": 4,
+        "text": "那张照片"
+      },
+      "acceptable": [
+        "use-topic-object"
+      ],
+      "evidence": [
+        {
+          "start": 0,
+          "end": 4,
+          "text": "那张照片"
+        },
+        {
+          "start": 5,
+          "end": 9,
+          "text": "我还没看"
+        }
+      ],
+      "policy": "supported"
+    },
+    {
+      "id": "s-missing",
+      "split": "heldout",
+      "family": "missing-sense",
+      "source": "constructed-missing-sense",
+      "genre": "prose",
+      "type": "sense",
+      "text": "这个便是答案。",
+      "range": {
+        "start": 2,
+        "end": 3,
+        "text": "便"
+      },
+      "acceptable": [],
+      "evidence": [],
+      "policy": "abstain"
+    },
+    {
+      "id": "s-unknown",
+      "split": "heldout",
+      "family": "unknown-entry",
+      "source": "constructed-unknown-entry",
+      "genre": "prose",
+      "type": "sense",
+      "text": "试验词龘龘龘。",
+      "range": {
+        "start": 3,
+        "end": 6,
+        "text": "龘龘龘"
+      },
+      "acceptable": [],
+      "evidence": [],
+      "policy": "abstain"
+    },
+    {
+      "id": "s-amb",
+      "split": "heldout",
+      "family": "ambiguous-lexical",
+      "source": "constructed-ambiguous-lexical",
+      "genre": "prose",
+      "type": "sense",
+      "text": "你说的那个行。",
+      "range": {
+        "start": 5,
+        "end": 6,
+        "text": "行"
+      },
+      "acceptable": [
+        "cn-11500",
+        "cn-1261",
+        "cn-1262"
+      ],
+      "evidence": [],
+      "policy": "ambiguous"
+    },
+    {
+      "id": "b-bank",
+      "split": "heldout",
+      "family": "boundary-bank",
+      "source": "constructed-boundary-bank",
+      "genre": "prose",
+      "type": "boundary",
+      "text": "银行长今天开会。",
+      "range": {
+        "start": 1,
+        "end": 2,
+        "text": "行"
+      },
+      "acceptable": [
+        "cn-935",
+        "cn-17472"
+      ],
+      "evidence": [
+        {
+          "start": 0,
+          "end": 2,
+          "text": "银行"
+        },
+        {
+          "start": 1,
+          "end": 3,
+          "text": "行长"
+        }
+      ],
+      "policy": "ambiguous",
+      "suggestions": [
+        {
+          "start": 0,
+          "end": 2,
+          "text": "银行"
+        },
+        {
+          "start": 1,
+          "end": 3,
+          "text": "行长"
+        }
+      ]
+    },
+    {
+      "id": "b-research",
+      "split": "heldout",
+      "family": "boundary-research",
+      "source": "constructed-boundary-research",
+      "genre": "prose",
+      "type": "boundary",
+      "text": "研究生命的起源。",
+      "range": {
+        "start": 0,
+        "end": 2,
+        "text": "研究"
+      },
+      "acceptable": [
+        "cn-1126"
+      ],
+      "evidence": [
+        {
+          "start": 2,
+          "end": 4,
+          "text": "生命"
+        }
+      ],
+      "policy": "supported",
+      "suggestions": [
+        {
+          "start": 0,
+          "end": 3,
+          "text": "研究生"
+        }
+      ]
+    }
+  ]
+}
