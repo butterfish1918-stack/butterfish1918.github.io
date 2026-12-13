@@ -164,7 +164,7 @@ inline GenerationPlayback readGenerationPlayback(std::istream& in){
  size_t count=0;if(!(in>>count)||count>clipLimit)throw std::runtime_error("Invalid generation take count");for(size_t i=0;i<count;i++)p.active.push_back(readGenerationFlag(in));return p;
 }
 constexpr size_t generationHistoryLimit=16;
-struct GenerationNode {int parent=-1;std::string name,date;GenerationPlayback state;std::string notes;std::optional<MixState> mix;};
+struct GenerationNode {int parent=-1;std::string name,date;GenerationPlayback state;std::string notes;std::optional<MixState> mix;std::string equipmentPath;};
 struct GenerationHistory {std::vector<GenerationNode> nodes;size_t selected=0;};
 inline GenerationHistory generationHistoryFromPair(const GenerationPair& pair){
  GenerationHistory h;h.nodes.push_back({-1,"Original multitrack",pair.date,pair.original});h.nodes.push_back({0,pair.name,pair.date,pair.reduced});h.selected=pair.reducedOn?1:0;return h;
@@ -178,7 +178,7 @@ inline void validateGenerationMix(const MixState& mix,const GenerationPlayback& 
 inline void validateGenerationHistory(const GenerationHistory& h,size_t channels,const std::vector<ClipSpec>& clips,const GenerationPlayback& current){
  if(h.nodes.empty()){if(h.selected)throw std::runtime_error("Invalid empty generation history");return;}
  if(h.nodes.size()>generationHistoryLimit||h.selected>=h.nodes.size())throw std::runtime_error("Invalid generation history size or selection");
- for(size_t i=0;i<h.nodes.size();i++){auto& n=h.nodes[i];if(n.name.empty()||n.name.size()>160||n.date.size()>80||n.notes.size()>4096||(i==0?n.parent!=-1:n.parent<0||size_t(n.parent)>=i))throw std::runtime_error("Invalid generation ancestry or metadata");
+ for(size_t i=0;i<h.nodes.size();i++){auto& n=h.nodes[i];if(n.name.empty()||n.name.size()>160||n.date.size()>80||n.notes.size()>4096||n.equipmentPath.size()>4096||(i==0?n.parent!=-1:n.parent<0||size_t(n.parent)>=i))throw std::runtime_error("Invalid generation ancestry or metadata");
   validateGenerationPlayback(n.state,channels,clips);if(n.mix)validateGenerationMix(*n.mix,n.state,channels);
   if(i){auto& parent=h.nodes[size_t(n.parent)];validateGenerationPair({parent.state,n.state,true,n.name,n.date},channels,clips,n.state);}
  }
