@@ -1,13 +1,30 @@
 """Optional reference pack acceptance."""
 from playwright.sync_api import sync_playwright, expect
-import pathlib, os, re
+import pathlib, os, re, hashlib, http.server, threading
 SOURCE=pathlib.Path(os.environ['CLASSICAL_DICTIONARY_TSV'])
+raw=SOURCE.read_bytes()
+assert len(raw)==25733240
+assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\x00'+raw).hexdigest()=='1960bb42d707939f42c0fc6e8bc96270cead4340'
+rows=[line.split('\t') for line in raw.decode('utf-8').splitlines() if not line.startswith('#')]
+literary=[row for row in rows if len(row)==16 and row[9]=='Literary Chinese' and row[0].isdigit() and row[1] and row[4] and row[4]!='\\N']
+print('Upstream Literary Chinese senses:',len(literary),flush=True)
+assert len(literary)>1000
+class SourceServer(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Type','text/tab-separated-values; charset=utf-8')
+        self.send_header('Access-Control-Allow-Origin','*')
+        self.send_header('Content-Length',str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+server=http.server.ThreadingHTTPServer(('127.0.0.1',8768),SourceServer)
+threading.Thread(target=server.serve_forever,daemon=True).start()
 KEY='classical-preview-athenaeum-v1'
 with sync_playwright() as p:
     browser=p.chromium.launch()
     for size in [{'width':1280,'height':900},{'width':390,'height':844}]:
         ctx=browser.new_context(viewport=size,service_workers='allow')
-        ctx.route('https://raw.githubusercontent.com/alexamies/chinesenotes.com/**/data/cnotes_zh_en_dict.tsv',lambda route:route.fulfill(path=str(SOURCE),headers={'access-control-allow-origin':'*','content-type':'text/tab-separated-values; charset=utf-8'}))
+        ctx.route('https://raw.githubusercontent.com/alexamies/chinesenotes.com/**/data/cnotes_zh_en_dict.tsv',lambda route:route.fulfill(status=302,headers={'location':'http://127.0.0.1:8768/dictionary.tsv','access-control-allow-origin':'*'}))
         page=ctx.new_page()
         requests=[]
         page.on('request',lambda r:requests.append(r.url))
@@ -24,7 +41,7 @@ with sync_playwright() as p:
         expect(b('Install')).to_be_enabled()
         assert not any('/packs/' in u or 'cnotes_zh_en_dict.tsv' in u for u in requests)
         b('Install').click()
-        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible()
+        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible(timeout=90000)
         expect(page.get_by_text('Available offline',exact=True)).to_be_visible()
         ctx.set_offline(True)
         page.reload(wait_until='domcontentloaded')
@@ -39,7 +56,7 @@ with sync_playwright() as p:
         expect(page.get_by_text('slender (of a woman)',exact=True)).to_be_visible()
         expect(page.get_by_text('Chinese Notes (Fo Guang Shan',exact=False).last).to_be_visible()
         count=page.get_by_text(re.compile(r'[\d,]+ dictionary senses · 18 grammar constructions')).inner_text()
-        assert int(count.split(' dictionary')[0].replace(',',''))>1000
+        assert int(count.split(' dictionary')[0].replace(',',''))==len(literary)+47
         page.get_by_label('Reference type').select_option('grammar')
         page.get_by_label('Search reference').fill('conditional')
         b('若…則… — Conditional consequence').click()
@@ -57,7 +74,7 @@ with sync_playwright() as p:
         assert page.evaluate("async()=>{const c=await caches.open('classical-preview-shell-v12-dictionary');return (await c.keys()).length}")==7
         ctx.set_offline(False)
         b('Install').click()
-        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible()
+        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible(timeout=90000)
         assert saved()==before
         b('Reveal reference answer').click()
         expect(page.get_by_text('If one does not study, one will not know.',exact=False)).to_be_visible()
@@ -88,7 +105,7 @@ with sync_playwright() as p:
         expect(page.get_by_text('Review paused — pack unavailable. Progress retained.',exact=True)).to_be_visible()
         assert saved()==before
         b('Install').click()
-        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible()
+        expect(page.get_by_text('Pack installed successfully.',exact=True)).to_be_visible(timeout=90000)
         expect(page.get_by_text('Review scheduled · 1 review events',exact=True)).to_be_visible()
         assert saved()==before
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
@@ -96,3 +113,4 @@ with sync_playwright() as p:
         print(count,flush=True)
         print('Optional pack: lazy download, offline lookup, preservation, removal, reinstall and failed update passed',size,flush=True)
     browser.close()
+server.shutdown()
