@@ -31,6 +31,7 @@
 #include "package.hpp"
 #include "project_folder.hpp"
 #include "archive_original.hpp"
+#include "archive_cd.hpp"
 #include "recovery.hpp"
 #include "recording_recovery.hpp"
 #include "print.hpp"
@@ -46,7 +47,17 @@ static void write16(std::ostream& f,uint16_t n){f.put(char(n&255));f.put(char(n>
 static void write32(std::ostream& f,uint32_t n){write16(f,uint16_t(n));write16(f,uint16_t(n>>16));}
 static void wavHeader(std::ostream& f,uint32_t n,uint32_t sr){f.write("RIFF",4);write32(f,36+n*4);f.write("WAVEfmt ",8);write32(f,16);write16(f,1);write16(f,2);write32(f,sr);write32(f,sr*4);write16(f,4);write16(f,16);f.write("data",4);write32(f,n*4);}
 static void render(Session s,const char* path){auto e=std::make_unique<Engine>();e->load(std::move(s),48000);auto frames=e->frames();check(frames<0x3ffffff0,"WAV too large");std::ofstream f(path,std::ios::binary);check(bool(f),"Cannot open output");wavHeader(f,uint32_t(frames),48000);e->start();std::array<float,512> l{},r{};for(uint64_t i=0;i<frames;i+=512){int n=int(std::min<uint64_t>(512,frames-i));e->process(l.data(),r.data(),n);for(int j=0;j<n;j++){write16(f,uint16_t(int16_t(std::lround(std::clamp(l[j],-1.f,1.f)*32767))));write16(f,uint16_t(int16_t(std::lround(std::clamp(r[j],-1.f,1.f)*32767))));}}check(bool(f),"Write failed");}
-static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l{},r{};for(int mode=0;mode<engineCount;mode++){Session s;s.bars=1;s.bpm=120;Sound t;t.mode=mode;s.tracks.push_back(t);s.notes.push_back({0,0,4,60,100,25});e->load(s,48000);e->start();double energy=0;for(int block=0;block<120;block++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){check(std::isfinite(l[j])&&std::isfinite(r[j]),"Nonfinite sample");energy+=l[j]*l[j]+r[j]*r[j];}}check(energy>1e-8,"Silent mode");e->stop();e->process(l.data(),r.data(),256);check(std::all_of(l.begin(),l.end(),[](float v){return v==0;}),"Stop not silent");std::cout<<"mode "<<mode<<" energy "<<energy<<"\n";}
+static void testCd(){
+ auto tracks=cdTracks({0,588,1764});check(tracks.size()==2&&tracks[1].first==588&&tracks[1].last==1764,"CD TOC sector mapping");
+ auto reader=[](uint64_t,int32_t* l,int32_t* r,int n){for(int i=0;i<n;++i){l[i]=INT32_MIN;r[i]=2147418112;}return true;};
+ std::ostringstream a,b;uint64_t count=0;writeCdTrack(a,tracks[0],reader,[]{return false;},[&](uint64_t n){count+=n;});writeCdTrack(b,tracks[0],reader,[]{return false;},[](uint64_t){});
+ auto bytes=a.str();check(count==588&&bytes.size()==44+588*4&&bytes==b.str()&&bytes.substr(0,4)=="RIFF"&&uint8_t(bytes[44])==0&&uint8_t(bytes[45])==128&&uint8_t(bytes[46])==255&&uint8_t(bytes[47])==127,"CD PCM exact signed extrema and repeat output");
+ bool failed=false;try{cdTracks({0,589});}catch(...){failed=true;}check(failed,"Non-sector TOC rejected");
+ failed=false;try{std::ostringstream out;writeCdTrack(out,tracks[0],reader,[]{return true;},[](uint64_t){});}catch(...){failed=true;}check(failed,"CD cancellation");
+ failed=false;try{std::ostringstream out;writeCdTrack(out,tracks[0],[](uint64_t,int32_t*,int32_t*,int){return false;},[]{return false;},[](uint64_t){});}catch(...){failed=true;}check(failed,"CD read failure");
+ std::cout<<"CD extraction PCM and boundary tests passed\\n";
+}
+static void selfTest(){testCd();auto e=std::make_unique<Engine>();std::array<float,256> l{},r{};for(int mode=0;mode<engineCount;mode++){Session s;s.bars=1;s.bpm=120;Sound t;t.mode=mode;s.tracks.push_back(t);s.notes.push_back({0,0,4,60,100,25});e->load(s,48000);e->start();double energy=0;for(int block=0;block<120;block++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){check(std::isfinite(l[j])&&std::isfinite(r[j]),"Nonfinite sample");energy+=l[j]*l[j]+r[j]*r[j];}}check(energy>1e-8,"Silent mode");e->stop();e->process(l.data(),r.data(),256);check(std::all_of(l.begin(),l.end(),[](float v){return v==0;}),"Stop not silent");std::cout<<"mode "<<mode<<" energy "<<energy<<"\n";}
  std::istringstream input("ORION_RENDER 1 120 2 .7 1 1\n0 .55 0 3200 .015 .12 .18 1 1 .2 .35 .2 .4 .3 4 0 1 0 1 0\n0 16 4 69 100 25\n");auto s=readSession(input);e->load(s,48000);e->start();for(int k=0;k<700;k++){e->process(l.data(),r.data(),256);if(k<375)check(std::all_of(l.begin(),l.end(),[](float x){return x==0;}),"Early trigger");}bool rejected=false;try{std::istringstream bad("ORION_RENDER 1 0 1 1 1 0");readSession(bad);}catch(...){rejected=true;}check(rejected,"Bad input accepted");
  // Verify fractional tuning by counting positive crossings after the attack.
  Session tone;tone.bars=1;tone.bpm=120;Sound pure;pure.mode=Sine;pure.cutoff=16000;tone.tracks.push_back(pure);tone.notes.push_back({0,0,16,69,100,25});e->load(tone,48000);e->start();int crossings=0;float prev=0;for(int k=0;k<375;k++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){int i=k*256+j;if(i>=24000&&i<72000&&prev<=0&&l[j]>0)crossings++;prev=l[j];}}check(std::abs(crossings-440*std::pow(2.,25./1200))<2,"Microtonal pitch inaccurate");std::cout<<"Microtonal 440 Hz +25 cents: "<<crossings<<" crossings per second\n";
