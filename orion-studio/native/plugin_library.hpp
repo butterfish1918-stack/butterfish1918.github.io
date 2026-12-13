@@ -22,6 +22,13 @@ struct PluginLibrary {
  bool recover(){bool changed=false;for(auto& e:entries)if(e.result==PluginResult::Pending){e.result=PluginResult::Quarantined;e.detail="Previous discovery or loading attempt did not finish";changed=true;}return changed;}
  void retry(const std::string& path){auto* e=find(path);if(!e)throw std::runtime_error("Unknown plugin");e->result=PluginResult::Unknown;e->detail="Retry explicitly allowed";}
 };
+// Candidates are hints from previous successful loads, not identity verification.
+inline std::vector<std::string> relocationCandidates(const PluginLibrary& lib,const std::string& original,const std::string& name,bool instrument){
+ std::vector<std::string> out;if(name.empty()||lib.blocked(original))return out;
+ auto basename=std::filesystem::u8path(original).filename();
+ for(auto& e:lib.entries)if(e.path!=original&&e.result==PluginResult::Ready&&e.name==name&&e.type==(instrument?1:0)&&std::filesystem::u8path(e.path).filename()==basename)out.push_back(e.path);
+ return out;
+}
 inline void validateLibrary(const PluginLibrary& lib){
  if(lib.entries.size()>libraryLimit)throw std::runtime_error("Too many library entries");std::set<std::string> paths;
  for(auto& e:lib.entries){if(e.path.empty()||e.path.size()>4096||!std::filesystem::u8path(e.path).is_absolute()||!paths.insert(e.path).second||e.name.size()>512||e.date.size()>128||e.detail.size()>1024||e.type< -1||e.type>1||int(e.result)<0||int(e.result)>4)throw std::runtime_error("Invalid plugin library entry");}

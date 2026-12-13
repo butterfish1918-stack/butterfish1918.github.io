@@ -547,6 +547,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    beginLibraryLoad(key);identifyLibraryPlugin(key,d);try{
    juce::String error;auto instance=formats.createPluginInstance(d,rate,block,error);
    if(!instance)throw std::runtime_error("Cannot restore "+d.name.toStdString()+": "+error.toStdString());
+   juce::PluginDescription actual;instance->fillInPluginDescription(actual);if(actual.isInstrument!=d.isInstrument||actual.name!=d.name||(d.uniqueId!=0&&actual.uniqueId!=d.uniqueId)||(!d.manufacturerName.isEmpty()&&actual.manufacturerName!=d.manufacturerName))throw std::runtime_error("Restored plugin identity differs: "+d.name.toStdString());
    juce::MemoryBlock state;if(!state.fromBase64Encoding(juce::String::fromUTF8(p.state.data(),int(p.state.size())))||state.getSize()>6*1024*1024)throw std::runtime_error("Invalid plugin state");
    if(!configurePlugin(*instance,p.track>=0&&(p.slot==0||p.slot>=7)))throw std::runtime_error("Unsupported plugin bus layout: "+d.name.toStdString());
    if(state.getSize())instance->setStateInformation(state.getData(),int(state.getSize()));for(auto& lane:p.automation)if(!parameterMatches(*instance,lane))throw std::runtime_error("Plugin parameter layout changed: "+d.name.toStdString());
@@ -666,11 +667,50 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    }catch(const std::exception& e){safe->bridgeStatus("Project save failed: "+juce::String(e.what()));}
   });
  }
- void stageProjectOpen(std::unique_ptr<orion::ProjectPackage> package){
+ void sendProjectOpen(std::unique_ptr<orion::ProjectPackage> package){
   if(loadingPlugin||captureActive.load()||printing)throw std::runtime_error("Finish recording or plugin loading first");
   auto json=juce::String::fromUTF8(package->composition.data(),int(package->composition.size()));if(!juce::JSON::parse(json).isObject())throw std::runtime_error("Invalid composition JSON");
   pendingToken=juce::Uuid().toString();pendingPackage=std::move(package);juce::var msg(new juce::DynamicObject());auto* o=msg.getDynamicObject();o->setProperty("token",pendingToken);o->setProperty("composition",json);
   if(composer)composer->emitEventIfBrowserIsVisible("orion-package-check",msg);
+ }
+ struct DependencyCandidate {size_t index=0;std::string path;juce::String label;};
+ juce::String dependencyReport(const orion::ProjectPackage& package,std::vector<DependencyCandidate>& candidates){
+  candidates.clear();juce::String report;int ready=0,missing=0,blocked=0,invalid=0;
+  auto inspect=[&](const orion::Rack& rack,const juce::String& heading,bool live){
+   report<<heading<<"\n";
+   for(size_t i=0;i<rack.plugins.size();i++){auto& p=rack.plugins[i];auto xml=juce::parseXML(juce::String::fromUTF8(p.description.data(),int(p.description.size())));juce::PluginDescription desc;
+    auto prefix="Track "+juce::String(p.track)+" / slot "+juce::String(p.slot)+": ";
+    if(!xml||!desc.loadFromXml(*xml)||desc.pluginFormatName!="VST3"||!juce::File::isAbsolutePath(desc.fileOrIdentifier)){++invalid;report<<prefix<<"Invalid descriptor\n";continue;}
+    auto file=juce::File(desc.fileOrIdentifier);auto key=libraryKey(file);report<<prefix<<desc.name<<" | "<<desc.manufacturerName<<" | saved version "<<desc.version<<" | UID "<<juce::String(desc.uniqueId)<<"\n"<<desc.fileOrIdentifier<<"\n";
+    if(library.blocked(key)||!libraryWritable){++blocked;report<<"BLOCKED / library unavailable or quarantined\n";}
+    else if(!file.exists()||!file.hasFileExtension("vst3")){++missing;report<<"MISSING\n";if(live)for(auto& path:orion::relocationCandidates(library,key,desc.name.toStdString(),desc.isInstrument)){juce::File candidate{juce::String(path)};if(candidate.exists()&&candidate.hasFileExtension("vst3")){candidates.push_back({i,path,desc.name+" / "+candidate.getFullPathName()});report<<"  Possible relocation: "<<candidate.getFullPathName()<<"\n";}}}
+    else{++ready;report<<"PRESENT / not yet loaded or version-verified\n";}
+   }report<<"\n";
+  };
+  inspect(package.rack,"CURRENT RACK",true);
+  for(auto& n:package.rack.generationHistory.nodes){if(n.equipmentPath.empty())continue;try{std::string bytes;bool embedded=false;for(size_t i=0;i<package.equipment.size();i++)if(n.equipmentPath==orion::packageEquipmentName(i)){bytes=package.equipment[i];embedded=true;break;}if(!embedded){auto path=std::filesystem::u8path(n.equipmentPath);if(!path.is_absolute())throw std::runtime_error("Unresolved equipment path");bytes=orion::loadEquipmentAsset(path);}inspect(orion::readGenerationEquipment(bytes),"ARCHIVED GENERATION: "+juce::String(n.name),false);}catch(const std::exception& e){report<<"Archived equipment unavailable: "<<juce::String(n.name)<<" / "<<juce::String(e.what())<<"\n";}}
+  return "Present slots: "+juce::String(ready)+" | Missing: "+juce::String(missing)+" | Blocked: "+juce::String(blocked)+" | Invalid: "+juce::String(invalid)+"\nSaved versions and candidate paths are descriptive; actual identity is checked during normal load.\n\n"+report;
+ }
+ void stageProjectOpen(std::unique_ptr<orion::ProjectPackage> package){
+  if(package->rack.plugins.empty()&&std::none_of(package->rack.generationHistory.nodes.begin(),package->rack.generationHistory.nodes.end(),[](auto& n){return !n.equipmentPath.empty();})){sendProjectOpen(std::move(package));return;}
+  auto safe=juce::Component::SafePointer<Player>(this);auto staged=std::make_shared<std::unique_ptr<orion::ProjectPackage>>(std::move(package));auto candidates=std::make_shared<std::vector<DependencyCandidate>>();
+  struct Panel final:juce::Component{
+   juce::TextEditor report;juce::ComboBox choice;juce::TextButton relink{"Use selected candidate"},normal{"Open trusted project"},safeOpen{"Open without plugins"};juce::Label status;
+   std::function<juce::String(std::vector<DependencyCandidate>&)> inspect;std::function<void(int)> replace;std::function<void(bool)> open;std::vector<DependencyCandidate> options;
+   Panel(bool safeMode,std::function<juce::String(std::vector<DependencyCandidate>&)> i,std::function<void(int)> r,std::function<void(bool)> o):inspect(std::move(i)),replace(std::move(r)),open(std::move(o)){
+    for(auto* c:std::array<juce::Component*,6>{&report,&choice,&relink,&normal,&safeOpen,&status})addAndMakeVisible(*c);report.setMultiLine(true);report.setReadOnly(true);report.setScrollbarsShown(true);normal.setEnabled(!safeMode);
+    refresh();status.setText("No plugin code loaded during inspection. Choose safe open if uncertain.",juce::dontSendNotification);
+    relink.onClick=[this]{try{if(choice.getSelectedId()<1)throw std::runtime_error("Select a relocation candidate");replace(choice.getSelectedId()-1);refresh();status.setText("Staged descriptor updated; actual identity checked on load.",juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};
+    auto proceed=[this](bool safe){try{open(safe);normal.setEnabled(false);safeOpen.setEnabled(false);relink.setEnabled(false);status.setText("Opening staged project. Original archive unchanged.",juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};normal.onClick=[proceed]{proceed(false);};safeOpen.onClick=[proceed]{proceed(true);};setSize(960,650);
+   }
+   void refresh(){report.setText(inspect(options),false);choice.clear(juce::dontSendNotification);for(size_t i=0;i<options.size();i++)choice.addItem(options[i].label,int(i+1));choice.setTextWhenNothingSelected("Select possible relocated plugin");relink.setEnabled(!options.empty());}
+   void resized()override{auto r=getLocalBounds().reduced(14);auto top=r.removeFromTop(36);choice.setBounds(top.removeFromLeft(650).reduced(2));relink.setBounds(top.reduced(2));auto row=r.removeFromBottom(40);normal.setBounds(row.removeFromLeft(300).reduced(2));safeOpen.setBounds(row.removeFromLeft(300).reduced(2));status.setBounds(r.removeFromBottom(34));report.setBounds(r.reduced(2));}
+  };
+  auto panel=std::make_unique<Panel>(pendingSafeOpen,[safe,staged,candidates](std::vector<DependencyCandidate>& options){if(!safe||!*staged)throw std::runtime_error("Project no longer staged");auto report=safe->dependencyReport(**staged,*candidates);options=*candidates;return report;},[safe,staged,candidates](int i){
+   if(!safe||!*staged||i<0||size_t(i)>=candidates->size())throw std::runtime_error("Invalid relocation selection");auto c=candidates->at(size_t(i));auto& p=(*staged)->rack.plugins.at(c.index);auto xml=juce::parseXML(juce::String(p.description));juce::PluginDescription desc;if(!xml||!desc.loadFromXml(*xml))throw std::runtime_error("Invalid saved descriptor");
+   auto allowed=orion::relocationCandidates(safe->library,safe->libraryKey(juce::File(desc.fileOrIdentifier)),desc.name.toStdString(),desc.isInstrument);if(std::find(allowed.begin(),allowed.end(),c.path)==allowed.end()||!juce::File(juce::String(c.path)).exists())throw std::runtime_error("Candidate no longer available");desc.fileOrIdentifier=juce::String(c.path);auto next=desc.createXml();if(!next)throw std::runtime_error("Cannot update descriptor");p.description=next->toString().toStdString();
+  },[safe,staged](bool safeMode){if(!safe||!*staged)throw std::runtime_error("Project no longer staged");safe->pendingSafeOpen=safeMode;safe->sendProjectOpen(std::move(*staged));});
+  juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION project plugin dependencies";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
  }
  void finishFolderOpen(const orion::FolderManifest& original,const orion::FolderAssetInspection& inspection){
   auto manifest=orion::restoreFolderReferences(original,inspection);auto package=std::make_unique<orion::ProjectPackage>();package->composition=std::move(manifest.composition);package->rack=std::move(manifest.rack);stageProjectOpen(std::move(package));
