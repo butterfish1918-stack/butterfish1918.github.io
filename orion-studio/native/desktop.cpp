@@ -169,7 +169,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  juce::TextButton open{"Open session"},play{"Play"},stop{"Stop"},settings{"Audio device"},loadPlugin{"Plugin library"},pluginUI{"Plugin editor"},unload{"Unload plugin"},record{"Record WAV"},recordAs{"Record as..."},inputDesk{"Input meters"},endRecord{"Stop recording"},saveRackButton{"Save rack"},openRackButton{"Open trusted rack"},paramSet{"Apply curve"},paramClear{"Clear curve"},importAudio{"Import WAV"},editAudio{"Audio clips"},printTake{"Commit to WAV"},toggleTake{"Source / take"},layerEdit{"Layer settings"},outputEdit{"Mic outputs"},performerEdit{"Performer"},sidechainEdit{"Sidechain"},masterEdit{"Control room"},groupEdit{"Group buses"},multiPrint{"Recording desk"},bleedEdit{"Bleed"},roomEdit{"Live room"},tapeEdit{"Tape machine"},micEdit{"Mic locker"},soundEdit{"Soundcheck"},takeEdit{"Takes / comp"},sessionEdit{"Session / studio"},hardwareEdit{"Hardware MIDI"},healthEdit{"Diagnostics"},salvageEdit{"Recover WAVs"},assetEdit{"Audio assets"},mixEdit{"Mix history"},pluginCompare{"Plugin A/B"},effectCompare{"Effect audition"},safeRackButton{"Safe rack"},pluginInventory{"Plugin inventory"},chainPreset{"Chain presets"},timelineEdit{"Audio timeline"},clickEdit{"Monitor click"},rehearse{"Rehearse / count-in"},punchEdit{"Punch passage"},compEdit{"Graphical comp"},patchEdit{"Studio patchbay"},insertEdit{"Insert chain"},transferEdit{"Copy / move insert"},batchReampEdit{"Reamp take batch"},batchReviewEdit{"Compare takes"},snapshotEdit{"Recording setups"},profileEdit{"Studio workflow"},eraDeskEdit{"Era desk"},methodEdit{"Production method"},historicalEdit{"Era equipment"};
 #if ORION_EMBEDDED
  std::unique_ptr<ComposerView> composer;
- std::unique_ptr<orion::ProjectPackage> pendingPackage;juce::File pendingRecordingDirectory,pendingSaveRoot,pendingOpenedFile,selectedProjectToOpen;bool selectedProjectSafe=false;juce::String pendingToken,pendingApplyToken;double pendingOpenAt=0,pendingApplyAt=0;bool pendingSafeOpen=false,pendingRelinked=false,recallIncomplete=false;juce::File pendingRecentFile;std::string pendingBaselineComposition;uint64_t pendingStructural=0,pendingFull=0;bool pendingBaselineValid=false;double lastRecoveryAttempt=-300000,lastDraftAttempt=-60000;uint64_t lastDraftSignature=0;bool draftSignatureKnown=false;uint64_t lastRecoverySignature=0;bool recoverySignatureKnown=false;juce::InterProcessLock checkpointLock{"ORION-Studio-recovery-v1"};
+ std::unique_ptr<orion::ProjectPackage> pendingPackage;juce::File pendingRecordingDirectory,pendingSaveRoot,pendingOpenedFile,selectedProjectToOpen;bool selectedProjectSafe=false;juce::String pendingToken,pendingApplyToken;double pendingOpenAt=0,pendingApplyAt=0;bool pendingSafeOpen=false,pendingRelinked=false,recallIncomplete=false;juce::File pendingRecentFile;std::string pendingBaselineComposition;uint64_t pendingStructural=0,pendingFull=0;bool pendingBaselineValid=false;double lastRecoveryAttempt=-300000,lastDraftAttempt=-60000;uint64_t lastDraftSignature=0;bool draftSignatureKnown=false;uint64_t lastRecoverySignature=0;bool recoverySignatureKnown=false;juce::InterProcessLock checkpointLock{"ORION-Studio-recovery-v1"},startupSessionLock{"ORION-Studio-active-session-v1"};bool startupMarkerOwned=false,startupMarkerLockHeld=false,startupRecoveryPrompt=false;
  void bridgeStatus(const juce::String& message){if(composer)composer->emitEventIfBrowserIsVisible("orion-status",message);}
  void setupComposer(){
   using W=juce::WebBrowserComponent;
@@ -785,6 +785,31 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   return json.toStdString();
  }
  static juce::File recoveryDirectory(){return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ORION Studio").getChildFile("Recovery");}
+ static juce::File activeSessionFile(){return recoveryDirectory().getParentDirectory().getChildFile("Active session v1.txt");}
+ void beginStartupRecovery()noexcept{
+  try{
+   startupMarkerLockHeld=startupSessionLock.enter(0);if(!startupMarkerLockHeld)return;
+   auto file=activeSessionFile();auto parent=file.getParentDirectory();if(std::filesystem::is_symlink(fsPath(parent))||!parent.createDirectory().wasOk())throw std::runtime_error("Unsafe session marker directory");
+   bool symlink=std::filesystem::is_symlink(fsPath(file));bool exists=file.exists()||symlink;bool valid=exists&&!symlink&&file.existsAsFile()&&file.getSize()<=128&&file.loadFileAsString()==orion::activeSessionMarker;
+   auto state=orion::startupRecovery(true,exists,valid);
+   if(state==orion::StartupRecovery::Invalid){setInfo("Unrecognized session marker preserved; automatic interruption detection disabled.");return;}
+   startupRecoveryPrompt=state==orion::StartupRecovery::Interrupted;
+   juce::TemporaryFile temp(file);std::string bytes=orion::activeSessionMarker;
+   if(!temp.getFile().replaceWithData(bytes.data(),bytes.size())||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot write session marker");
+   startupMarkerOwned=true;
+  }catch(const std::exception& e){setInfo("Startup recovery detection unavailable: "+juce::String(e.what()));}
+ }
+ void endStartupRecovery()noexcept{
+  try{if(startupMarkerOwned){auto file=activeSessionFile();if(file.existsAsFile()&&!std::filesystem::is_symlink(fsPath(file))&&file.getSize()<=128&&file.loadFileAsString()==orion::activeSessionMarker)file.deleteFile();}}catch(...){}
+  if(startupMarkerLockHeld){startupSessionLock.exit();startupMarkerLockHeld=false;}
+ }
+ void offerStartupRecovery(){
+  if(!startupRecoveryPrompt||!isShowing()||!transitionIdle()||transitionPrompt)return;
+  startupRecoveryPrompt=false;transitionPrompt=true;auto safe=juce::Component::SafePointer<Player>(this);
+  auto* dialog=new juce::AlertWindow("Previous studio session interrupted","ORION found an active-session marker left by an earlier run. This can also happen after a forced shutdown. Inspect available recovery checkpoints or continue without restoring. No checkpoint or saved project will be deleted.",juce::MessageBoxIconType::WarningIcon,this);
+  dialog->addButton("Review recovery",1);dialog->addButton("Continue without restore",0,juce::KeyPress(juce::KeyPress::escapeKey));
+  dialog->enterModalState(true,juce::ModalCallbackFunction::create([safe](int result){if(!safe)return;safe->transitionPrompt=false;if(result==1)juce::MessageManager::callAsync([safe]{if(safe)try{safe->showRecoveryCheckpoints();}catch(const std::exception& e){safe->setInfo(juce::String(e.what()));}});}),true);
+ }
  static juce::File draftDirectory(){return recoveryDirectory().getChildFile("Composition drafts");}
  std::pair<std::string,std::string> recoveryIdentity(const std::vector<std::string>& ids)const{
   if(recoverySourceFile!=juce::File()&&!ids.empty()&&!trackIds.empty()&&ids.front()==trackIds.front()){
@@ -3120,6 +3145,9 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   fader.onValueChange=[this]{const juce::ScopedLock l(lock);if(!mixDragging)recordMixEdit();channels[chosenTrack].mix.gain=float(fader.getValue());};panFader.onValueChange=[this]{const juce::ScopedLock l(lock);if(!mixDragging)recordMixEdit();channels[chosenTrack].mix.pan=float(panFader.getValue());};sendFader.onValueChange=[this]{const juce::ScopedLock l(lock);if(!mixDragging)recordMixEdit();channels[chosenTrack].mix.send=float(sendFader.getValue());};masterFader.onValueChange=[this]{const juce::ScopedLock l(lock);if(!mixDragging)recordMixEdit();masterGain=float(masterFader.getValue());};muteButton.onClick=[this]{const juce::ScopedLock l(lock);recordMixEdit();channels[chosenTrack].mix.mute=muteButton.getToggleState();};soloButton.onClick=[this]{const juce::ScopedLock l(lock);recordMixEdit();channels[chosenTrack].mix.solo=soloButton.getToggleState();};
   trackChoice.setEnabled(false);recordSource.setTextWhenNothingSelected("Choose recording source");
   play.setEnabled(false);stop.setEnabled(false);pluginUI.setEnabled(false);unload.setEnabled(false);endRecord.setEnabled(false);
+  #if ORION_EMBEDDED
+  beginStartupRecovery();
+  #endif
   juce::addDefaultFormatsToManager(formats);initializeLibrary();midiBuffer.ensureSize(65536);liveMidi.ensureSize(65536);midiInputQueue.reset(sampleRate);diskThread.startThread();readThread.startThread();
   open.setButtonText("Open render export");open.onClick=[this]{chooser=std::make_unique<juce::FileChooser>("Open ORION render session",juce::File(),"*.orion-render");auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){if(!safe)return;auto file=f.getResult();if(!file.existsAsFile())return;try{std::ifstream in(file.getFullPathName().toStdString());auto s=orion::readSession(in);safe->install(std::move(s));safe->setProjectRecordingDirectory({});safe->setInfo(file.getFileName()+" loaded");}catch(const std::exception& ex){safe->setInfo(juce::String(ex.what()));}});};
   play.onClick=[this]{const juce::ScopedLock l(lock);startLocked();};rehearse.onClick=[this]{const juce::ScopedLock l(lock);try{startRehearsal();}catch(const std::exception& e){setInfo(juce::String(e.what()));}};setWantsKeyboardFocus(true);
@@ -3146,7 +3174,11 @@ class Player final : public juce::Component, public juce::AudioSource, private j
 #if ORION_EMBEDDED
  composer.reset();
 #endif
- stopTimer();if(externalIn)externalIn->stop();audioSourcePlayer.setSource(nullptr);deviceManager.removeAudioCallback(&audioSourcePlayer);deviceManager.closeAudioDevice();printing.reset();reviewReaders.clear();readAhead.clear();readThread.stopThread(5000);stopHardware();if(externalOut)externalOut->stopBackgroundThread();finishRecording();printing.reset();editorWindow.reset();eachSlot([](Slot& sl,bool){sl.instance.reset();});diskThread.stopThread(5000);if(libraryLockHeld&&!pluginRecoveryPending&&!sessionPlugins.candidates.empty())pluginSessionFile().deleteFile();}
+ stopTimer();if(externalIn)externalIn->stop();audioSourcePlayer.setSource(nullptr);deviceManager.removeAudioCallback(&audioSourcePlayer);deviceManager.closeAudioDevice();printing.reset();reviewReaders.clear();readAhead.clear();readThread.stopThread(5000);stopHardware();if(externalOut)externalOut->stopBackgroundThread();finishRecording();printing.reset();editorWindow.reset();eachSlot([](Slot& sl,bool){sl.instance.reset();});diskThread.stopThread(5000);if(libraryLockHeld&&!pluginRecoveryPending&&!sessionPlugins.candidates.empty())pluginSessionFile().deleteFile();
+#if ORION_EMBEDDED
+ endStartupRecovery();
+#endif
+ }
  void install(orion::Session s,std::vector<std::string> ids={},std::vector<std::string> names={},std::vector<orion::Automation> lanes={},std::vector<bool> mutes={}){
   if(loadingPlugin||scanActive||printing||captureActive.load()||saveHold()||recallBlocked())throw std::runtime_error("Finish recording, plugin discovery, loading, printing or full session saving before sending another session.");
   {const juce::ScopedLock l(lock);
@@ -3260,6 +3292,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   if(saveRequestToken.isNotEmpty()&&juce::Time::getMillisecondCounterHiRes()-saveRequestAt>15000)cancelTransition("No response from composition editor; save not completed.");
 #if ORION_EMBEDDED
   if(pendingPackage&&orion::recallTimedOut(juce::Time::getMillisecondCounterHiRes(),pendingOpenAt)){pendingPackage.reset();pendingToken.clear();pendingRecordingDirectory=juce::File();pendingSaveRoot=juce::File();pendingOpenedFile=juce::File();setEnabled(true);setInfo("Project open timed out; previous rack retained.");bridgeStatus("Project open failed: editor validation timed out; previous rack retained.");}else if(pendingApplyToken.isNotEmpty()&&orion::recallTimedOut(juce::Time::getMillisecondCounterHiRes(),pendingApplyAt))failApplyAcknowledgement();
+  offerStartupRecovery();
 #endif
   refreshMidiPresence();refreshDeviceApproval();refreshRecordInputs();refreshSessionChanges();refreshStudioState();
   if(updateTransfer&&!updateTransfer->cancel.load())updateDesk.setButtonText("Cancel "+juce::String(int(100*updateTransfer->received.load()/std::max<uint64_t>(1,updateTransfer->total)))+"%");

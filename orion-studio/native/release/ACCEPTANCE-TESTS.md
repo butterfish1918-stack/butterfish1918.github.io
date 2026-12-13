@@ -135,3 +135,9 @@ The second-stage timeout cannot roll back an already replaced rack. It blocks no
 | P28 | Rotate recovery with another project and legacy/damaged slots present | Only empty slots or same-project eligible slots reused; legacy and other project files retained |
 
 Recovery v2 adds source and identity metadata; legacy v1 remains readable and protected from automatic rotation. There are 12 combined slots and 12 composition draft slots globally; if no same-project or empty slot remains, manual archival is needed. Unsaved identities use the first track ID; changes to that ID may create another group. Composition drafts are checked approximately once per minute while idle, only when the editor can provide a valid snapshot. Combined checkpoints remain five-minute idle operations. Draft export is not full session recovery and does not include browser sample buffers.
+
+| P29 | Launch integrated desktop, force termination after idle recovery, relaunch | Interrupted-session prompt offers review or continue; no automatic restore/deletion |
+| P30 | Exit normally, relaunch; run a second simultaneous instance | Clean shutdown removes owned marker; second instance does not clear or replace first marker |
+| P31 | Place invalid or symlink session marker | Marker preserved; startup still usable, detection disabled |
+
+The integrated desktop uses a local active-session marker protected by a lifetime interprocess lock. This indicates abnormal or incomplete shutdown, not a diagnosed crash or proof that recoverable changes exist. Dismissal leaves all checkpoints intact. Native-only preview does not write this marker.

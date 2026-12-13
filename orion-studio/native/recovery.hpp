@@ -5,6 +5,13 @@
 namespace orion {
 // Recovery files are local references, not self-contained portable packages.
 constexpr size_t recoverySlots=12;
+inline constexpr const char* activeSessionMarker="ORION_ACTIVE_V1";
+enum class StartupRecovery {Fresh,Interrupted,Invalid,OtherInstance};
+inline StartupRecovery startupRecovery(bool ownsLock,bool markerExists,bool validMarker)noexcept{
+ if(!ownsLock)return StartupRecovery::OtherInstance;
+ if(!markerExists)return StartupRecovery::Fresh;
+ return validMarker?StartupRecovery::Interrupted:StartupRecovery::Invalid;
+}
 constexpr uint64_t recoveryIntervalMs=300000;
 constexpr size_t recoveryIdentityLimit=8192;
 constexpr size_t recoveryFileLimit=folderManifestLimit+2*recoveryIdentityLimit+256;
