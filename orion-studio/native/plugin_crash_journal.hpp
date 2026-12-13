@@ -1,6 +1,14 @@
 #pragma once
 #include "plugin_library.hpp"
 namespace orion {
+// Keep the previous journal as evidence; acknowledgement never erases it.
+inline void archivePluginCrashJournal(const std::filesystem::path& source,const std::filesystem::path& destination){
+ namespace fs=std::filesystem;
+ if(source==destination||source.parent_path()!=destination.parent_path()||fs::is_symlink(source)||!fs::is_regular_file(source))throw std::runtime_error("Unsafe or missing recovery journal; inspect it before retry");
+ if(fs::exists(destination)||fs::is_symlink(destination))throw std::runtime_error("Recovery archive already exists; journal retained");
+ std::error_code error;fs::rename(source,destination,error);
+ if(error)throw std::runtime_error("Cannot archive recovery journal: "+error.message()+" ("+source.u8string()+")");
+}
 struct PluginCrashJournal{
  std::set<std::string> candidates;
  void add(const std::string& path){if(path.empty()||path.size()>4096||!std::filesystem::u8path(path).is_absolute()||std::any_of(path.begin(),path.end(),[](unsigned char c){return c<32||c==127;}))throw std::runtime_error("Invalid plugin crash journal path");if(candidates.size()>=libraryLimit&&!candidates.count(path))throw std::runtime_error("Plugin crash journal full");candidates.insert(path);}

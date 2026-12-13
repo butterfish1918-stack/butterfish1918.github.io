@@ -13,3 +13,7 @@ Sixteenth-note positions, direct WAV comp review (not live processed comp), sync
 
 ## Suggested first pass
 Install and launch; use a disposable project; run E01–E41 from ACCEPTANCE-TESTS.md. Record commit, checksum, interface, sample rate, buffer and defects. Stop on loss, crash or incorrect routing. No automatic migration of production settings. Uninstall leaves project files and test application data intact.
+
+## Stabilization build: first retest
+
+Start the isolated RC7 test profile without opening a project. Context tools → Diagnostics shows recovery and exclusive library ownership. Context tools → Plugin library allows discovery without an arrangement. If recovery is active and writable, acknowledge it once; the previous journal is archived, never deleted. If acknowledgement fails, copy the full diagnostic error. Do not remove the pending journal or quarantine files manually. Use Resume scan to skip cached and blocked bundles, or Scan installed for a complete discovery pass. Load only a trusted known plugin after opening a disposable project and selecting a compatible insert. These are manual acceptance steps, not already verified GUI results. The test installer uses standard Windows audio backends; the separate ASIO compilation check is not an ASIO installer. Do not use production projects for this retest.

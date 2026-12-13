@@ -301,3 +301,8 @@ Two matching CD reader passes are not AccurateRip, offset-corrected or secure-ri
 | B24 | Recovery acknowledgement reports long error | Scrollable persistent diagnostics message |
 
 Native modal/window layout and third-party scanning remain subject to Windows desktop acceptance. No recovery gate bypass or production changes.
+
+| B25 | Archive a pending recovery journal, with and without a conflicting destination | Preserve exact bytes; on failure retain gate and original report; never erase or overwrite an existing report |
+| B26 | Scan installed bundles with quarantined entries | Show separate processed, failed and skipped counts; resume may omit previously cached and blocked bundles before counting |
+
+The B01–B26 table is a manual/integration acceptance checklist, not a claim that all cases have been exercised in a running Windows GUI.
