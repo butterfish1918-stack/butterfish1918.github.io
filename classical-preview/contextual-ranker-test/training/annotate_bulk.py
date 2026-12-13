@@ -49,6 +49,23 @@ def agreement(text, first, second):
     if not a or not b:return None
     return a,b
 
+def partial_labels(text, first, second):
+    # Retain only gaps with identical local Han-word spans, not just matching boundary votes.
+    agreed=agreement(text,first,second)
+    if agreed is None:return []
+    a,b=agreed
+    if a==b:return []
+    shared=a & b
+    # Require pure Han spans. Shared interiors supply negative labels;
+    # a positive label requires two adjacent shared words.
+    pure=sorted((s,e) for s,e in shared if all(han(c) for c in text[s:e]))
+    starts={s for s,e in pure}
+    labels={}
+    for s,e in pure:
+        for i in range(s+1,e):labels[i]=-1
+        if e in starts:labels[e]=1
+    return [[i,labels[i]] for i in sorted(labels)]
+
 def annotation(doc, second):
     a=[t.text for t in doc]
     agreed=agreement(doc.text,a,second)
@@ -103,12 +120,23 @@ def main(a):
         row=provenance[pos]
         return {"source":"wikinews","sourceId":sid,"sourceUrl":"https://zh.wikinews.org/wiki/Special:PermanentLink/"+row["revision"],"articleId":row["page"],"revision":row["revision"]}
     words=collections.Counter();tags=collections.Counter();relations=collections.Counter()
-    with open(a.output,"w",encoding="utf-8") as out:
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        out=stack.enter_context(open(a.output,"w",encoding="utf-8"))
+        partial=stack.enter_context(open(a.partial_output,"w",encoding="utf-8")) if a.partial_output else None
         for doc,sid in nlp.pipe(eligible(a.source,denied,a.modulus,a.limit,stats),as_tuples=True,batch_size=64):
             second=jieba.lcut(doc.text,HMM=True)
             tokens,status=annotation(doc,second)
             stats[status]+=1
-            if not tokens:continue
+            if not tokens:
+                if partial and status=="disagreement":
+                    labels=partial_labels(doc.text,[t.text for t in doc],second)
+                    if labels:
+                        partial.write(json.dumps({**origin(sid),"text":doc.text,"offsetUnit":"Unicode code point","boundaryEvidence":"local shared spans: spacy+ jieba","labels":labels},ensure_ascii=False)+"\n")
+                        stats["partialSentences"]+=1
+                        stats["partialGaps"]+=len(labels)
+                        stats["partialPositive"]+=sum(y==1 for _,y in labels)
+                continue
             out.write(json.dumps({**origin(sid),"boundaryEvidence":"exact-span agreement: spacy+ jieba","grammarEvidence":"spaCy only; unverified","offsetUnit":"Unicode code point","tokens":tokens},ensure_ascii=False)+"\n")
             for t in tokens:
                 if any(han(c) for c in t["form"]):
@@ -123,6 +151,7 @@ if __name__=="__main__":
     for name in ["source","output","report"]:p.add_argument("--"+name,required=True)
     p.add_argument("--reserved",action="append",required=True)
     p.add_argument("--benchmark",action="append",default=[])
+    p.add_argument("--partial-output")
     p.add_argument("--news-metadata")
     p.add_argument("--news-provenance")
     p.add_argument("--modulus",type=int,default=8)
