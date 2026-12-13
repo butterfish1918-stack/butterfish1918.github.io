@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import {importTraining,mergeTraining,signature} from './corpus-import.mjs';
-import { trainBoundaries,characterBoundaries,decodeBoundaries,buildProductivity } from './character-boundaries.mjs';
+import { trainBoundaries,characterBoundaries,decodeBoundaries,buildProductivity,decodeJoint } from './character-boundaries.mjs';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 await import('../context-ranker.js');
@@ -219,6 +219,39 @@ if(extraManifest){
  const augmented=trainBoundaries(merged.rows,augmentedCounts,index.terms,frozenCfg);
  report.expansionExperiment={scope:'research only; development split, differing segmentation conventions may reduce comparability; exact normalised overlap screen is not near-duplicate clearance',metadata:imported.metadata,screen:merged.stats,trainingSentences:merged.rows.length,baseline:evaluateBoundaries(frozenModel,sets.dev,frozenDecoder),expanded:evaluateBoundaries(augmented,sets.dev,frozenDecoder,augmentedCounts)};
 }else report.expansionExperiment={status:'not-run',reason:'No authorised supplemental training manifest supplied'};
+// v30: compare fixed segmentation + UPOS tagging against joint inference.
+// Use only the primary development split; CFL remains a frozen v28 stress test.
+const jointFixture={format:'athenaeum-upos-model',schema:1,language:'zh-Hans',forms:{'研究':{VERB:5},'历史':{NOUN:5}},transitions:{VERB:{NOUN:5}},totals:{VERB:5}};
+const jointTiny=decodeJoint('研究历史。',fixtureModel,{'研究':3,'历史':3},new Map(),jointFixture,{bias:0,lexicalWeight:0,maxSpan:24,tagWeight:0});
+assert.deepEqual(jointTiny.map(t=>t.text),['研究','历史']);
+assert.deepEqual(jointTiny.map(t=>t.tag),['VERB','NOUN']);
+const jointUnicode=decodeJoint('𠮷，龘。',fixtureModel,{},new Map(),jointFixture);
+assert.deepEqual(jointUnicode.map(t=>[t.start,t.end,t.tag]),[[0,2,null],[3,4,null]]);
+assert(jointUnicode.every(t=>!t.ids.length));
+assert.throws(()=>decodeJoint('研究',fixtureModel,{},new Map(),{...jointFixture,language:'lzh'}));
+function evaluateJoint(weight){
+ let predicted=0,gold=0,correct=0,tagged=0,tagCovered=0,tagCorrect=0,exact=0;
+ const started=performance.now();
+ for(const c of sets.dev.out){
+  const spans=weight===null?decodeBoundaries(c.text,frozenModel,counts,index.terms,frozenDecoder):decodeJoint(c.text,frozenModel,counts,index.terms,uposModel,{...frozenDecoder,tagWeight:weight});
+  const bySpan=new Map(c.gold.map(t=>[key(t),t]));
+  const diagnostic=weight===null?A.corpusTags(spans.map(t=>({...t,kind:index.terms.has(A.norm(t.text))?'dictionary':'corpus'})),{...uposModel,weight:.5}).assignments:spans.filter(t=>t.tag);
+  predicted+=spans.length;gold+=c.gold.length;
+  const matched=spans.filter(t=>bySpan.has(key(t))).length;correct+=matched;
+  exact+=Number(matched===spans.length&&matched===c.gold.length);
+  for(const t of diagnostic){
+   tagged++;const g=bySpan.get(key(t));if(!g)continue;
+   tagCovered++;tagCorrect+=Number(t.tag===g.pos);
+  }
+  assert(spans.every(t=>t.text===c.text.slice(t.start,t.end)&&!t.ids.length));
+ }
+ return {weight,predicted,gold,correct,exact,segmentationPrecision:correct/predicted,segmentationRecall:correct/gold,segmentationF1:2*correct/(predicted+gold),tagged,tagCovered,tagCorrect,tagAccuracyOnMatched:tagCovered?tagCorrect/tagCovered:null,jointPrecision:tagged?tagCorrect/tagged:0,jointRecall:tagCorrect/gold,jointF1:2*tagCorrect/(tagged+gold),ms:Math.round(performance.now()-started)};
+}
+const jointBaseline=evaluateJoint(null);
+const jointCandidates=[0,.25,.5,1,2].map(evaluateJoint);
+assert.equal(jointCandidates[0].correct,jointBaseline.correct,'zero weight changed correct spans');
+assert.equal(jointCandidates[0].predicted,jointBaseline.predicted,'zero weight changed span count');
+report.jointSegmentationExperiment={scope:'development only; observed UPOS categories, not sense or dependency accuracy',baseline:jointBaseline,candidates:jointCandidates};
 report.targets={segmentationF1:.95,contextualSensePrecision:.95,contextualSenseCoverageFloor:.9,independentEvaluationRequired:true};
 console.log('CORPUS_EVALUATION '+JSON.stringify(report));
 if(process.env.CORPUS_REPORT)fs.writeFileSync(process.env.CORPUS_REPORT,JSON.stringify(report,null,2)+'\n');
