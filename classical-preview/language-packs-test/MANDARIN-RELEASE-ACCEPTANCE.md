@@ -27,3 +27,6 @@ Modern Mandarin: 87,004 dictionary senses and 20 curated grammar constructions. 
 
 ## Release gate
 Personal hosted acceptance and explicit approval are required before any production promotion or data migration. No French pack or additional language is in scope. Private reference material is not distributed. This document records the tested revisions and does not itself change runtime code.
+
+## Follow-up default-installation update
+Both available full Chinese packs now provision on first connected use without an Install click. Prior accepted revision and CI links above apply to the earlier manual-install candidate. New acceptance covers first-run full counts, one upstream download, durable removal and reinstall; the new revision needs its own passing CI. Existing private edition data remain separate. The shell cache version is advanced to v15 for this change.

@@ -60,11 +60,11 @@ with sync_playwright() as p:
         pb('Reveal Editorial punctuation / clause breaks').click()
         expect(pp.get_by_text('若以省併繁文之故，竟除虛擬死罪之條，則不獨情法不得其平……',exact=True)).to_be_visible()
         pc.set_offline(False)
-        assert pp.evaluate("""async()=>{const c=await caches.open('classical-packs-test-shell-v14-shared-lookup');const u=new URL('./vendor/lucide.js',location.href).href;window.__studyAsset=await c.match(u);return await c.delete(u)}""")
+        assert pp.evaluate("""async()=>{const c=await caches.open('classical-packs-test-shell-v15-default-packs');const u=new URL('./vendor/lucide.js',location.href).href;window.__studyAsset=await c.match(u);return await c.delete(u)}""")
         pb('Recheck offline availability').click()
         expect(pp.get_by_text(MISSING,exact=True)).to_be_visible()
         expect(pp.get_by_text(READY,exact=True)).to_have_count(0)
-        pp.evaluate("""async()=>{const c=await caches.open('classical-packs-test-shell-v14-shared-lookup');await c.put(new URL('./vendor/lucide.js',location.href).href,window.__studyAsset)}""")
+        pp.evaluate("""async()=>{const c=await caches.open('classical-packs-test-shell-v15-default-packs');await c.put(new URL('./vendor/lucide.js',location.href).href,window.__studyAsset)}""")
         pb('Personal dossiers').click()
         pp.get_by_label('Dossier title',exact=True).fill('Offline evidence fixture')
         pp.get_by_label('Dossier research question',exact=True).fill('What remains local?')
@@ -90,7 +90,7 @@ with sync_playwright() as p:
         pinned=saved()
         assert {k:v for k,v in pinned.items() if k!='offlineStudyPins'}=={k:v for k,v in before.items() if k!='offlineStudyPins'}
         assert not any('example.invalid' in u for u in requested)
-        assert pp.evaluate("async()=>{const c=await caches.open('classical-packs-test-shell-v14-shared-lookup');return (await c.keys()).length;}")==7
+        assert pp.evaluate("async()=>{const c=await caches.open('classical-packs-test-shell-v15-default-packs');return (await c.keys()).length;}")==7
         pb('Unpin offline study').click()
         assert saved()==before
         pb('Pin for offline study').click()
