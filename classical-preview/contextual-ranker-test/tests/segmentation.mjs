@@ -82,3 +82,17 @@ assert.deepEqual(A.segmentation(fIndex,fText,fRange,{...fPack,packId:'classical-
 assert.deepEqual(A.segmentation(fIndex,fText,fRange,{...fPack,corpusFrequency:{...fPack.corpusFrequency,weight:2}}),fBase);
 assert.deepEqual(A.segmentation(fIndex,fText,fRange,{...fPack,corpusFrequency:{...fPack.corpusFrequency,weight:0}}).paths,fBase.paths);
 console.log('CORPUS_PRIOR 6 synthetic guardrail checks passed');
+
+const oIndex=A.indexEntries(['火','车','站','到'].map(term=>({id:term,term,kind:'dictionary'})));
+const oText='到火车站。',oRange={start:1,end:4};
+const oPack={packId:'modern-mandarin-reference',corpusFrequency:{...fPack.corpusFrequency,minCorpusCount:3,counts:{'火车站':100,'火车':1,'到':10}}};
+const oResult=A.segmentation(oIndex,oText,oRange,oPack);
+const oToken=oResult.paths[0].tokens.find(t=>t.text==='火车站');
+assert.equal(oToken?.kind,'corpus');assert.deepEqual(oToken.ids,[]);assert.equal(oToken.candidateCount,0);
+assert.equal(A.rank(oIndex,oPack,oText,oRange).top,null);
+assert(!A.segmentation(oIndex,oText,oRange,{...oPack,packId:'classical-chinese-reference'}).paths.some(p=>p.tokens.some(t=>t.kind==='corpus')));
+assert(!oResult.paths.some(p=>p.tokens.some(t=>t.kind==='corpus'&&t.text==='火车')));
+assert(!A.segmentation(oIndex,oText,oRange,{...oPack,corpusFrequency:{...oPack.corpusFrequency,minCorpusCount:0}}).paths.some(p=>p.tokens.some(t=>t.kind==='corpus')));
+const gCorpus=A.grammarRelations([{use:{id:'example',name:'example'},spans:[{start:1,end:4}],confidence:'Contextual candidate'}],oResult.paths[0].tokens);
+assert.equal(gCorpus[0].status,'incomplete');
+console.log('CORPUS_ONLY_SPANS guardrails passed; no glosses, sense IDs or grammar assertions');
