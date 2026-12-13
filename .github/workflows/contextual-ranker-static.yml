@@ -12,7 +12,7 @@ permissions:
 jobs:
   static-research:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,7 +25,7 @@ jobs:
           python -m pip check
       - name: Regression tests
         working-directory: classical-preview/contextual-ranker-test/training
-        run: python -m unittest -v test_sense_static.py
+        run: python -m unittest -v test_sense_static.py test_sense_distill.py
       - name: Acquire pinned training partition
         run: |
           curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
@@ -34,7 +34,7 @@ jobs:
         env:
           OPENBLAS_NUM_THREADS: '1'
           OMP_NUM_THREADS: '1'
-        run: python classical-preview/contextual-ranker-test/training/sense_static.py --train /tmp/cwn-train.parquet --report cwn-static-report.json
+        run: python classical-preview/contextual-ranker-test/training/sense_static.py --train /tmp/cwn-train.parquet --report cwn-static-report.json --distill
       - uses: actions/upload-artifact@v4
         with:
           name: static-semantic-research
