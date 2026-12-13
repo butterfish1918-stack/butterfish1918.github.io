@@ -5,6 +5,7 @@
 #include "plugin_library.hpp"
 #include "chain_preset.hpp"
 #include "workspace.hpp"
+#include "studio_context.hpp"
 #include "timeline.hpp"
 #include "passage.hpp"
 #include "rehearsal.hpp"
@@ -175,6 +176,7 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  bool rejected=false;recording.rack.plugins.push_back({0,1,"wrong",""});try{writeChainPreset(recording);}catch(...){rejected=true;}check(rejected,"Out-of-scope preset rejected");
  std::cout<<"Scoped chain preset capture, migration, routing and merge tests passed\n";
  StreamPrintProgress progress;check(streamCaptureFraction(progress)==0.,"Empty capture progress");progress.total=100;progress.written=25;check(streamCaptureFraction(progress)==.25,"Capture fraction");progress.written=110;check(streamCaptureFraction(progress)==1.,"Capture fraction bounded");
+ {StudioContext c;using A=StudioAction;auto has=[](const std::vector<A>& v,A a){return std::find(v.begin(),v.end(),a)!=v.end();};check(has(studioActions(c),A::OpenSession),"Empty session context");c.loaded=true;c.workspace=Workspace::Recording;c.slot=6;c.ready=true;auto live=studioActions(c);check(has(live,A::Soundcheck)&&has(live,A::RecordConsole)&&has(live,A::EffectAudition),"Live recording context");c.committed=true;auto committed=studioActions(c);check(has(committed,A::Takes)&&!has(committed,A::Soundcheck)&&!has(committed,A::RecordConsole),"Committed track context");c.workspace=Workspace::Takes;c.hasTakes=true;c.linked=true;check(has(studioActions(c),A::BatchReview),"Linked takes context");c.workspace=Workspace::Mixing;c.slot=2;c.deferred=true;c.ready=false;check(has(studioActions(c),A::Inventory)&&!has(studioActions(c),A::Sidechain),"Deferred slot context");c.busy=true;check(studioActions(c)==std::vector<A>{A::Diagnostics},"Busy context safe actions");}
  auto regular=workspaceLayout(900,true,false),expanded=workspaceLayout(900,true,true),native=workspaceLayout(650,false,false);
  check(regular.composerHeight==470&&regular.nativeHeight==430&&expanded.composerHeight==680&&native.nativeHeight==650&&workspaceNames.size()==7,"Workspace allocation and expansion");
  std::cout<<"Workspace layout allocation passed\n";
