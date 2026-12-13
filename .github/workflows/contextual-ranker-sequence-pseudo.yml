@@ -1,0 +1,56 @@
+name: Contextual ranker neural teacher supervision
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - '.github/workflows/contextual-ranker-sequence-pseudo.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  neural-teacher-research:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned research dependencies
+        run: |
+          python -m pip install 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'numpy==1.26.4' 'scikit-learn==1.6.1' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'safetensors==0.5.3' 'click==8.1.8' 'typer==0.15.4' 'setuptools==80.9.0' 'spacy==3.8.7' 'jieba==0.42.1' 'https://github.com/explosion/spacy-models/releases/download/zh_core_web_sm-3.8.0/zh_core_web_sm-3.8.0-py3-none-any.whl'
+          python -m pip check
+      - name: Regression tests
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: python -m unittest -v test_sequence_boundaries.py test_annotate_bulk.py
+      - name: Acquire pinned corpus and reserve evaluation passages
+        run: |
+          set -euo pipefail
+          base='https://raw.githubusercontent.com/UniversalDependencies/UD_Chinese-GSDSimp/r2.18'
+          for pair in train:cd7f5c6f1e81f04c8eaa81d2a96c42611dd43a54 dev:675d7494ab79442a924a78808b7ab4ff9f9a8132 test:27d7fe6086cd85c75920acf546d5fce0d455a75e; do
+            split="$(echo "$pair" | cut -d: -f1)"
+            sha="$(echo "$pair" | cut -d: -f2)"
+            curl --fail --location --retry 3 --max-time 120 "$base/zh_gsdsimp-ud-$split.conllu" -o "/tmp/ud-$split.conllu"
+            test "$(git hash-object "/tmp/ud-$split.conllu")" = "$sha"
+          done
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/UniversalDependencies/UD_Chinese-CFL/r2.18/zh_cfl-ud-test.conllu' -o /tmp/ud-cfl.conllu
+          test "$(git hash-object /tmp/ud-cfl.conllu)" = 029ae40a23928c11d09a8745ef92acea1b494d5b
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 25000000 'https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2' -o /tmp/cmn.tsv.bz2
+          echo '1cd5a2b08087461ca741ebc99241356d48991a667c73f67333e988426245ed7a  /tmp/cmn.tsv.bz2' | sha256sum -c -
+      - name: Produce transient agreed teacher annotations
+        run: |
+          root=classical-preview/contextual-ranker-test
+          python "$root/training/annotate_bulk.py" --source /tmp/cmn.tsv.bz2 --output /tmp/teacher-annotations.jsonl --report teacher-report.json --modulus 4 --limit 30000 --reserved /tmp/ud-train.conllu --reserved /tmp/ud-dev.conllu --reserved /tmp/ud-test.conllu --reserved /tmp/ud-cfl.conllu --benchmark "$root/tests/benchmark.json" --benchmark "$root/tests/cue-guardrails.json"
+      - name: Compare fixed-vocabulary neural models
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python classical-preview/contextual-ranker-test/training/sequence_boundaries.py --train /tmp/ud-train.conllu --dev /tmp/ud-dev.conllu --pseudo /tmp/teacher-annotations.jsonl --report neural-teacher-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neural-teacher-research-reports
+          path: |
+            teacher-report.json
+            neural-teacher-report.json
+          if-no-files-found: error
