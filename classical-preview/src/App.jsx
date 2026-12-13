@@ -1734,7 +1734,7 @@ const ArchiveDesk=({data,persist,onRestore})=>{
    only; the research archive remains in localStorage, never in Cache Storage. */
 const OFFLINE_CACHE='classical-preview-shell-v10';
 const offlineScope=()=>new URL('./',window.location.href).href;
-const offlineAssets=()=>['./index.html','./src/App.jsx','../vendor/react.development.js','../vendor/react-dom.development.js','../vendor/babel.min.js','../vendor/lucide.js','../icons/pain-icon.svg'].map(p=>new URL(p,offlineScope()).href);
+const offlineAssets=()=>['./index.html','./src/App.jsx','./vendor/react.development.js','./vendor/react-dom.development.js','./vendor/babel.min.js','./vendor/lucide.js','./icons/pain-icon.svg'].map(p=>new URL(p,offlineScope()).href);
 const offlineSupported=()=>window.isSecureContext&&'serviceWorker' in navigator&&'caches' in window;
 const OfflineControls=()=>{
  const [status,setStatus]=useState('Checking offline availability…'),[busy,setBusy]=useState(false),[installed,setInstalled]=useState(false);
