@@ -29,6 +29,16 @@ inline bool timelineVisible(const ClipSpec& c,bool archived,const TimelineFilter
  return (filter.track<0||filter.track==c.track)&&(filter.batch.empty()||(c.take&&c.batch==filter.batch))&&(archived||!c.take||c.active);
 }
 struct TimelineViewRange {int first=0,span=16;};
+inline TimelineViewRange timelineZoomAt(int total,int requestedSpan,double anchor,double fraction){
+ if(total<16||total>65536||!std::isfinite(anchor)||!std::isfinite(fraction))throw std::runtime_error("Invalid timeline zoom");
+ int span=std::clamp(requestedSpan,16,total);int first=int(std::llround(std::clamp(anchor,0.,double(total))-std::clamp(fraction,0.,1.)*span));
+ return {std::clamp(first,0,total-span),span};
+}
+inline int timelineRulerInterval(int span,int pixels){
+ if(span<1||pixels<1)throw std::runtime_error("Invalid timeline ruler");
+ for(int n:{1,2,4,8,16,32,64,128,256,512,1024,2048,4096,8192,16384,32768,65536})if(double(n)*pixels/span>=70.)return n;
+ return 65536;
+}
 inline TimelineViewRange timelineFocus(const ClipSpec& c,double bpm,int bars){
  if(bars<1||bars>4096||!std::isfinite(bpm)||bpm<=0||c.step<0||c.step>=bars*16||!std::isfinite(c.length)||c.length<=0)throw std::runtime_error("Invalid timeline focus");
  int end=int(std::ceil(std::min(double(bars*16),clipEndStep(c,bpm))));int span=std::clamp(((std::max(1,end-c.step)+15)/16)*16,16,bars*16);

@@ -157,3 +157,14 @@ Recall report checks live referenced paths for presence only. Exact managed fing
 | P37 | Fail final recall acknowledgement and attempt full save | Save refused before requesting composer snapshot; reopen or deliberately discard |
 
 RC6 release gate: run integrated Windows desktop at 100%, 125%, 150% scaling; open/save/reopen a disposable project with VST3 states and dry/wet recordings; simulate missing assets and version mismatch; force terminate after recovery and verify non-destructive startup prompt; test clean shutdown and simultaneous instances; validate real MiniFuse stereo/mono capture and ASIO4ALL with no silent fallback. These are manual tests, not satisfied by core or desktop compilation. Do not publish ASIO-enabled binaries until licensing/distribution requirements are cleared.
+
+## Slice 4 — audio and MIDI editing
+
+| ID | Procedure | Expected result |
+|---|---|---|
+| E01 | Ctrl-wheel over timeline and change zoom slider | Pointer/cursor anchored zoom, bounded to arrangement; bar.step ruler adapts |
+| E02 | Shift-wheel or horizontal wheel, double-click clip | Scroll horizontally; double-click focuses selected clip |
+| E03 | Drag ordinary clip body or inward edge; inspect preview and release | Preview only until release; single metadata edit; undo restores; WAV unchanged |
+| E04 | Attempt drag on protected take or stale timeline | No drag edit; protected takes continue through comp tools |
+
+Minimum zoom span remains one bar and existing edit snap remains sixteenth-note or coarser. Outward trim extension, crossfades, and sample-level editing are not part of this first slice. Actual Windows interaction and scaling tests remain outstanding.
