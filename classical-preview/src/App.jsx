@@ -1075,6 +1075,74 @@ const ReferenceStudyDesk=({data,persist})=>{
  <h3>{guide.title}</h3><p>{guide.author} {guide.year}</p><p>{guide.focus}</p><form onSubmit={save}><label>Consulted page or section<input required aria-label="Consulted page or section" style={classicalField} value={locator} onChange={e=>setLocator(e.target.value)}/></label><label>Private reference URL (optional)<input aria-label="Private reference URL" style={classicalField} value={url} onChange={e=>setUrl(e.target.value)}/></label><label>Your reference paraphrase<textarea required aria-label="Your reference paraphrase" style={classicalField} rows={4} value={note} onChange={e=>setNote(e.target.value)}/></label><button type="submit" disabled={!!url.trim()&&!philoSafeURL(url.trim())} style={classicalBtn}>Save reference study note</button></form>{status&&<p role="status">{status}</p>}</section>;
 };
 
+
+/* v0.4.2: original curriculum exercises with checked reading references.
+   Completion means the learning cycle was recorded, not certified proficiency. */
+const CURRICULUM = [
+ {id:'clause',title:'Clause structure and word function',track:'foundation',requires:[],refs:['Vogelsang (2021), lesson 1, §§1.2–1.4, pp. 5–13','Van Norden (2019), §2.3.2, p. 12'],
+  prompt:'Find the actor, action and object. Explain what each element does in this sentence.',text:'吏讀書',hint:'讀 is the action; ask who reads and what is read.',answer:'吏 is the subject, 讀 the verbal predicate, 書 the object: the clerk reads a document or book. Context determines the sense of 書.',
+  transfer:'客問吏',transferAnswer:'The guest asks the clerk. 客 is the subject, 問 the predicate, 吏 the object.'},
+ {id:'predication',title:'Nominal and verbal predication',track:'foundation',requires:['clause'],refs:['Vogelsang (2021), lesson 3, §§3.1–3.3, pp. 31–35; lesson 4, §§4.1–4.3, pp. 41–45','Van Norden (2019), §§1.3.3, 6.3.4, pp. 4, 46'],
+  prompt:'Compare the two statements. Identify what is predicated and how it is negated.',text:'此良馬也　此非良馬',hint:'The predicate is a noun phrase; do not require a modern copula.',answer:'This is a fine horse; this is not a fine horse. 非 negates the nominal assertion; 也 marks the first statement as a nominal assertion in this context.',
+  transfer:'馬不行',transferAnswer:'The horse does not go. 行 is verbal, and 不 negates it; this is not the nominal pattern 非.'},
+ {id:'nominal',title:'Modifiers and nominalization',track:'foundation',requires:['clause','predication'],refs:['Vogelsang (2021), lesson 6, §§6.2–6.3, pp. 68–73','Van Norden (2019), §§3.3.5, 7.3.6, pp. 21, 63'],
+  prompt:'Identify the head of the first phrase and what the second phrase refers to.',text:'吏之書　讀書者',hint:'The first contains a modifier before 之; the second refers to a person by their activity.',answer:'吏之書 is the clerk’s document/book; 讀書者 is a person who reads books. Here 之 links a modifier and head; 者 turns a verbal expression into a nominal one.',
+  transfer:'守門者',transferAnswer:'A person who guards the gate. 守門 is the activity, 者 makes the expression refer to its performer.'},
+ {id:'particles',title:'Particles in context: 之 and 以',track:'foundation',requires:['clause','nominal'],refs:['Vogelsang (2021), lesson 6, §6.2, p. 68; lessons 8–9, pp. 91–109','Van Norden (2019), §§4.3.2, 6.3.6–6.3.7, pp. 28, 48–49'],
+  prompt:'Compare the grammatical roles of 之 in each sentence and of 以 in the third.',text:'吏之書　吏讀之　以筆書之',hint:'An occurrence after a verb may be a pronoun; an occurrence before a noun may link a modifier.',answer:'吏之書: the clerk’s document. 吏讀之: the clerk reads it. 以筆書之: [someone] writes it with a brush; 以 introduces the instrument.',
+  transfer:'以舟渡河',transferAnswer:'Cross the river by boat. 以 introduces the means, not necessarily the reason. The subject is implicit.'},
+ {id:'relations',title:'Clause relations and omitted actors',track:'foundation',requires:['particles'],refs:['Vogelsang (2021), lesson 15, §15.4, pp. 172–175; lesson 16, §§16.2–16.5, pp. 180–186','Van Norden (2019), §§5.3.3, 9.3.4, pp. 37, 82'],
+  prompt:'Separate the premise from the consequence and identify the understood actor.',text:'若門閉則止',hint:'若 establishes the condition; 則 introduces what follows from it.',answer:'If the gate is closed, then stop. 門 is the subject of 閉; the person expected to stop is not named. 則 can have other functions in other contexts.',
+  transfer:'雖雨猶行',transferAnswer:'Although it rains, [someone] still travels. 雖 introduces a concession rather than a hypothetical condition.'},
+ {id:'qing',title:'Qing documentary reading',track:'documentary',requires:['relations'],refs:['Vogelsang (2021), Focus 1, p. 14; lesson 15, §15.4, pp. 172–175 (comparative grammar, not a Qing grammar)','Rouzer (2007), Unit 1 introduction (reading through political and administrative context)'],
+  prompt:'Apply the grammar to this attested Qing passage. Which actor is explicit, and what is the rhetorical function of the condition?',text:classicalTransfer.text,hint:'Separate the objection from the recommended response; recover the speaker from documentary context.',answer:classicalTransfer.feedback,source:classicalTransfer,
+  transfer:CLASSICAL_LIBRARY[0].text,transferAnswer:CLASSICAL_LIBRARY[0].grammar+' '+CLASSICAL_LIBRARY[0].connection,transferSource:CLASSICAL_LIBRARY[0]}
+];
+const curriculumRecords=data=>data.curriculum&&typeof data.curriculum==='object'&&!Array.isArray(data.curriculum)?data.curriculum:{};
+const curriculumFresh=()=>({attempt:'',submitted:false,hint:false,hintSeen:false,feedback:false,transfer:'',transferSubmitted:false,transferFeedback:false,reflection:'',rating:'',completedAt:''});
+const CurriculumDesk=({data,persist})=>{
+ const [selected,setSelected]=useState('clause');
+ const [showRefs,setShowRefs]=useState(false);
+ const records=curriculumRecords(data);
+ const unit=CURRICULUM.find(x=>x.id===selected);
+ const done=id=>!!records[id]?.completedAt;
+ const missing=unit.requires.filter(id=>!done(id));
+ const record={...curriculumFresh(),...records[selected]};
+ const save=patch=>persist({curriculum:{...records,[selected]:{...record,...patch}}});
+ const complete=rating=>{if(!record.transferFeedback||!record.reflection.trim()||record.completedAt)return;save({rating,completedAt:new Date().toISOString()});};
+ const exportProgress=()=>classicalDownload(['CLASSICAL CHINESE CURRICULUM','Completion means a recorded learning cycle, not proven proficiency.','',...CURRICULUM.flatMap(u=>{const r=records[u.id];return [u.title+' — '+(r?.completedAt?'Completed':'Incomplete'),...u.refs.map(x=>'Reference: '+x),...(r?['Initial attempt: '+(r.attempt||''),'Hint consulted: '+(r.hintSeen?'Yes':'No'),'Second attempt: '+(r.transfer||''),'Self-assessment: '+(r.rating||''),'Reflection: '+(r.reflection||'')]:[]),''];})].join('\n'),'classical-curriculum-progress.txt');
+ return <section style={classicalCard}>
+ <h2>Classical curriculum</h2><p>Work from sentence structure to historical documentary reading. The learning sequence is an original synthesis, not a reproduction of a textbook. All early-track sentences are constructed instructional examples, not ancient quotations.</p>
+ <p role="status">{CURRICULUM.filter(x=>done(x.id)).length} of {CURRICULUM.length} learning cycles completed</p>
+ <progress aria-label="Curriculum completion" max={CURRICULUM.length} value={CURRICULUM.filter(x=>done(x.id)).length} style={{width:'100%'}}/>
+ <h3>Foundations and documentary track</h3><div style={{display:'grid',gap:8,marginBottom:16}}>{CURRICULUM.map((x,i)=><ClassicalButton key={x.id} aria-pressed={selected===x.id} onClick={()=>{setSelected(x.id);setShowRefs(false);}}>{i+1}. {x.title} · {done(x.id)?'Completed':x.requires.every(done)?'Ready':'Prerequisites'}</ClassicalButton>)}</div>
+ <h3>{unit.title}</h3><p>{unit.track==='documentary'?'Qing documentary language: related to earlier literary grammar, but separated by time, genre and institutional usage. Both excerpts already appear elsewhere in this preview; this is application practice, not a guaranteed unseen transfer.':'Foundations: early Classical Chinese grammar through constructed practice, not historical source texts.'}</p>
+ <ClassicalButton aria-expanded={showRefs} onClick={()=>setShowRefs(!showRefs)}>{showRefs?'Hide reading references':'Show reading references'}</ClassicalButton>
+ {showRefs&&<div><p>Consult these checked lesson/section locators in your own copies. Page numbers refer to the printed edition, not the PDF viewer. Explanations and exercises here are original editorial material.</p>{unit.refs.map(r=><p key={r}>{r}</p>)}</div>}
+ {missing.length>0?<p role="status">Complete first: {missing.map(id=>CURRICULUM.find(u=>u.id===id).title).join('; ')}.</p>:<>
+ <p>{unit.prompt}</p><ClassicalChinese>{unit.text}</ClassicalChinese>
+ <label>Curriculum first reading<textarea aria-label="Curriculum first reading" rows={4} style={classicalField} value={record.attempt} readOnly={record.submitted} onChange={e=>save({attempt:e.target.value})}/></label>
+ {!record.submitted?<ClassicalButton disabled={!record.attempt.trim()} onClick={()=>save({submitted:true})}>Record curriculum reading</ClassicalButton>:<>
+ <ClassicalButton aria-expanded={record.hint} onClick={()=>save({hint:!record.hint,hintSeen:true})}>{record.hint?'Hide curriculum hint':'Reveal curriculum hint'}</ClassicalButton>
+ {record.hint&&<p>{unit.hint}</p>}
+ {!record.feedback?<ClassicalButton onClick={()=>save({feedback:true})}>Reveal curriculum explanation</ClassicalButton>:<>
+ <p>{unit.answer}</p>{unit.source&&<ClassicalSource passage={unit.source}/>}
+ <h4>Apply the construction</h4><p>{unit.track==='documentary'?'Previously available historical excerpt.':'Second constructed sentence, withheld until the first explanation.'}</p><ClassicalChinese>{unit.transfer}</ClassicalChinese>
+ <label>Curriculum second reading<textarea aria-label="Curriculum second reading" rows={3} style={classicalField} value={record.transfer} readOnly={record.transferSubmitted} onChange={e=>save({transfer:e.target.value})}/></label>
+ {!record.transferSubmitted?<ClassicalButton disabled={!record.transfer.trim()} onClick={()=>save({transferSubmitted:true})}>Record second reading</ClassicalButton>:<>
+ {!record.transferFeedback?<ClassicalButton onClick={()=>save({transferFeedback:true})}>Reveal second explanation</ClassicalButton>:<>
+ <p>{unit.transferAnswer}</p>{unit.transferSource&&<ClassicalLibrarySource entry={unit.transferSource}/>}
+ <label>Curriculum reflection<textarea aria-label="Curriculum reflection" rows={3} style={classicalField} value={record.reflection} readOnly={!!record.completedAt} onChange={e=>save({reflection:e.target.value})}/></label>
+ {record.completedAt?<p role="status">Learning cycle recorded · {record.rating}. Completion does not establish mastery.</p>:<><p>Compare your second attempt with the explanation. Self-assess your understanding, including any outside help.</p><div style={{display:'flex',flexWrap:'wrap',gap:8}}>{['Needs more practice','Understood with help','Understood independently'].map(r=><ClassicalButton key={r} disabled={!record.reflection.trim()} onClick={()=>complete(r)}>{r}</ClassicalButton>)}</div><p style={{fontSize:14}}>Any recorded outcome unlocks the next lesson; revisit weak areas in Foundations and PAIN.</p></>}
+ </>}
+ </>}
+ </>}
+ </>}
+ </>}
+ <div style={{marginTop:16}}><ClassicalButton onClick={exportProgress}>Export curriculum progress (.txt)</ClassicalButton></div>
+ </section>;
+};
+
 const ClassicalDesk = ({view,navigate}) => {
     const [initial] = useState(classicalRead);
     const [data,setData] = useState(initial.data);
@@ -1127,9 +1195,9 @@ const ClassicalDesk = ({view,navigate}) => {
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
         <nav aria-label="Classical workspaces" style={{display:'flex',flexWrap:'wrap',gap:8,margin:'12px 0 18px'}}>
-            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
+            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study'],['curriculum','Curriculum'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
         </nav>
-        {panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel} data={data} persist={persist} mode={panel}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel} data={data} persist={persist} mode={panel}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -3301,7 +3369,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.4.1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.4.2 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
