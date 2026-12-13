@@ -18,3 +18,20 @@ jobs:
         run: CLASSICAL_DICTIONARY_TSV=/tmp/contextual-dictionary.tsv node classical-preview/contextual-ranker-test/tests/baseline.mjs
       - name: Evaluate frozen holdout and separate feedback replay
         run: CLASSICAL_DICTIONARY_TSV=/tmp/contextual-dictionary.tsv node classical-preview/contextual-ranker-test/tests/evaluate.mjs
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Real dictionary and offline reader feedback acceptance
+        run: |
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/alexamies/chinesenotes.com/165b261a2a42540b7b4aaec60859e75e6a9e72de/data/cnotes_zh_en_dict.tsv' -o /tmp/contextual-dictionary.tsv
+          test "$(git hash-object /tmp/contextual-dictionary.tsv)" = 1960bb42d707939f42c0fc6e8bc96270cead4340
+          python -m http.server 8767 --bind 127.0.0.1 > /tmp/contextual-http.log 2>&1 &
+          CLASSICAL_DICTIONARY_TSV=/tmp/contextual-dictionary.tsv python classical-preview/contextual-ranker-test/tests/ranker-browser.py
