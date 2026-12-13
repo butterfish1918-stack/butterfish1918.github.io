@@ -31,9 +31,10 @@ inline bool timelineVisible(const ClipSpec& c,bool archived,const TimelineFilter
 struct TimelineViewRange {int first=0,span=16;};
 inline TimelineViewRange timelineZoomAt(int total,int requestedSpan,double anchor,double fraction){
  if(total<16||total>65536||!std::isfinite(anchor)||!std::isfinite(fraction))throw std::runtime_error("Invalid timeline zoom");
- int span=std::clamp(requestedSpan,16,total);int first=int(std::llround(std::clamp(anchor,0.,double(total))-std::clamp(fraction,0.,1.)*span));
+ int span=std::clamp(requestedSpan,1,total);int first=int(std::llround(std::clamp(anchor,0.,double(total))-std::clamp(fraction,0.,1.)*span));
  return {std::clamp(first,0,total-span),span};
 }
+inline int timelineNudge(int cursor,int direction,int grid,int total) {if(grid<1||total<0||cursor<0||cursor>total||(direction!=1&&direction!=-1))throw std::runtime_error("Invalid cursor nudge");return std::clamp(cursor+direction*grid,0,total);}
 inline int timelineRulerInterval(int span,int pixels){
  if(span<1||pixels<1)throw std::runtime_error("Invalid timeline ruler");
  for(int n:{1,2,4,8,16,32,64,128,256,512,1024,2048,4096,8192,16384,32768,65536})if(double(n)*pixels/span>=70.)return n;

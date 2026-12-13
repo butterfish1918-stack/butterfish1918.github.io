@@ -168,3 +168,10 @@ RC6 release gate: run integrated Windows desktop at 100%, 125%, 150% scaling; op
 | E04 | Attempt drag on protected take or stale timeline | No drag edit; protected takes continue through comp tools |
 
 Minimum zoom span remains one bar and existing edit snap remains sixteenth-note or coarser. Outward trim extension, crossfades, and sample-level editing are not part of this first slice. Actual Windows interaction and scaling tests remain outstanding.
+
+| E05 | Zoom to one sixteenth-note step; enter absolute cursor step; use arrow keys | Bounded precision navigation; Shift-arrow uses selected snap; no audio change |
+| E06 | Select clip while idle; switch waveform gain and lane height | Selected waveform requested; display changes do not alter audio or project gain |
+| E07 | Request visible waveforms during active work | Refuse new preview requests; up to 16 source thumbnails retained when idle |
+| E08 | Focus timeline canvas and Ctrl-Z/Y | Existing local timeline history used; text-field undo unaffected |
+
+Waveform jobs already running may continue in the background. Thumbnail rendering is an overview, not a sample-accurate editor. The stored clip position remains an integer musical step. All changes are pending Windows GUI acceptance.
