@@ -41,6 +41,7 @@
 #include "archive_flac_tags.hpp"
 #include "archive_backup.hpp"
 #include "device_watch.hpp"
+#include "plugin_crash_journal.hpp"
 #include "recovery.hpp"
 #include "recording_recovery.hpp"
 #include "print.hpp"
@@ -129,7 +130,13 @@ static void testDeviceWatch(){
  DeviceWatch w;w.begin(100,48000,256,true);check(w.ready(110)&&!w.poll(1100)&&w.poll(1101)&&!w.ready(1101)&&!w.poll(1200)&&w.stalls==1,"Callback watchdog one event per stall");w.beat(1300);check(!w.poll(1300)&&w.ready(1300),"Callback recovery permits manual restart");w.end();check(!w.ready(1301)&&w.stops==1&&w.notice,"Device stop latch");w.begin(1400,48000,256,false);check(!w.ready(1400),"Invalid setup rejected");
  std::cout<<"Device lifecycle and callback watchdog passed\n";
 }
-static void selfTest(){testCd();testVinyl();testArchiveInspection();testArchiveRestoration();testAdvancedRestoration();testSpectralRestoration();testExternalEditions();testArchiveAlbum();testArchiveAssembly();testArchiveCompletion();testDeviceWatch();auto e=std::make_unique<Engine>();std::array<float,256> l{},r{};for(int mode=0;mode<engineCount;mode++){Session s;s.bars=1;s.bpm=120;Sound t;t.mode=mode;s.tracks.push_back(t);s.notes.push_back({0,0,4,60,100,25});e->load(s,48000);e->start();double energy=0;for(int block=0;block<120;block++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){check(std::isfinite(l[j])&&std::isfinite(r[j]),"Nonfinite sample");energy+=l[j]*l[j]+r[j]*r[j];}}check(energy>1e-8,"Silent mode");e->stop();e->process(l.data(),r.data(),256);check(std::all_of(l.begin(),l.end(),[](float v){return v==0;}),"Stop not silent");std::cout<<"mode "<<mode<<" energy "<<energy<<"\n";}
+static void testPluginCrashJournal(){
+ auto path=std::filesystem::absolute("Test effect.vst3").u8string();PluginCrashJournal j;j.add(path);j.add(path);auto saved=writePluginCrashJournal(j);check(readPluginCrashJournal(saved).candidates.size()==1,"Plugin crash journal deduplication");
+ bool bad=false;try{readPluginCrashJournal(saved+"extra");}catch(...){bad=true;}check(bad,"Crash journal rejects trailing data");bad=false;try{j.add("relative.vst3");}catch(...){bad=true;}check(bad,"Crash journal rejects relative paths");
+ PluginLibrary lib;lib.begin(path,"2026-12-13");check(lib.recover()&&lib.blocked(path),"Interrupted specific load remains quarantined");lib.retry(path);check(!lib.blocked(path),"Explicit retry releases only individual quarantine");
+ std::cout<<"Plugin session crash journal passed\n";
+}
+static void selfTest(){testCd();testVinyl();testArchiveInspection();testArchiveRestoration();testAdvancedRestoration();testSpectralRestoration();testExternalEditions();testArchiveAlbum();testArchiveAssembly();testArchiveCompletion();testDeviceWatch();testPluginCrashJournal();auto e=std::make_unique<Engine>();std::array<float,256> l{},r{};for(int mode=0;mode<engineCount;mode++){Session s;s.bars=1;s.bpm=120;Sound t;t.mode=mode;s.tracks.push_back(t);s.notes.push_back({0,0,4,60,100,25});e->load(s,48000);e->start();double energy=0;for(int block=0;block<120;block++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){check(std::isfinite(l[j])&&std::isfinite(r[j]),"Nonfinite sample");energy+=l[j]*l[j]+r[j]*r[j];}}check(energy>1e-8,"Silent mode");e->stop();e->process(l.data(),r.data(),256);check(std::all_of(l.begin(),l.end(),[](float v){return v==0;}),"Stop not silent");std::cout<<"mode "<<mode<<" energy "<<energy<<"\n";}
  std::istringstream input("ORION_RENDER 1 120 2 .7 1 1\n0 .55 0 3200 .015 .12 .18 1 1 .2 .35 .2 .4 .3 4 0 1 0 1 0\n0 16 4 69 100 25\n");auto s=readSession(input);e->load(s,48000);e->start();for(int k=0;k<700;k++){e->process(l.data(),r.data(),256);if(k<375)check(std::all_of(l.begin(),l.end(),[](float x){return x==0;}),"Early trigger");}bool rejected=false;try{std::istringstream bad("ORION_RENDER 1 0 1 1 1 0");readSession(bad);}catch(...){rejected=true;}check(rejected,"Bad input accepted");
  // Verify fractional tuning by counting positive crossings after the attack.
  Session tone;tone.bars=1;tone.bpm=120;Sound pure;pure.mode=Sine;pure.cutoff=16000;tone.tracks.push_back(pure);tone.notes.push_back({0,0,16,69,100,25});e->load(tone,48000);e->start();int crossings=0;float prev=0;for(int k=0;k<375;k++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){int i=k*256+j;if(i>=24000&&i<72000&&prev<=0&&l[j]>0)crossings++;prev=l[j];}}check(std::abs(crossings-440*std::pow(2.,25./1200))<2,"Microtonal pitch inaccurate");std::cout<<"Microtonal 440 Hz +25 cents: "<<crossings<<" crossings per second\n";
