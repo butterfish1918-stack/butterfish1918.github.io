@@ -201,7 +201,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
  juce::MidiBuffer midiBuffer,liveMidi;juce::MidiMessageCollector midiInputQueue;std::unique_ptr<juce::MidiInput> externalIn;std::unique_ptr<juce::MidiOutput> externalOut;juce::String inputPort,outputPort;orion::HardwareSettings hardware;std::atomic<int> incomingTransport{0},incomingCC{-1};std::array<bool,17> outputActive{};bool scheduledClock=false;bool transport=false;uint64_t automationFrame=0;orion::PassageGate passage;orion::ClickSettings clickSettings;orion::CountIn countIn;bool rehearsal=false;std::vector<orion::RehearsalMarker> markers;uint64_t markerRevision=0;int chosenTrack=0;
  juce::TimeSliceThread diskThread{"ORION WAV writer"};
  std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;int recordTap=0;int inputChannels=0;std::atomic<bool> recordingFault{false},captureActive{false};std::atomic<uint64_t> recordedFrames{0};juce::File recordingFile;
- bool vinylActive=false,vinylPending=false,vinylFailed=false,vinylDeskOpen=false;juce::File vinylFile,vinylRoot;std::string vinylTitle,vinylDevice;uint32_t vinylSampleRate=0;uint64_t vinylLimit=0;std::vector<uint64_t> vinylMarkers;std::atomic<float> vinylPeakL{0},vinylPeakR{0};std::atomic<uint64_t> vinylClipped{0};
+ bool vinylActive=false,vinylPending=false,vinylFailed=false,vinylDeskOpen=false;juce::File vinylFile,vinylRoot;std::string vinylTitle,vinylDevice;uint32_t vinylSampleRate=0;uint64_t vinylLimit=0,vinylFinalFrames=0;std::vector<uint64_t> vinylMarkers;std::atomic<float> vinylPeakL{0},vinylPeakR{0};std::atomic<uint64_t> vinylClipped{0};
  void setInfo(juce::String s){info.setText(s,juce::dontSendNotification);}
  void eachSlot(const std::function<void(Slot&,bool)>& fn){for(auto& c:channels){fn(c.synth,true);for(auto& x:c.extraSynth)fn(x,true);for(auto& x:c.rec)fn(x,false);for(auto& x:c.fx)fn(x,false);}for(auto& g:groups)for(auto& x:g.fx)fn(x,false);for(auto& x:masterFx)fn(x,false);}
  Slot* selectedSlot(){int id=slotChoice.getSelectedId();if(id>=20&&id<28)return &groups[size_t((id-20)/2)].fx[size_t((id-20)%2)];if(id>=4&&id<=5)return &masterFx[size_t(id-4)];if(!loaded||chosenTrack<0||chosenTrack>=int(session.tracks.size()))return nullptr;if(id==1)return &channels[chosenTrack].synth;if(id>=10&&id<=12)return &channels[chosenTrack].extraSynth[size_t(id-10)];if(id==2||id==3)return &channels[chosenTrack].fx[size_t(id-2)];if(id>=6&&id<=9)return &channels[chosenTrack].rec[size_t(id-6)];return nullptr;}
@@ -2661,7 +2661,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
  }
  void finishRecording(){
   std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> old;bool wasVinyl=false;
-  {const juce::ScopedLock l(lock);wasVinyl=vinylActive;if(wasVinyl){vinylFailed=recordingFault.load();vinylActive=false;}captureActive=false;old=std::move(writer);}
+  {const juce::ScopedLock l(lock);wasVinyl=vinylActive;if(wasVinyl){vinylFailed=recordingFault.load();vinylFinalFrames=recordedFrames.load();vinylActive=false;}captureActive=false;old=std::move(writer);}
   if(!old)return;old.reset();record.setEnabled(true);endRecord.setEnabled(false);recordSource.setEnabled(true);
   if(wasVinyl){vinylPending=true;setInfo((vinylFailed?"Vinyl capture interrupted; staging WAV retained: ":"Vinyl side staged: ")+vinylFile.getFullPathName());}else setInfo((recordingFault.load()?"Recording interrupted; partial WAV saved: ":"WAV saved: ")+recordingFile.getFullPathName());
  }
@@ -2882,13 +2882,13 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    juce::WavAudioFormat wav;auto out=wav.createWriterFor(stream,juce::AudioFormatWriterOptions{}.withSampleRate(rate).withNumChannels(2).withBitsPerSample(24));if(!out)throw std::runtime_error("Cannot create 24-bit PCM writer");
    auto w=std::make_unique<juce::AudioFormatWriter::ThreadedWriter>(out.release(),diskThread,65536);
    {const juce::ScopedLock l(lock);if(writer||transport||inputChannels!=2||sampleRate!=rate)throw std::runtime_error("Audio device or transport changed; retry");
-    vinylRoot=root;vinylFile=file;vinylTitle=title;vinylDevice=device;vinylSampleRate=uint32_t(rate);vinylLimit=limit;vinylMarkers.clear();vinylClipped=0;vinylFailed=false;recordingFile=file;recordTap=0;recordedFrames=0;recordingFault=false;writer=std::move(w);vinylActive=true;captureActive=true;}
+    vinylRoot=root;vinylFile=file;vinylTitle=title;vinylDevice=device;vinylSampleRate=uint32_t(rate);vinylLimit=limit;vinylMarkers.clear();vinylFinalFrames=0;vinylClipped=0;vinylFailed=false;recordingFile=file;recordTap=0;recordedFrames=0;recordingFault=false;writer=std::move(w);vinylActive=true;captureActive=true;}
    record.setEnabled(false);endRecord.setEnabled(true);recordSource.setEnabled(false);
   }catch(...){stage.deleteRecursively();throw;}
  }
  void commitVinyl(){
   if(vinylActive||!vinylPending||vinylFailed||!archiveIdle())throw std::runtime_error("No completed uninterrupted capture available");
-  auto reader=archiveWaveReader(vinylFile);auto frames=recordedFrames.load();if(reader->sampleRate!=vinylSampleRate||reader->numChannels!=2||reader->bitsPerSample!=24||uint64_t(reader->lengthInSamples)!=frames)throw std::runtime_error("Capture WAV length or format does not match recorder; staging retained");reader.reset();
+  auto reader=archiveWaveReader(vinylFile);auto frames=vinylFinalFrames;if(reader->sampleRate!=vinylSampleRate||reader->numChannels!=2||reader->bitsPerSample!=24||uint64_t(reader->lengthInSamples)!=frames)throw std::runtime_error("Capture WAV length or format does not match recorder; staging retained");reader.reset();
   auto markers=vinylMarkers;if(!markers.empty()&&markers.back()==frames)markers.pop_back();
   auto report=orion::vinylReport(vinylSampleRate,frames,vinylClipped.load(),markers,vinylDevice);
   importArchiveOriginal(vinylRoot,vinylFile,vinylTitle,"Vinyl / unprocessed stereo line capture",report);
@@ -2897,21 +2897,21 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
  void showVinylDesk(juce::File root){
   if(vinylDeskOpen)return;auto safe=juce::Component::SafePointer<Player>(this);
   struct Panel final:juce::Component,private juce::Timer{
-   juce::TextEditor title;juce::Label help,device,meter,status;juce::TextButton settings{"Audio device"},start{"Record side"},stop{"Stop / stage"},mark{"Track marker"},archive{"Verify and archive"},keep{"Keep WAV / reset"},reveal{"Show staging"};
+   juce::TextEditor title;juce::Label help,device,meter,status,notice;juce::TextButton settings{"Audio device"},start{"Record side"},stop{"Stop / stage"},mark{"Track marker"},archive{"Verify and archive"},keep{"Keep WAV / reset"},reveal{"Show staging"};
    juce::Component::SafePointer<Player> player;juce::File root;
    Panel(juce::Component::SafePointer<Player> p,juce::File r):player(p),root(std::move(r)){
-    for(auto* c:std::array<juce::Component*,12>{&title,&help,&device,&meter,&status,&settings,&start,&stop,&mark,&archive,&keep,&reveal})addAndMakeVisible(*c);
+    for(auto* c:std::array<juce::Component*,13>{&title,&help,&device,&meter,&status,&notice,&settings,&start,&stop,&mark,&archive,&keep,&reveal})addAndMakeVisible(*c);
     title.setTextToShowWhenEmpty("Album / Side A or B",juce::Colours::grey);help.setText("Use wired LINE output or a phono preamp, two line inputs, phantom power off. Adjust interface gain; aim for peaks around -12 to -6 dBFS. No software input monitoring or processing.",juce::dontSendNotification);help.setJustificationType(juce::Justification::topLeft);
     settings.onClick=[this]{if(player&&!player->vinylActive)player->settings.triggerClick();};
     start.onClick=[this]{action([&]{player->beginVinyl(root,title.getText().trim().toStdString());});};
     stop.onClick=[this]{action([&]{if(player->vinylActive)player->finishRecording();});};
     mark.onClick=[this]{action([&]{if(!player->vinylActive)return;auto f=player->recordedFrames.load();auto& m=player->vinylMarkers;if(f&&m.size()<99&&(m.empty()||f>m.back()))m.push_back(f);});};
-    archive.onClick=[this]{action([&]{player->commitVinyl();status.setText("Original archived and verified; refresh catalogue.",juce::dontSendNotification);});};
-    keep.onClick=[this]{action([&]{if(!player->vinylActive){player->vinylPending=false;status.setText("Staged WAV retained, not added to archive.",juce::dontSendNotification);}});};
-    reveal.onClick=[this]{if(player&&player->vinylFile.existsAsFile())player->vinylFile.revealToUser();};setSize(820,330);startTimerHz(10);timerCallback();
+    archive.onClick=[this]{action([&]{player->commitVinyl();notice.setText("Original archived and verified; refresh catalogue.",juce::dontSendNotification);});};
+    keep.onClick=[this]{action([&]{if(!player->vinylActive){player->vinylPending=false;notice.setText("Staged WAV retained, not added to archive.",juce::dontSendNotification);}});};
+    reveal.onClick=[this]{if(player&&player->vinylFile.existsAsFile())player->vinylFile.revealToUser();};setSize(820,365);startTimerHz(10);timerCallback();
    }
    ~Panel()override{stopTimer();if(player){if(player->vinylActive)player->finishRecording();const juce::ScopedLock l(player->lock);player->vinylDeskOpen=false;}}
-   void action(std::function<void()> f){if(!player)return;try{f();timerCallback();}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}}
+   void action(std::function<void()> f){if(!player)return;notice.setText("",juce::dontSendNotification);try{f();timerCallback();}catch(const std::exception& e){notice.setText(juce::String(e.what()),juce::dontSendNotification);}}
    void timerCallback()override{
     if(!player)return;bool active=player->vinylActive,pending=player->vinylPending;auto* dev=player->deviceManager.getCurrentAudioDevice();auto inputs=dev?dev->getActiveInputChannels().countNumberOfSetBits():0;
     juce::String pair;if(dev){auto b=dev->getActiveInputChannels();auto names=dev->getInputChannelNames();auto l=b.findNextSetBit(0),r=b.findNextSetBit(l+1);if(inputs==2&&l>=0&&r>=0&&r<names.size())pair=" / "+names[l]+" (L), "+names[r]+" (R)";}
@@ -2919,9 +2919,9 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
     auto db=[](float p){return juce::String(20*std::log10(std::max(0.000001f,p)),1);};
     meter.setText(inputs==2?"L "+db(player->vinylPeakL.load())+" dBFS | R "+db(player->vinylPeakR.load())+" dBFS | "+juce::String(juce::int64(player->vinylClipped.load()))+" near-full-scale frames":juce::String("Enable stereo inputs for level monitoring"),juce::dontSendNotification);
     start.setEnabled(!active&&!pending&&inputs==2);title.setEnabled(!active&&!pending);settings.setEnabled(!active);stop.setEnabled(active);mark.setEnabled(active&&player->vinylMarkers.size()<99);archive.setEnabled(pending&&!player->vinylFailed);keep.setEnabled(pending);reveal.setEnabled(!active&&player->vinylFile.existsAsFile());
-    if(active||pending)status.setText((active?"Recording: ":player->vinylFailed?"Interrupted / WAV retained: ":"Staged: ")+juce::String(player->vinylTitle)+" / "+juce::String(double(player->recordedFrames.load())/std::max(1u,player->vinylSampleRate),1)+" s / "+juce::String(int(player->vinylMarkers.size()))+" markers"+(player->vinylClipped.load()?" / CHECK CLIPPING":""),juce::dontSendNotification);
+    if(active||pending)status.setText((active?"Recording: ":player->vinylFailed?"Interrupted / WAV retained: ":"Staged: ")+juce::String(player->vinylTitle)+" / "+juce::String(double(active?player->recordedFrames.load():player->vinylFinalFrames)/std::max(1u,player->vinylSampleRate),1)+" s / "+juce::String(int(player->vinylMarkers.size()))+" markers"+(player->vinylClipped.load()?" / CHECK CLIPPING":""),juce::dontSendNotification);
    }
-   void resized()override{auto r=getLocalBounds().reduced(12);help.setBounds(r.removeFromTop(52));device.setBounds(r.removeFromTop(32));title.setBounds(r.removeFromTop(36));meter.setBounds(r.removeFromTop(40));status.setBounds(r.removeFromBottom(36));auto a=r.removeFromTop(38);int n=4;for(auto* b:{&settings,&start,&stop,&mark})b->setBounds(a.removeFromLeft(a.getWidth()/n--).reduced(2));a=r.removeFromTop(38);n=3;for(auto* b:{&archive,&keep,&reveal})b->setBounds(a.removeFromLeft(a.getWidth()/n--).reduced(2));}
+   void resized()override{auto r=getLocalBounds().reduced(12);help.setBounds(r.removeFromTop(52));device.setBounds(r.removeFromTop(32));title.setBounds(r.removeFromTop(36));meter.setBounds(r.removeFromTop(40));notice.setBounds(r.removeFromBottom(32));status.setBounds(r.removeFromBottom(36));auto a=r.removeFromTop(38);int n=4;for(auto* b:{&settings,&start,&stop,&mark})b->setBounds(a.removeFromLeft(a.getWidth()/n--).reduced(2));a=r.removeFromTop(38);n=3;for(auto* b:{&archive,&keep,&reveal})b->setBounds(a.removeFromLeft(a.getWidth()/n--).reduced(2));}
   };
   {const juce::ScopedLock l(lock);vinylDeskOpen=true;vinylPeakL=0;vinylPeakR=0;}
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(new Panel(safe,root));o.dialogTitle="ORION / Vinyl capture";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();
