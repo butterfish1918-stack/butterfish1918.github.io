@@ -123,3 +123,9 @@ Change detection compares browser composition JSON, serialized native rack metad
 | P22 | Restore known different installed VST version | Original state deferred with explicit version reason; no application of old state to different known version |
 
 Version checks require both descriptors to expose a version. Explicit preset application retains its previous behavior. Post-restore acknowledgement and recalled comparison baseline are not yet implemented.
+
+| P23 | Open saved project and acknowledge applied composition | Baseline based on resolved saved rack, not recaptured live plugin states; current match remains unverified |
+| P24 | Lose or mismatch editor application acknowledgement | No baseline or recent entry; playback and full save blocked; reopen project |
+| P25 | Relink plugin explicitly and open | New save required to establish baseline |
+
+The second-stage timeout cannot roll back an already replaced rack. It blocks normal playback and full save and requires reopening; it does not claim transactional rollback.
