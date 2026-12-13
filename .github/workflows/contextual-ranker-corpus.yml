@@ -1,0 +1,48 @@
+name: Contextual ranker corpus evaluation
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - 'classical-preview/contextual-ranker-test/context-ranker.js'
+      - 'classical-preview/contextual-ranker-test/tests/corpus-evaluate.mjs'
+      - '.github/workflows/contextual-ranker-corpus.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  corpus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch and verify pinned inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ud-gsdsimp
+          base='https://raw.githubusercontent.com/UniversalDependencies/UD_Chinese-GSDSimp/r2.18'
+          for pair in train:cd7f5c6f1e81f04c8eaa81d2a96c42611dd43a54 dev:675d7494ab79442a924a78808b7ab4ff9f9a8132 test:27d7fe6086cd85c75920acf546d5fce0d455a75e; do
+            split="${pair%%:*}"
+            sha="${pair#*:}"
+            file="/tmp/ud-gsdsimp/zh_gsdsimp-ud-$split.conllu"
+            curl --fail --location --retry 3 --max-time 120 "$base/zh_gsdsimp-ud-$split.conllu" -o "$file"
+            test "$(git hash-object "$file")" = "$sha"
+          done
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/alexamies/chinesenotes.com/165b261a2a42540b7b4aaec60859e75e6a9e72de/data/cnotes_zh_en_dict.tsv' -o /tmp/contextual-dictionary.tsv
+          test "$(git hash-object /tmp/contextual-dictionary.tsv)" = 1960bb42d707939f42c0fc6e8bc96270cead4340
+      - name: Regression suite
+        run: node classical-preview/contextual-ranker-test/tests/segmentation.mjs
+      - name: Evaluate train-only frequency prior with dev selection and held-out test
+        env:
+          UD_CORPUS_DIR: /tmp/ud-gsdsimp
+          CLASSICAL_DICTIONARY_TSV: /tmp/contextual-dictionary.tsv
+          CORPUS_REPORT: corpus-report.json
+        run: node classical-preview/contextual-ranker-test/tests/corpus-evaluate.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contextual-corpus-report
+          path: corpus-report.json
+          if-no-files-found: error
