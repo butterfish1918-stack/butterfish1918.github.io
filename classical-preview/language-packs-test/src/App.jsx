@@ -1585,15 +1585,69 @@ const SCHOLAR_DOCUMENTS=[...PHILO_PASSAGES.map(p=>({...p,period:'Qing',genre:p.i
 const scholarNotes=data=>data.scholarNotes&&typeof data.scholarNotes==='object'&&!Array.isArray(data.scholarNotes)?data.scholarNotes:{};
 const scholarGlosses=p=>[...PHILO_GLOSSARY.filter(g=>g.passage===p.id).map(g=>({term:g.term,quote:g.quote,meaning:g.sense,caution:g.caution})),...(p.vocab||[]).map(([term,meaning])=>({term,quote:term,meaning,caution:'Contextual editorial gloss; other occurrences may have different meanings.'}))];
 const scholarSearch=(q)=>SCHOLAR_DOCUMENTS.flatMap(p=>{const offsets=termOccurrences(p.text,q);return offsets.length?[{p,offsets}]:[];});
-const ScholarText=({entry,active,onLookup,fontSize})=>{
+/* Shared source-range lookup. UTF-16 offsets always refer to original text. */
+const lookupIgnorable=c=>/[\p{P}\s]/u.test(c);
+const lookupUnits=text=>{const out=[];let start=0;for(const char of text){out.push({char,start,end:start+char.length});start+=char.length;}return out;};
+const lookupAlign=(source,display)=>{
+ const originals=lookupUnits(source).filter(u=>!lookupIgnorable(u.char)),shown=lookupUnits(display).filter(u=>!lookupIgnorable(u.char));
+ if(originals.length!==shown.length||originals.some((u,i)=>u.char!==shown[i].char))return null;
+ let i=0;return lookupUnits(display).map(u=>lookupIgnorable(u.char)?{...u,source:null}:{...u,source:originals[i++]});
+};
+const lookupRange=(source,start,end)=>({start,end,text:source.slice(start,end)});
+const lookupAdjust=(source,range,delta)=>{
+ const units=lookupUnits(source).filter(u=>!lookupIgnorable(u.char));const i=units.findIndex(u=>u.start===range.start);if(i<0)return range;
+ const last=units.findIndex(u=>u.end===range.end);if(last<0)return range;
+ const next=Math.max(i,Math.min(units.length-1,last+delta));return lookupRange(source,range.start,units[next].end);
+};
+const lookupNormalize=s=>String(s||'').normalize('NFKC').toLowerCase().trim();
+const lookupPinyin=s=>lookupNormalize(s).normalize('NFD').replace(/\u0308/g,'v').replace(/[\u0300-\u036f]/g,'').replace(/u:/g,'v').replace(/[1-5\s'-]/g,'');
+const lookupRank=(e,query)=>{
+ const q=lookupNormalize(query);if(!q)return {rank:9,label:'Browse'};
+ const term=lookupNormalize(e.term),alias=lookupNormalize(e.aliases),reading=lookupNormalize(e.reading),meaning=lookupNormalize(e.meaning);
+ if(term===q)return {rank:0,label:'Exact phrase'};
+ if(alias&&alias===q)return {rank:1,label:'Script variant'};
+ if(/^[a-züvāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ0-9 :'-]+$/i.test(q)&&reading&&lookupPinyin(reading)===lookupPinyin(q))return {rank:2,label:'Pinyin'};
+ if(term.includes(q)||alias.includes(q))return {rank:3,label:'Partial expression'};
+ if(meaning.includes(q))return {rank:4,label:'English-only match'};
+ return null;
+};
+const useReferenceEntries=packId=>{
+ const [state,setState]=useState({loading:true,entries:[],installed:false});
+ useEffect(()=>{let active=true,n=0;const d=PACK_CATALOG.find(x=>x.id===packId);const refresh=async()=>{const ticket=++n;if(!d){setState({loading:false,entries:[],installed:false});return;}setState(s=>({...s,loading:true}));const [pub,priv]=await Promise.allSettled([packRead(d),privateRead(d)]);if(!active||ticket!==n)return;const p=pub.status==='fulfilled'?pub.value:null,v=priv.status==='fulfilled'?priv.value:null;setState({loading:false,entries:[...(p?.data.entries||[]),...(v?.data.entries||[])],installed:!!p,error:pub.status==='rejected'||priv.status==='rejected'});};refresh();const c=typeof BroadcastChannel==='function'?new BroadcastChannel(PACK_DB):null;if(c)c.onmessage=refresh;window.addEventListener('focus',refresh);return()=>{active=false;c?.close();window.removeEventListener('focus',refresh);};},[packId]);
+ return state;
+};
+const SharedLookupCard=({packId,source,range,onRange,documentId='',contextGlosses=[],cold=false})=>{
+ const ref=useReferenceEntries(packId),[tab,setTab]=useState('sense'),[query,setQuery]=useState(''),[components,setComponents]=useState(false),[filter,setFilter]=useState('');const pane=useRef(null),positions=useRef({});
+ const phrase=range?.text||'';useEffect(()=>{setQuery(phrase);setComponents(false);},[phrase,range?.start,documentId]);
+ const entries=ref.entries,results=useMemo(()=>entries.map(e=>({e,m:lookupRank(e,query)})).filter(x=>x.m).sort((x,y)=>x.m.rank-y.m.rank),[entries,query]);
+ const exact=results.filter(x=>x.m.rank<=2),dictionary=results.filter(x=>x.e.kind==='dictionary').slice(0,24),grammar=results.filter(x=>x.e.kind==='grammar').slice(0,24);
+ const switchTab=t=>{positions.current[tab]=pane.current?.scrollTop||0;setTab(t);};useEffect(()=>{if(pane.current)pane.current.scrollTop=positions.current[tab]||0;},[tab]);
+ const clue=range?source.slice(Math.max(0,range.start-12),Math.min(source.length,range.end+12)):'';
+ if(cold)return null;
+ return <section style={{...classicalCard,padding:12,marginTop:12}} aria-label="Shared reference lookup"><h3>Reference lookup</h3>
+ <p>{packId==='classical-chinese-reference'?'Classical Chinese':'Modern Mandarin'} · {ref.loading?'Checking downloads…':ref.installed?'Pack installed':'Pack not installed — use Manage packs'}</p>
+ {range&&<><p lang="zh">{source.slice(Math.max(0,range.start-10),range.start)}<mark style={{background:'#78350f',color:'#fde68a'}}>{phrase}</mark>{source.slice(range.end,range.end+10)}</p><p>Selected occurrence: {range.start}–{range.end}</p><div style={{display:'flex',gap:6,flexWrap:'wrap'}}><ClassicalButton onClick={()=>onRange?.(lookupAdjust(source,range,-1))} disabled={phrase.length<=1}>Shorter phrase</ClassicalButton><ClassicalButton onClick={()=>onRange?.(lookupAdjust(source,range,1))} disabled={range.end>=source.length}>Longer phrase</ClassicalButton></div></>}
+ <label>Reference query<input aria-label="Reference query" style={classicalField} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+ <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{[['sense','Sense'],['grammar','Grammar'],['examples','Examples'],['source','Source']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>switchTab(id)}>{label}</ClassicalButton>)}</div>
+ <div ref={pane} style={{maxHeight:'min(55vh,520px)',overflowY:'auto',overflowWrap:'anywhere',marginTop:8}} tabIndex={0} aria-label="Reference results">
+ {tab==='sense'&&<><h4 style={{color:'#86efac'}}>Meaning here — {phrase||query}</h4>{contextGlosses.map((g,i)=><article key={i}><p>{g.meaning}</p><p>{g.caution}</p></article>)}{clue&&<p>Visible context: {clue}. {exact.length>1?'Several candidate senses; context alone has not resolved them.':'Dictionary candidates are not an automatic contextual interpretation.'}</p>}{dictionary.map(({e,m})=><article key={e.id} style={{borderTop:'1px solid #44403c',padding:'8px 0'}}><strong lang="zh">{e.term}</strong> · {e.reading}<p>{m.label}{e.id.startsWith('private-')?' · Private edition':''}</p><p>{e.meaning}</p><p style={{fontSize:12}}>{e.source}{e.locator?' · '+e.locator:''}</p></article>)}{!dictionary.length&&<p>No matching installed sense.</p>}{phrase.length>1&&<><ClassicalButton onClick={()=>setComponents(v=>!v)}>Character breakdown</ClassicalButton>{components&&Array.from(phrase).filter(c=>!lookupIgnorable(c)).map((c,i)=><div key={i}><strong>{c}</strong>{entries.filter(e=>e.kind==='dictionary'&&e.term===c).slice(0,3).map(e=><p key={e.id}>{e.meaning}</p>)}</div>)}</>}</>}
+ {tab==='grammar'&&<><h4 style={{color:'#fde68a'}}>Related grammar</h4>{grammar.map(({e,m})=><article key={e.id}><strong>{e.term}</strong> · {m.label}<p>{e.meaning}</p><p>{e.example} — {e.translation}</p><p>{e.source}</p></article>)}{!grammar.length&&<p>No matching grammar entry. Try an English construction name.</p>}</>}
+ {tab==='examples'&&<><label>Filter examples<input aria-label="Filter examples" style={classicalField} value={filter} onChange={e=>setFilter(e.target.value)}/></label>{results.filter(({e})=>e.example&&lookupNormalize([e.example,e.translation,e.term,e.source].join(' ')).includes(lookupNormalize(filter))).slice(0,40).map(({e})=><article key={e.id}><strong>{e.term}</strong><p>{e.example} — {e.translation}</p><p>{e.source}</p></article>)}</>}
+ {tab==='source'&&<><p>Public and private editions are kept separate; differing glosses are alternatives, not a merged definition.</p>{results.slice(0,20).map(({e})=><p key={e.id}>{e.term} — {e.source}{e.locator?' · '+e.locator:''}</p>)}</>}
+ </div></section>;
+};
+const ScholarText=({entry,active,onLookup,fontSize,punct=false,range})=>{
  const terms=[...new Set([...scholarGlosses(entry).map(g=>g.quote),...HIST_REF.filter(g=>g.doc===entry.id).map(g=>g.term),active].filter(Boolean))].filter(t=>entry.text.includes(t)).sort((a,b)=>b.length-a.length);
+ const display=punct&&entry.punctuation?entry.punctuation:entry.text;
+ const aligned=lookupAlign(entry.text,display),units=aligned||lookupAlign(entry.text,entry.text);
  const spans=[];let i=0;
- while(i<entry.text.length){const term=terms.find(t=>entry.text.startsWith(t,i));if(term){spans.push({text:term,interactive:true,start:i});i+=term.length;}else{const cp=String.fromCodePoint(entry.text.codePointAt(i));const last=spans[spans.length-1];if(last&&!last.interactive)last.text+=cp;else spans.push({text:cp,interactive:false,start:i});i+=cp.length;}}
- return <div lang="zh-Hant" className="font-cn" style={{...classicalText,fontSize}}>{spans.map(x=>x.interactive?<button type="button" key={x.start} aria-label={'Look up '+x.text+' at '+x.start} onClick={()=>onLookup(x.text)} style={{font:'inherit',color:active===x.text?'#fde68a':'#fda4af',borderBottom:'1px dotted currentColor',padding:0,background:'transparent',maxWidth:'100%',overflowWrap:'anywhere'}}>{x.text}</button>:<React.Fragment key={x.start}>{x.text}</React.Fragment>)}</div>;
+ while(i<units.length){const u=units[i];if(!u.source){spans.push({text:u.char,interactive:false,key:u.start});i++;continue;}const t=terms.find(t=>entry.text.startsWith(t,u.source.start))||u.char;const end=u.source.start+t.length;let shown='',j=i;while(j<units.length&&(j===i||!units[j].source||units[j].source.start<end)){shown+=units[j].char;j++;}spans.push({text:shown,range:lookupRange(entry.text,u.source.start,end),interactive:true,key:u.start});i=j;}
+ return <><div lang="zh-Hant" className="font-cn" style={{...classicalText,fontSize}}>{spans.map(x=>x.interactive?<button type="button" key={x.key} aria-label={'Look up '+x.range.text+' at '+x.range.start} aria-pressed={range?.start===x.range.start&&range?.end===x.range.end} onClick={()=>onLookup(x.range.text,x.range)} style={{font:'inherit',color:range?.start===x.range.start&&range?.end>x.range.start?'#fde68a':'#fda4af',borderBottom:'1px dotted currentColor',padding:0,background:'transparent',maxWidth:'100%',overflowWrap:'anywhere'}}>{x.text}</button>:<React.Fragment key={x.key}>{x.text}</React.Fragment>)}</div>{punct&&!aligned&&<p>Editorial text differs from the source; showing original for safe lookup.</p>}</>;
 };
 const ScholarReader=({data,persist,onNavigate,initialSelected=''})=>{
  const [selected,setSelected]=useState(SCHOLAR_DOCUMENTS.some(x=>x.id===initialSelected)?initialSelected:SCHOLAR_DOCUMENTS[0].id),[tab,setTab]=useState('lookup'),[lookup,setLookup]=useState(''),[search,setSearch]=useState(''),[quote,setQuote]=useState(''),[note,setNote]=useState(''),[punct,setPunct]=useState(false),[status,setStatus]=useState('');
  const p=SCHOLAR_DOCUMENTS.find(x=>x.id===selected);
+ const [lookupSelection,setLookupSelection]=useState(null);
  useEffect(()=>{const map=exposureMap(data);if(!map[selected])persist({readingExposure:{...map,[selected]:new Date().toISOString()}});},[selected]);
  const fontSize=({small:'clamp(19px,3vw,24px)',standard:classicalText.fontSize,large:'clamp(28px,5vw,40px)'})[readingPrefs(data).font]||classicalText.fontSize;
  const stored=scholarNotes(data),notes=stored[p.id]||[];
@@ -1606,8 +1660,8 @@ const ScholarReader=({data,persist,onNavigate,initialSelected=''})=>{
  const alignments=researchState(data)[p.id]?.alignments||[];
  const readings=philoState(data).readings[p.id]||[];
  const personalRefs=philoState(data).references||[];
- const switchDoc=id=>{setSelected(id);setLookup('');setQuote('');setNote('');setPunct(false);setStatus('');};
- const selectLookup=t=>{setLookup(t);setTab('lookup');};
+ const switchDoc=id=>{setSelected(id);setLookupSelection(null);setLookup('');setQuote('');setNote('');setPunct(false);setStatus('');};
+ const selectLookup=(t,r=null)=>{setLookup(t);const os=termOccurrences(p.text,t);setLookupSelection(r||(os.length===1?lookupRange(p.text,os[0],os[0]+t.length):null));setTab('lookup');};
  const addNote=()=>{const start=uniqueOffset(p.text,quote);if(start<0||!note.trim())return;const item={id:dossierNewId(),quote,start,end:start+quote.length,note:note.trim(),createdAt:new Date().toISOString()};persist({scholarNotes:{...stored,[p.id]:[...notes,item]}});setQuote('');setNote('');setStatus('Source-anchored reader note saved.');};
  const exportReader=()=>classicalDownload(['SCHOLARLY READING — '+p.title,researchCitation(p),'UNCHANGED TRANSCRIPTION',p.text,'EDITORIAL PUNCTUATION',p.punctuation||'','EDITORIAL GRAMMAR',p.grammar||p.feedback||'','EDITORIAL TRANSLATION',p.translation||'','PERSONAL READER NOTES',...notes.flatMap(n=>[n.quote+' | UTF-16 '+n.start+'–'+n.end,n.note]),'PERSONAL ALIGNED TRANSLATIONS AND ANNOTATIONS',...alignments.flatMap(a=>[a.base,a.translation,a.note]),'PERSONAL ALTERNATIVE READINGS',...readings.flatMap(r=>[r.text,r.interpretation])].join('\n'),'scholarly-reading-notes.txt');
  return <section style={classicalCard}><h2>Scholarly reader</h2><p>Research mode: editorial answers and contextual references are available without a learning attempt. Opening them may affect later cold-reading assessments. Existing study histories remain separate.</p>
@@ -1615,12 +1669,12 @@ const ScholarReader=({data,persist,onNavigate,initialSelected=''})=>{
  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,320px),1fr))',gap:12}}>
  <article style={{...classicalCard,padding:12}}><h3>{p.title}</h3><p>{p.period} · {p.genre}</p><ClassicalLibrarySource entry={p}/><p>{p.context}</p>
  <label><input type="checkbox" checked={punct} onChange={e=>setPunct(e.target.checked)}/> Show editorial punctuation</label>
- {punct?<p lang="zh-Hant" className="font-cn" style={{...classicalText,fontSize}}>{p.punctuation}</p>:<ScholarText entry={p} active={lookup} onLookup={selectLookup} fontSize={fontSize}/>}
+ <ScholarText entry={p} active={lookup} onLookup={selectLookup} fontSize={fontSize} punct={punct} range={lookupSelection}/>
  <OfflineStudyControl kind="scholar" id={p.id}/>
  <p style={{fontSize:13}}>Select an indexed phrase, or enter any exact character or phrase in the lookup panel. The punctuation view is editorial and does not alter the source.</p>
  <ClassicalButton onClick={()=>onNavigate(p.id==='cangue-reform'?'transfer':EXTENDED_CORPUS.some(x=>x.id===p.id)?'corpus':CLASSICAL_LIBRARY.some(x=>x.id===p.id)?'library':'main',p.id)}>Open learning workspace</ClassicalButton>
  </article>
- <aside style={{...classicalCard,padding:12}}><h3>Reading tools</h3><div style={{display:'flex',flexWrap:'wrap',gap:6}}>{[['lookup','Phrase lookup'],['grammar','Grammar and translation'],['notes','Reader annotations'],['search','Corpus concordance'],['references','Reference navigation']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setStatus('');}}>{label}</ClassicalButton>)}</div>
+ <aside style={{...classicalCard,padding:12}}><SharedLookupCard packId="classical-chinese-reference" source={p.text} range={lookupSelection} onRange={r=>selectLookup(r.text,r)} documentId={p.id} contextGlosses={lookupSelection?glosses.filter(g=>g.quote===lookupSelection.text&&termOccurrences(p.text,g.quote).length===1):[]}/><h3>Reading tools</h3><div style={{display:'flex',flexWrap:'wrap',gap:6}}>{[['lookup','Phrase lookup'],['grammar','Grammar and translation'],['notes','Reader annotations'],['search','Corpus concordance'],['references','Reference navigation']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setStatus('');}}>{label}</ClassicalButton>)}</div>
  {tab==='lookup'&&<><label>Exact phrase lookup<input aria-label="Exact phrase lookup" style={classicalField} value={lookup} onChange={e=>setLookup(e.target.value)}/></label>{exact&&<><p role="status">{offsets.length} exact occurrence{offsets.length===1?'':'s'} in this transcription</p>{lookupGloss.map((g,i)=><article key={i}><h4>{g.term}</h4><p>{g.meaning}</p><p>{g.caution}</p></article>)}{lookupRef.map((g,i)=><article key={'ref'+i}><h4>{g.term} · {g.type}</h4><p>{g.meaning}</p><p>{g.scope}</p></article>)}{!lookupGloss.length&&!lookupRef.length&&<p>No curated contextual entry for this phrase. Exact occurrence counts are not dictionary definitions.</p>}<p><a href={'https://www.zdic.net/hans/'+encodeURIComponent(exact)} target="_blank" rel="noreferrer">Consult 漢典 for this query</a></p><ClassicalButton onClick={()=>{setSearch(exact);setTab('search');}}>Find across corpus</ClassicalButton></>}<h4>Indexed phrases in this passage</h4><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{glosses.map((g,i)=><ClassicalButton key={i} onClick={()=>selectLookup(g.quote)}>{g.term}</ClassicalButton>)}{indexed.map((g,i)=><ClassicalButton key={'r'+i} onClick={()=>selectLookup(g.term)}>{g.term}</ClassicalButton>)}</div></>}
  {tab==='grammar'&&<><h4>Editorial grammatical analysis</h4><p>{p.grammar||p.feedback||'No analysis available.'}</p>{p.clauses&&<details><summary>Clause analysis ({p.clauses.length})</summary>{p.clauses.map(([text,analysis],i)=><div key={i}><ClassicalChinese>{text}</ClassicalChinese><p>{analysis}</p></div>)}</details>}<h4>Editorial translation</h4><p>{p.translation}</p>{p.modern&&<><h4>Modern Mandarin paraphrase</h4><ClassicalChinese>{p.modern}</ClassicalChinese></>}</>}
  {tab==='notes'&&<><h4>Source-anchored reader notes</h4><label>Exact reader quotation<textarea aria-label="Exact reader quotation" style={classicalField} value={quote} onChange={e=>setQuote(e.target.value)}/></label>{quote&&uniqueOffset(p.text,quote)<0&&<p role="alert">Quotation must occur exactly once in the source.</p>}<label>Reader annotation<textarea aria-label="Reader annotation" style={classicalField} rows={3} value={note} onChange={e=>setNote(e.target.value)}/></label><ClassicalButton disabled={uniqueOffset(p.text,quote)<0||!note.trim()} onClick={addNote}>Save reader note</ClassicalButton>{notes.map(n=><article key={n.id}><ClassicalChinese>{n.quote}</ClassicalChinese><p>{n.note}</p><ClassicalButton onClick={()=>persist({scholarNotes:{...stored,[p.id]:notes.filter(x=>x.id!==n.id)}})}>Remove reader note</ClassicalButton></article>)}<h4>Existing research apparatus</h4>{alignments.length?alignments.map(a=><article key={a.id}><ClassicalChinese>{a.base}</ClassicalChinese><p>{a.translation}</p><p>{a.note}</p></article>):<p>No aligned research annotations for this document.</p>}<h4>Existing alternative readings</h4>{readings.length?readings.map(r=><article key={r.id}><ClassicalChinese>{r.text}</ClassicalChinese><p>{r.interpretation}</p></article>):<p>No alternative readings saved.</p>}</>}
@@ -2795,7 +2849,10 @@ const App = () => {
     let text = sel.toString().trim();
     if (script === 'TC') text = convertToSC(text);
     if (text.length > 0) {
-        setSelection({ text, segmentId });
+        const segmentSource=data.find(s=>s.id===segmentId)?.sc||'';
+        const range=sel.getRangeAt(0),first=(range.startContainer.nodeType===3?range.startContainer.parentElement:range.startContainer)?.closest?.('[data-source-start]'),last=(range.endContainer.nodeType===3?range.endContainer.parentElement:range.endContainer)?.closest?.('[data-source-end]');
+        const start=first?.dataset.segmentId===segmentId?Number(first.dataset.sourceStart):undefined,end=last?.dataset.segmentId===segmentId?Number(last.dataset.sourceEnd):undefined;
+        setSelection(Number.isInteger(start)&&Number.isInteger(end)&&end>start?{text:segmentSource.slice(start,end),segmentId,start,end}:{text,segmentId});
         const segment = data.find(s => s.id === segmentId);
         const defaultSegments = segmentationOverrides[segmentId] || (segment?.sc ? Array.from(new Intl.Segmenter('zh-CN', { granularity: 'word' }).segment(segment.sc)).map(s => s.segment) : []);
         setSegmentationDraft(defaultSegments.join(' '));
@@ -2805,12 +2862,12 @@ const App = () => {
     }
   };
 
-  const handleCharClick = (char, segmentId) => {
+  const handleCharClick = (char, segmentId, start) => {
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
     if (/[，。！？；：、「」『』]/.test(char)) return;
     let logicalChar = script === 'TC' ? convertToSC(char) : char;
-    setSelection({ text: logicalChar, segmentId });
+    setSelection({ text: logicalChar, segmentId, start, end:Number.isInteger(start)?start+char.length:undefined });
     const segment = data.find(s => s.id === segmentId);
     const defaultSegments = segmentationOverrides[segmentId] || (segment?.sc ? Array.from(new Intl.Segmenter('zh-CN', { granularity: 'word' }).segment(segment.sc)).map(s => s.segment) : []);
     setSegmentationDraft(defaultSegments.join(' '));
@@ -4176,9 +4233,12 @@ const App = () => {
   // --- RENDER HELPERS (READER) ---
   const renderInteractiveText = (scText, segmentId) => {
     let segments = segmentationOverrides[segmentId] || (typeof Intl !== 'undefined' && 'Segmenter' in Intl ? Array.from(new Intl.Segmenter('zh-CN', { granularity: 'word' }).segment(scText)).map(s => s.segment) : scText.split(''));
+    if(segments.join('')!==scText)segments=Array.from(scText);
+    let cursor=0;
     return (
         <span onMouseUp={() => handleTextMouseUp(segmentId)} className="inline-block font-cn">
             {segments.map((seg, idx) => {
+                const start=cursor;cursor+=seg.length;
                 const isKnown = !!userDict[seg] || !!MOCK_DICT[seg];
                 const painCard = cards.find(c => c.hanzi === seg);
                 
@@ -4194,7 +4254,7 @@ const App = () => {
                 const displaySeg = script === 'TC' ? contextConvert(seg) : seg;
 
                 return (
-                    <span key={idx} onClick={() => handleCharClick(seg, segmentId)} className={`cursor-pointer inline-block selection:bg-rose-900 selection:text-white font-cn ${dynamicStyle.className}`} style={dynamicStyle.style}>
+                    <span key={idx} role="button" tabIndex={0} aria-label={'Look up '+seg+' at '+start} data-source-start={start} data-source-end={cursor} data-segment-id={segmentId} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();handleCharClick(seg,segmentId,start);}}} onClick={() => handleCharClick(seg, segmentId,start)} className={`cursor-pointer inline-block selection:bg-rose-900 selection:text-white font-cn ${dynamicStyle.className}`} style={dynamicStyle.style}>
                         {displaySeg}
                     </span>
                 )
@@ -5179,6 +5239,7 @@ const App = () => {
                                 </div>
                             </div>
                             
+                            <SharedLookupCard packId="modern-mandarin-reference" source={contextSentence||''} range={Number.isInteger(selection.start)?lookupRange(contextSentence||'',selection.start,selection.end):null} documentId={activeManuscriptId+':'+selection.segmentId} onRange={r=>setSelection({...selection,...r})}/>
                             {/* BRIDGE INJECTION BUTTON */}
                             <div className="pt-2">
                                  <button 
