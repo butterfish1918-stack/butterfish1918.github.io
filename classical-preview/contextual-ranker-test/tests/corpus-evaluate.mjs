@@ -27,6 +27,18 @@ for(const s of train){let previous=null;for(const t of s.tokens){
   previous=current;
 }}
 for(const k of Object.keys(pairCounts))if(pairCounts[k]<2)delete pairCounts[k];
+// UPOS model: training-only word/tag observations and adjacent tag counts.
+const tags=new Set(['ADJ','ADP','ADV','AUX','CCONJ','DET','INTJ','NOUN','NUM','PART','PRON','PROPN','SCONJ','SYM','VERB','X']);
+const forms=Object.create(null),transitions=Object.create(null),totals=Object.create(null);
+const bump=(table,a,b)=>{const row=table[a]??=Object.create(null);row[b]=(row[b]||0)+1;};
+for(const s of train){let previous=null;for(const t of s.tokens){
+ if(!tags.has(t.pos)||[...t.form].some(c=>punctuation.test(c))){previous=null;continue;}
+ const k=A.norm(t.form);if(!k){previous=null;continue;}
+ bump(forms,k,t.pos);
+ if(previous){bump(transitions,previous,t.pos);totals[previous]=(totals[previous]||0)+1;}
+ previous=t.pos;
+}}
+const uposModel={format:'athenaeum-upos-model',schema:1,language:'zh-Hans',forms,transitions,totals};
 const maxCount=Math.max(...Object.values(counts));
 assert(maxCount>0);
 const frequency={format:'athenaeum-word-frequency',schema:1,language:'zh-Hans',source:'UD Chinese GSDSimp r2.18 train only',maxCount,counts};
@@ -97,5 +109,25 @@ report.coverageExperiment={scope:'development only; fresh independent held-out c
 // v24 is exploratory development evaluation; freeze v23's chosen threshold.
 const pairDev=[.1,.2,.4].map(w=>evaluate(sets.dev,.8,2,w));
 report.adjacentExperiment={scope:'development only; no fresh held-out claims',pairVocabulary:Object.keys(pairCounts).length,baseline:coverageDev[0],candidates:pairDev};
+// Evaluate word-class inference separately on fixed gold and predicted boundaries.
+const posCfg={...pack,corpusFrequency:{...frequency,weight:.8,minCorpusCount:2,bigrams:{format:'athenaeum-adjacent-forms',schema:1,counts:pairCounts,weight:.4}}};
+const predictedCases=sets.dev.out.map(c=>({c,tokens:A.segmentation(index,c.text,c.range,posCfg).paths[0].tokens}));
+function evaluateTags(weight,goldBoundaries){
+ const model={...uposModel,weight};
+ let gold=0,covered=0,correct=0,ambiguous=0,ambiguousCorrect=0,emitted=0;
+ for(const {c,tokens} of predictedCases){
+  const spans=goldBoundaries?c.gold.map(t=>({...t,text:t.form,kind:index.terms.has(A.norm(t.form))?'dictionary':'corpus'})):tokens;
+  const result=A.corpusTags(spans,model),bySpan=new Map(result.assignments.map(t=>[key(t),t]));
+  emitted+=result.assignments.length;
+  for(const g of c.gold){if(!tags.has(g.pos))continue;gold++;const t=bySpan.get(key(g));if(!t)continue;
+   covered++;correct+=Number(t.tag===g.pos);
+   if(t.alternatives.length>1){ambiguous++;ambiguousCorrect+=Number(t.tag===g.pos);}
+  }
+ }
+ assert(gold>0&&covered>0);
+ return {weight,goldBoundaries,gold,covered,correct,emitted,coverage:covered/gold,accuracy:correct/covered,jointRecall:correct/gold,ambiguous,ambiguousCorrect,ambiguousAccuracy:ambiguous?ambiguousCorrect/ambiguous:null};
+}
+const posWeights=[0,.25,.5,1];
+report.uposExperiment={scope:'development only; word classes, not dependency or lexical sense accuracy',formVocabulary:Object.keys(forms).length,goldBoundaries:posWeights.map(w=>evaluateTags(w,true)),predictedBoundaries:posWeights.map(w=>evaluateTags(w,false))};
 console.log('CORPUS_EVALUATION '+JSON.stringify(report));
 if(process.env.CORPUS_REPORT)fs.writeFileSync(process.env.CORPUS_REPORT,JSON.stringify(report,null,2)+'\n');
