@@ -1007,6 +1007,74 @@ const PhilologicalWorkbench=({data,persist})=>{
     </section>;
 };
 
+
+/* v0.4.1: local user-created dossiers and bibliographic study routes.
+   Private passages, references, and annotations are never sent to a server. */
+const personalDossiers=data=>Array.isArray(data.personalDossiers)?data.personalDossiers:[];
+const personalDossierDraft=()=>({title:'',question:''});
+const personalPassageDraft=()=>({title:'',source:'',locator:'',url:'',text:'',context:''});
+const REFERENCE_GUIDES=[
+ {title:'Introduction to Classical Chinese',author:'Kai Vogelsang',year:'2021',focus:'Systematic grammar and progression from basic structures to more complex texts.'},
+ {title:'Outline of Classical Chinese Grammar',author:'Edwin G. Pulleyblank',year:'1995',focus:'Reference grammar for function words, syntax and construction-level analysis.'},
+ {title:'A New Practical Primer of Literary Chinese',author:'Paul F. Rouzer',year:'2007',focus:'Guided reading, grammar explanations and reading practice.'},
+ {title:'An Introduction to Literary Chinese',author:'Michael A. Fuller',year:'2004',focus:'Reading practice supported by grammatical and lexical explanations.'},
+ {title:'Classical Chinese for Everyone',author:'Bryan W. Van Norden',year:'2019',focus:'Accessible introductory practice and foundational reading.'},
+ {title:'Du’s Handbook of Classical Chinese Grammar',author:'Archie Barnes, Don Starr, Graham Ormerod',year:'2009',focus:'Reference consultation for grammatical constructions.'},
+ {title:'古代汉语虚词词典',author:'中国社会科学院语言研究所古代汉语研究室',year:'1999',focus:'Chinese-language reference for historical function words.'},
+ {title:'古代汉语',author:'王力主编',year:'1962',focus:'Chinese-language study of historical texts and linguistic features.'},
+ {title:'古代汉语',author:'郭锡良等',year:'1983',focus:'Additional Chinese-language instructional readings and linguistic reference.'},
+ {title:'Classical Chinese: A Basic Reader',author:'Naiying Yuan, Haitao Tang, James Geiss',year:'',focus:'Texts, glossaries and analyses for reading practice.'},
+ {title:'Literary Chinese by the Inductive Method',author:'Herlee Glessner Creel',year:'1960',focus:'Inductive practice from readings.'}
+];
+const PersonalDossierDesk=({data,persist})=>{
+ const [selected,setSelected]=useState('');
+ const [draft,setDraft]=useState(personalDossierDraft);
+ const [passage,setPassage]=useState(personalPassageDraft);
+ const [active,setActive]=useState('');
+ const [tab,setTab]=useState('read');
+ const [quote,setQuote]=useState('');
+ const [annotation,setAnnotation]=useState('');
+ const [note,setNote]=useState('');
+ const [noteType,setNoteType]=useState(DOSSIER_NOTE_TYPES[0]);
+ const [pinIds,setPinIds]=useState([]);
+ const [refId,setRefId]=useState('');
+ const [status,setStatus]=useState('');
+ const dossiers=personalDossiers(data);
+ const d=dossiers.find(x=>x.id===selected);
+ const p=d?.passages.find(x=>x.id===active);
+ const refs=philoState(data).references;
+ const save=patch=>persist({personalDossiers:dossiers.map(x=>x.id===selected?{...x,...patch}:x)});
+ const select=id=>{setSelected(id);setActive('');setTab('read');setPassage(personalPassageDraft());setQuote('');setAnnotation('');setNote('');setPinIds([]);setRefId('');setStatus('');};
+ const create=e=>{e.preventDefault();if(!draft.title.trim()||!draft.question.trim())return;const item={id:dossierNewId(),title:draft.title.trim(),question:draft.question.trim(),passages:[],pins:[],notes:[],references:[]};persist({personalDossiers:[...dossiers,item]});setDraft(personalDossierDraft());select(item.id);};
+ const addPassage=e=>{e.preventDefault();if(!passage.title.trim()||!passage.source.trim()||!passage.locator.trim()||!passage.text.trim()||(passage.url.trim()&&!philoSafeURL(passage.url.trim())))return;
+ const item={...passage,id:dossierNewId(),title:passage.title.trim(),source:passage.source.trim(),locator:passage.locator.trim(),url:passage.url.trim(),status:'learner-supplied; not independently verified'};save({passages:[...d.passages,item]});setPassage(personalPassageDraft());setActive(item.id);setQuote('');setAnnotation('');setStatus('Passage added; transcription preserved exactly.');};
+ const pin=()=>{if(!p||!quote.trim()||!p.text.includes(quote)||!annotation.trim())return;const start=p.text.indexOf(quote);if(p.text.indexOf(quote,start+1)!==-1){setStatus('This quotation occurs more than once. Select a longer, unique segment.');return;}const item={id:dossierNewId(),passageId:p.id,quote,start,end:start+quote.length,annotation:annotation.trim(),source:p.source,locator:p.locator,url:p.url};save({pins:[...d.pins,item]});setQuote('');setAnnotation('');setStatus('Evidence pinned with exact source offset.');};
+ const addNote=()=>{if(!note.trim()||(noteType!==DOSSIER_NOTE_TYPES[2]&&!pinIds.length))return;save({notes:[...d.notes,{id:dossierNewId(),type:noteType,text:note.trim(),pinIds:[...pinIds]}]});setNote('');setPinIds([]);setStatus('Research note saved.');};
+ const attach=()=>{const r=refs.find(x=>x.id===refId);if(!r||d.references.some(x=>x.id===r.id))return;save({references:[...d.references,{...r}]});setRefId('');setStatus('Reference snapshot attached.');};
+ const exportD=()=>{const lines=[d.title,'RESEARCH QUESTION: '+d.question,'All personal passages and references are learner-supplied; not independently verified.',''];d.passages.forEach(x=>lines.push('PASSAGE '+x.id,x.title,x.source,x.locator,x.url,'CONTEXT: '+x.context,'TRANSCRIPTION:',x.text,''));lines.push('EVIDENCE');d.pins.forEach(x=>lines.push(x.id+' | '+x.passageId+' | UTF-16 offsets '+x.start+'–'+x.end,x.quote,x.source+' — '+x.locator,x.url,'ANNOTATION: '+x.annotation));lines.push('RESEARCH NOTES');d.notes.forEach(x=>lines.push(x.type+': '+x.text,'Evidence: '+x.pinIds.join(', ')));lines.push('REFERENCE SNAPSHOTS');d.references.forEach(x=>lines.push([x.author,x.title,x.year,x.locator,x.url,x.note].filter(Boolean).join(' | ')));classicalDownload(lines.join('\n'),'personal-reading-dossier.txt');};
+ return <section style={classicalCard}><h2>Personal reading dossiers</h2><p>Create your own documentary collection. Everything stays in the local preview archive; personal sources are not independently verified.</p>
+ <label>Open personal dossier<select aria-label="Open personal dossier" style={classicalField} value={selected} onChange={e=>select(e.target.value)}><option value="">Choose a dossier</option>{dossiers.map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
+ <details open={!d}><summary>Create a dossier</summary><form onSubmit={create}><label>Dossier title<input required aria-label="Dossier title" style={classicalField} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label><label>Dossier research question<textarea required aria-label="Dossier research question" style={classicalField} value={draft.question} onChange={e=>setDraft({...draft,question:e.target.value})}/></label><button type="submit" style={classicalBtn}>Create personal dossier</button></form></details>
+ {d&&<><h3>{d.title}</h3><p>{d.question}</p><p>{d.passages.length} passages · {d.pins.length} pins · {d.notes.length} notes · {d.references.length} references</p>
+ <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:14}}>{[['read','Read personal passages'],['compare','Compare personal passages'],['notes','Personal research notes'],['refs','Dossier references']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setStatus('');}}>{label}</ClassicalButton>)}</div>
+ {tab==='read'&&<><details><summary>Import a passage</summary><form onSubmit={addPassage}>{[['title','Imported passage title'],['source','Imported source title'],['locator','Imported source locator'],['url','Imported source URL'],['context','Imported context'],['text','Imported transcription']].map(([key,label])=><label key={key}>{label}{key==='text'||key==='context'?<textarea required={key==='text'} aria-label={label} rows={key==='text'?5:3} style={classicalField} value={passage[key]} onChange={e=>setPassage({...passage,[key]:e.target.value})}/>:<input required={['title','source','locator'].includes(key)} aria-label={label} style={classicalField} value={passage[key]} onChange={e=>setPassage({...passage,[key]:e.target.value})}/>}</label>)}<button type="submit" disabled={!!passage.url.trim()&&!philoSafeURL(passage.url.trim())} style={classicalBtn}>Add imported passage</button></form></details>
+ <label>Read imported passage<select aria-label="Read imported passage" style={classicalField} value={active} onChange={e=>{setActive(e.target.value);setQuote('');setAnnotation('');}}><option value="">Choose a passage</option>{d.passages.map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
+ {p&&<><h4>{p.title}</h4><p>{p.source} · {p.locator}</p><p>{p.context}</p><ClassicalChinese>{p.text}</ClassicalChinese><p>Copy an exact, uniquely occurring segment from the transcription.</p><label>Exact quotation<textarea aria-label="Personal exact quotation" style={classicalField} value={quote} onChange={e=>setQuote(e.target.value)}/></label><label>Evidence annotation<textarea aria-label="Personal evidence annotation" style={classicalField} value={annotation} onChange={e=>setAnnotation(e.target.value)}/></label><ClassicalButton disabled={!quote.trim()||!p.text.includes(quote)||!annotation.trim()} onClick={pin}>Pin personal evidence</ClassicalButton></>}</>}
+ {tab==='compare'&&<><h3>Parallel personal texts</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,280px),1fr))',gap:8}}>{d.passages.map(x=><article key={x.id} style={{...classicalCard,padding:12}}><h4>{x.title}</h4><p>{x.source} · {x.locator}</p><ClassicalChinese>{x.text}</ClassicalChinese><p>{x.context}</p></article>)}</div></>}
+ {tab==='notes'&&<><h3>Pinned personal evidence</h3>{d.pins.map(x=><article key={x.id}><ClassicalChinese>{x.quote}</ClassicalChinese><p>{x.source} · {x.locator} — {x.annotation}</p></article>)}<label>Personal note type<select aria-label="Personal note type" style={classicalField} value={noteType} onChange={e=>setNoteType(e.target.value)}>{DOSSIER_NOTE_TYPES.map(x=><option key={x}>{x}</option>)}</select></label><label>Personal research note<textarea aria-label="Personal research note" style={classicalField} value={note} onChange={e=>setNote(e.target.value)}/></label>{d.pins.map(x=><label key={x.id} style={{display:'block'}}><input type="checkbox" checked={pinIds.includes(x.id)} onChange={e=>setPinIds(e.target.checked?[...pinIds,x.id]:pinIds.filter(i=>i!==x.id))}/> {x.quote}</label>)}<ClassicalButton disabled={!note.trim()||(noteType!==DOSSIER_NOTE_TYPES[2]&&!pinIds.length)} onClick={addNote}>Save personal research note</ClassicalButton>{d.notes.map(x=><article key={x.id} style={{borderTop:'1px solid #44403c',marginTop:10}}><h4>{x.type}</h4><p>{x.text}</p><p>Evidence: {x.pinIds.map(id=>d.pins.find(y=>y.id===id)?.quote).join(' · ')||'None'}</p></article>)}</>}
+ {tab==='refs'&&<><h3>Attach a personal bibliography entry</h3><p>Create entries in the Philological workbench source catalogue first. A snapshot retains the original locator even if the catalogue changes.</p><select aria-label="Attach reference" style={classicalField} value={refId} onChange={e=>setRefId(e.target.value)}><option value="">Choose a reference</option>{refs.filter(x=>!d.references.some(y=>y.id===x.id)).map(x=><option key={x.id} value={x.id}>{x.title} — {x.locator}</option>)}</select><ClassicalButton disabled={!refId} onClick={attach}>Attach reference snapshot</ClassicalButton>{d.references.map(x=><article key={x.id}><h4>{x.title}</h4><p>{x.author} · {x.locator}</p>{philoSafeURL(x.url)&&<a href={philoSafeURL(x.url)} target="_blank" rel="noreferrer">Open personal reference</a>}</article>)}</>}
+ <div style={{marginTop:14}}><ClassicalButton onClick={exportD}>Export personal dossier (.txt)</ClassicalButton></div></>}
+ {status&&<p role="status">{status}</p>}</section>;
+};
+const ReferenceStudyDesk=({data,persist})=>{
+ const [index,setIndex]=useState('0');const [locator,setLocator]=useState('');const [url,setUrl]=useState('');const [note,setNote]=useState('');const [status,setStatus]=useState('');
+ const guide=REFERENCE_GUIDES[Number(index)];const refs=philoState(data).references;
+ const save=e=>{e.preventDefault();if(!guide||!locator.trim()||!note.trim()||(url.trim()&&!philoSafeURL(url.trim())))return;const item={id:dossierNewId(),kind:'Book / article',title:guide.title,author:guide.author,year:guide.year,locator:locator.trim(),url:url.trim(),note:note.trim(),verified:false,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};persist({philology:{...philoState(data),references:[...refs,item]}});setLocator('');setUrl('');setNote('');setStatus('Reference study note added to the personal bibliography.');};
+ return <section style={classicalCard}><h2>Reference study desk</h2><p>Bibliographic study routes for grammar, particles and guided reading. These are title-level recommendations, not extracted book content or verified page references. Use your own copy and enter the actual page or section and your own paraphrase. Private file links remain local.</p>
+ <label>Reference work<select aria-label="Reference work" style={classicalField} value={index} onChange={e=>{setIndex(e.target.value);setStatus('');}}>{REFERENCE_GUIDES.map((g,i)=><option key={i} value={String(i)}>{g.author} — {g.title}</option>)}</select></label>
+ <h3>{guide.title}</h3><p>{guide.author} {guide.year}</p><p>{guide.focus}</p><form onSubmit={save}><label>Consulted page or section<input required aria-label="Consulted page or section" style={classicalField} value={locator} onChange={e=>setLocator(e.target.value)}/></label><label>Private reference URL (optional)<input aria-label="Private reference URL" style={classicalField} value={url} onChange={e=>setUrl(e.target.value)}/></label><label>Your reference paraphrase<textarea required aria-label="Your reference paraphrase" style={classicalField} rows={4} value={note} onChange={e=>setNote(e.target.value)}/></label><button type="submit" disabled={!!url.trim()&&!philoSafeURL(url.trim())} style={classicalBtn}>Save reference study note</button></form>{status&&<p role="status">{status}</p>}</section>;
+};
+
 const ClassicalDesk = ({view,navigate}) => {
     const [initial] = useState(classicalRead);
     const [data,setData] = useState(initial.data);
@@ -1059,9 +1127,9 @@ const ClassicalDesk = ({view,navigate}) => {
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
         <nav aria-label="Classical workspaces" style={{display:'flex',flexWrap:'wrap',gap:8,margin:'12px 0 18px'}}>
-            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['dossier','Reading dossiers'],['philology','Philological workbench'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
+            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
         </nav>
-        {panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel} data={data} persist={persist} mode={panel}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel} data={data} persist={persist} mode={panel}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -3233,7 +3301,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.4 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.4.1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
