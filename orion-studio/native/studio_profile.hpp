@@ -30,4 +30,20 @@ inline void validateStudioProfile(StudioProfile p){
 }
 inline const EraDescriptor& studioEra(StudioProfile p){validateStudioProfile(p);return studioEras[size_t(p.era)];}
 inline const TechniqueDescriptor& productionTechnique(StudioProfile p){validateStudioProfile(p);return productionTechniques[size_t(p.technique)];}
+struct WorkspaceGuide {const char* purpose;const char* nextTask;};
+inline constexpr std::array<WorkspaceGuide,7> workspaceGuides{{
+ {"Project preparation","Open or save a project; choose studio era and production method."},
+ {"Performance sources","Prepare MIDI, instrument layers and output routing."},
+ {"Recording desk","Check gain and routing, rehearse, then print dry/wet takes."},
+ {"Recording review","Audition, edit, comp and manage recording generations."},
+ {"Mixing console","Balance committed takes, groups, sends and mixing inserts."},
+ {"Mastering / delivery","Check monitoring and gain, apply mastering and capture output."},
+ {"Equipment and routing","Inspect plugins, insert chains, presets and patchbay."}
+}};
+inline size_t workspacePosition(StudioProfile p,Workspace w){
+ auto& order=studioEra(p).order;auto it=std::find(order.begin(),order.end(),w);if(it==order.end())throw std::runtime_error("Invalid workspace");return size_t(it-order.begin());
+}
+inline Workspace adjacentWorkspace(StudioProfile p,Workspace w,int direction){
+ auto pos=int(workspacePosition(p,w));if(direction!=1&&direction!=-1)throw std::runtime_error("Invalid navigation direction");return studioEra(p).order[size_t(std::clamp(pos+direction,0,6))];
+}
 }
