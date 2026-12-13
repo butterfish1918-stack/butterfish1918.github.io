@@ -4,6 +4,7 @@ on:
     branches: ["feature/contextual-ranker-pilot"]
     paths:
       - '.github/workflows/contextual-ranker-joint-export.yml'
+      - 'classical-preview/contextual-ranker-test/training/test_joint_browser.py'
       - 'classical-preview/contextual-ranker-test/training/joint_export.py'
       - 'classical-preview/contextual-ranker-test/training/sequence-sidecar.mjs'
       - 'classical-preview/contextual-ranker-test/training/test-joint-sidecar.mjs'
@@ -47,6 +48,12 @@ jobs:
         run: python classical-preview/contextual-ranker-test/training/joint_sequence.py --train /tmp/ud-train.conllu --dev /tmp/ud-dev.conllu --export-dir /tmp/joint-export --report joint-training-report.json
       - name: Compare portable inference to PyTorch
         run: node classical-preview/contextual-ranker-test/training/test-joint-sidecar.mjs /tmp/joint-export/model.json /tmp/joint-export/fixtures.json joint-parity-report.json
+      - name: Install browser test environment
+        run: |
+          python -m pip install 'playwright==1.51.0'
+          python -m playwright install --with-deps chromium firefox webkit
+      - name: Verify disconnected joint inference in real browser engines
+        run: python classical-preview/contextual-ranker-test/training/test_joint_browser.py --model /tmp/joint-export/model.json --fixtures /tmp/joint-export/fixtures.json --report joint-browser-report.json
       - uses: actions/upload-artifact@v4
         with:
           name: joint-sequence-export-reports
@@ -54,4 +61,5 @@ jobs:
             /tmp/joint-export/export-report.json
             joint-training-report.json
             joint-parity-report.json
+            joint-browser-report.json
           if-no-files-found: error
