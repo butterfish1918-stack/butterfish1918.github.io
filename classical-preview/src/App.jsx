@@ -1315,6 +1315,75 @@ const AdaptiveStudy=({data,persist,onNavigate})=>{
  </section>;
 };
 
+
+/* v0.6: additional attested readings with independent local study records.
+   Source spelling is retained; punctuation, explanations and glosses are editorial. */
+const EXTENDED_CORPUS=[
+ {id:'analects-217',title:'Knowing and not knowing',period:'Pre-Qin',genre:'Philosophical dialogue',level:1,work:'論語/爲政第二',locator:'爲政 2.17; saying addressed to 由',url:'https://zh.wikisource.org/wiki/'+encodeURIComponent('論語/爲政第二'),
+ text:'子曰由誨女知之乎知之爲知之不知爲不知是知也',punctuation:'子曰：「由，誨女知之乎！知之爲知之，不知爲不知，是知也。」',
+ context:'A saying attributed to Confucius, addressing his disciple Zhong You. The received Analects is a layered compilation; the period label denotes its early textual tradition, not an exact date of composition.',
+ grammar:'由 is the addressee. 女 is used for 汝. 之 is an object pronoun in 知之. The parallel 知 / 不知 clauses contrast knowledge with its absence; 是知也 identifies this attitude as knowledge.',
+ translation:'The Master said: You, shall I teach you what knowing is? To acknowledge knowing what you know, and not knowing what you do not know: this is knowledge.',
+ vocab:[['女','Second-person pronoun here; read as 汝.'],['爲','Treat or acknowledge as, in the parallel clauses.'],['是','This; points back to the preceding principle.']]},
+ {id:'mencius-1a7',title:'Willingness and ability',period:'Pre-Qin',genre:'Political philosophy',level:2,work:'孟子/梁惠王上',locator:'梁惠王上 1A7, exchange beginning 不為者與不能者之形',url:'https://zh.wikisource.org/zh-hant/'+encodeURIComponent('孟子/梁惠王上'),
+ text:'故王之不王非挾太山以超北海之類也王之不王是折枝之類也',punctuation:'故王之不王，非挾太山以超北海之類也；王之不王，是折枝之類也。',
+ context:'Mengzi addresses King Xuan of Qi. The preceding comparison contrasts an impossible feat with a small service to an elder. The passage argues that the king’s failure to exercise benevolent rule is a question of action rather than capacity.',
+ grammar:'王之不王 embeds a subject-predicate relation; the first 王 is the king and the second is verbal, exercising kingship. 非 negates the classification. 之類 means the category of such cases. 折枝 is a disputed expression; the translation uses the neutral idea of a small service rather than deciding its exact physical action.',
+ translation:'Thus the king’s failure to rule as a true king is not of the kind that involves carrying Mount Tai and leaping over the Northern Sea. It is of the kind represented by performing a small service for an elder.',
+ vocab:[['挾','Carry or hold under the arm.'],['之類','Of this type or category.'],['王','Noun in the first position, verbal in the second.']]},
+ {id:'xunzi-learning',title:'Learning through accumulation',period:'Pre-Qin',genre:'Philosophical argument',level:2,work:'荀子/勸學篇',locator:'勸學, paragraph beginning 積土成山; main-text reading 致, with variant 至 in the online edition',url:'https://zh.wikisource.org/w/index.php?title='+encodeURIComponent('荀子/勸學篇')+'&oldid=2525786',
+ text:'故不積蹞歩無以致千里不積小流無以成江海',punctuation:'故不積蹞歩，無以致千里；不積小流，無以成江海。',
+ context:'The received Xunzi uses a series of analogies about accumulated effort. This excerpt retains the transcription’s 蹞歩 and 致; the source notes alternative 至. Interleaved commentary and variant labels are excluded from the main-text excerpt.',
+ grammar:'故 introduces a conclusion. The paired 不積 clauses supply conditions by juxtaposition. 無以 plus verb means lacking the means to achieve a result. Parallelism links the two analogies.',
+ translation:'Therefore, without accumulating small steps, there is no way to reach a thousand li; without accumulating small streams, there is no way to form rivers and seas.',
+ vocab:[['蹞歩','A short or half step; variant spelling 跬步.'],['無以','No means by which to accomplish the following verb.'],['致','Reach or attain here; the source records 至 as a variant.']]},
+ {id:'shiji-chen-she',title:'Ambition in a historical narrative',period:'Han',genre:'Historiography',level:2,work:'史記/卷048 陳涉世家',locator:'卷四十八, opening paragraph from 陳涉少時',url:'https://zh.wikisource.org/zh-hant/'+encodeURIComponent('史記/卷048'),
+ text:'陳涉少時嘗與人傭耕輟耕之壟上悵恨久之曰苟富貴無相忘',punctuation:'陳涉少時，嘗與人傭耕。輟耕之壟上，悵恨久之，曰：「苟富貴，無相忘。」',
+ context:'Sima Qian’s Han-period historical account of Chen She opens with an anecdote from his earlier life. The work narrates events before the Han; its composition period, rather than the setting of this anecdote, determines the corpus label.',
+ grammar:'少時 and 嘗 establish time. The subject Chen She continues through 輟耕, 之壟上 and 曰. The first 之 after 耕 is verbal, go to; 久之 is a temporal expression. 苟 introduces a condition and 無 an injunction.',
+ translation:'When Chen She was young, he once worked as a hired farm labourer with others. He stopped ploughing, went up onto a field ridge, and remained resentful for a long while. He said: If we become wealthy and honoured, let us not forget one another.',
+ vocab:[['傭耕','Work as a hired agricultural labourer.'],['輟','Stop an activity.'],['苟','If; introducing a hypothetical condition.']]},
+ {id:'lin-1839-extended',title:'Trade and imperial benevolence',period:'Qing',genre:'Diplomatic correspondence',level:3,work:CLASSICAL_LIBRARY[0].work,locator:'1839, paragraph containing 且如大黃茶葉湖絲等物',url:'https://zh.wikisource.org/zh/'+encodeURIComponent('林則徐致維多利亞女王照會'),
+ text:'且如大黃茶葉湖絲等物皆國中寶貴之產貴國若不得此則無以為命而天朝一視同仁許其販運出洋絕不靳惜無非推恩外服以天地之心為心也',
+ punctuation:'且如大黃茶葉湖絲等物，皆國中寶貴之產，貴國若不得此，則無以為命，而天朝一視同仁，許其販運出洋，絕不靳惜，無非推恩外服，以天地之心為心也。',
+ context:'Lin Zexu’s communication to the British monarch presents Chinese exports as essential to Britain and permission to trade as imperial generosity. This is rhetorical argument, not independently established economic fact. The conditional clause overlaps with the earlier short library passage.',
+ grammar:'且如 introduces examples. 若…則 and 無以 form the central conditional argument. 而 shifts to the Qing court, which remains the understood subject of 許 and 靳惜. 其 refers to the trading party in context. 以…為… frames taking the mind of Heaven and Earth as one’s own.',
+ translation:'Take rhubarb, tea and Huzhou silk, for instance: all are valuable products of our country. If your country could not obtain them, it would have no means of sustaining itself. Yet the Celestial Court treats all with equal benevolence, allowing them to be traded overseas without withholding them, extending its favour beyond its borders and taking the mind of Heaven and Earth as its own.',
+ vocab:[['湖絲','Silk associated with Huzhou.'],['靳惜','Be reluctant to give; withhold.'],['外服','Outlying or external domains in the imperial rhetorical vocabulary.'],['無以','Lack the means to do something.']]}
+];
+const corpusState=data=>data.extendedCorpus&&typeof data.extendedCorpus==='object'&&!Array.isArray(data.extendedCorpus)?data.extendedCorpus:{};
+const corpusFresh=()=>({attempt:'',submitted:false,hints:[],seen:[],assisted:false,familiar:false,revision:'',rating:'',vocab:[]});
+const ExtendedReading=({data,persist})=>{
+ const [period,setPeriod]=useState('All periods'),[genre,setGenre]=useState('All genres'),[selected,setSelected]=useState(''),[tab,setTab]=useState('read');
+ const store=corpusState(data),p=EXTENDED_CORPUS.find(x=>x.id===selected),r={...corpusFresh(),...(store[selected]||{})};
+ const entries=EXTENDED_CORPUS.filter(x=>(period==='All periods'||period===x.period)&&(genre==='All genres'||genre===x.genre));
+ const update=patch=>persist({extendedCorpus:{...store,[selected]:{...r,...patch}}});
+ const vocab=EXTENDED_CORPUS.flatMap(x=>(store[x.id]?.vocab||[]).map(term=>({p:x,term,meaning:x.vocab.find(v=>v[0]===term)?.[1]||''})));
+ const [revealed,setRevealed]=useState({});
+ const exportCorpus=()=>classicalDownload(['EXTENDED HISTORICAL READING','Online transcriptions, not manuscript collation. Assessments are self-reported.','',...EXTENDED_CORPUS.filter(x=>store[x.id]).flatMap(x=>{const a=store[x.id];return [x.title,x.period+' | '+x.genre,x.work,x.locator,x.url,x.text,'First reading: '+a.attempt,'Previously familiar: '+(a.familiar?'Yes':'Not reported'),'Assistance: '+(a.assisted?'Yes':'Not reported'),'Annotations revealed: '+a.seen.join(', '),'Revised reading: '+a.revision,'Self-assessment: '+a.rating,'Saved vocabulary: '+a.vocab.join(', '),''];})].join('\n'),'extended-historical-reading.txt');
+ return <section style={classicalCard}><h2>Extended historical reading</h2><p>Read across early philosophical texts, Han historiography and later imperial documents. Period describes the received textual tradition or composition, not necessarily the events described. Levels are editorial estimates.</p>
+ <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>{[['read','Corpus reader'],['vocab','Historical vocabulary'],['compare','Cross-period comparison']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>setTab(id)}>{label}</ClassicalButton>)}</div>
+ {tab==='read'&&<>
+ <label>Historical period<select aria-label="Historical period" style={classicalField} value={period} onChange={e=>{setPeriod(e.target.value);setSelected('');}}>{['All periods','Pre-Qin','Han','Qing'].map(x=><option key={x}>{x}</option>)}</select></label>
+ <label>Historical genre<select aria-label="Historical genre" style={classicalField} value={genre} onChange={e=>{setGenre(e.target.value);setSelected('');}}>{['All genres',...new Set(EXTENDED_CORPUS.map(x=>x.genre))].map(x=><option key={x}>{x}</option>)}</select></label>
+ <p role="status">{entries.length} matching readings</p>
+ <div style={{display:'grid',gap:8}}>{entries.map(x=><ClassicalButton key={x.id} aria-pressed={selected===x.id} onClick={()=>setSelected(x.id)}>{x.title} · Level {x.level}{store[x.id]?.rating?' · Assessed':''}</ClassicalButton>)}</div>
+ {p&&<><h3>{p.title}</h3><p>{p.period} · {p.genre}</p><p>{p.context}</p><ClassicalLibrarySource entry={p}/><p>Source links and context may assist your interpretation. No novelty is guaranteed; mark earlier familiarity below.</p>
+ <ClassicalChinese>{p.text}</ClassicalChinese>
+ <label><input type="checkbox" disabled={r.submitted} checked={r.familiar} onChange={e=>update({familiar:e.target.checked})}/> I have encountered this text before.</label>
+ <label>Independent reading attempt<textarea aria-label="Independent reading attempt" style={classicalField} rows={5} readOnly={r.submitted} value={r.attempt} onChange={e=>update({attempt:e.target.value})}/></label>
+ {!r.submitted?<ClassicalButton disabled={!r.attempt.trim()} onClick={()=>update({submitted:true})}>Record extended reading</ClassicalButton>:<>
+ {[['Punctuation',p.punctuation],['Grammatical analysis',p.grammar],['Translation',p.translation]].map(([label,content],i)=><div key={label} style={{marginTop:10}}><ClassicalButton aria-expanded={r.hints.includes(i)} onClick={()=>update({hints:r.hints.includes(i)?r.hints.filter(n=>n!==i):[...r.hints,i],seen:[...new Set([...r.seen,i])]})}>{r.hints.includes(i)?'Hide ':'Reveal '}{label}</ClassicalButton>{r.hints.includes(i)&&<p>{content}</p>}</div>)}
+ <h4>Contextual vocabulary</h4>{p.vocab.map(([term,meaning])=><div key={term}><p><strong lang="zh-Hant">{term}</strong> — {meaning}</p><ClassicalButton disabled={r.vocab.includes(term)} onClick={()=>update({vocab:[...r.vocab,term]})}>{r.vocab.includes(term)?'Saved: ':'Save vocabulary: '}{term}</ClassicalButton></div>)}
+ <label>Revised extended reading<textarea aria-label="Revised extended reading" rows={4} style={classicalField} readOnly={!!r.rating} value={r.revision} onChange={e=>update({revision:e.target.value})}/></label>
+ {!r.rating?<><label><input type="checkbox" checked={r.assisted} onChange={e=>update({assisted:e.target.checked})}/> I needed outside help or the annotations to understand the text.</label><p>Assess your first reading after comparing the translation. This is not an automated grade.</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{CLASSICAL_RATINGS.map(x=><ClassicalButton key={x.id} disabled={!r.seen.includes(2)||!r.revision.trim()||(x.id==='independent'&&r.assisted)} onClick={()=>update({rating:x.id,assessedAt:new Date().toISOString()})}>{x.label}</ClassicalButton>)}</div></>:<p role="status">Reading assessment saved: {CLASSICAL_RATINGS.find(x=>x.id===r.rating)?.label}.</p>}
+ </>}</>}
+ </>}
+ {tab==='vocab'&&<><h3>Historical vocabulary notebook</h3><p>Saved terms retain their source-specific sense. Reveal the gloss after recalling it; this is manual practice, not a scheduled flashcard deck.</p>{!vocab.length&&<p>No terms saved yet.</p>}{vocab.map(x=>{const id=x.p.id+':'+x.term;return <article key={id} style={{borderTop:'1px solid #44403c',padding:'10px 0'}}><ClassicalChinese>{x.term}</ClassicalChinese><p>{x.p.work} · {x.p.title}</p><ClassicalButton onClick={()=>setRevealed({...revealed,[id]:!revealed[id]})}>{revealed[id]?'Hide gloss':'Recall gloss'}: {x.term}</ClassicalButton>{revealed[id]&&<p>{x.meaning}</p>}</article>;})}</>}
+ {tab==='compare'&&<><h3>Cross-period comparison: 無以</h3><p>These are excerpts from readings above. Opening the comparison may make their wording familiar.</p><ClassicalChinese>無以致千里</ClassicalChinese><p>荀子 · a philosophical analogy about cumulative effort.</p><ClassicalChinese>則無以為命</ClassicalChinese><p>林則徐 · a diplomatic argument about dependence on trade.</p><p>Both employ 無以 followed by a verbal expression to indicate a lack of means. Similarity of construction does not imply identical historical meanings or rhetorical purposes.</p><p><a href={EXTENDED_CORPUS[2].url} target="_blank" rel="noreferrer">Xunzi source</a> · <a href={EXTENDED_CORPUS[4].url} target="_blank" rel="noreferrer">Lin Zexu source</a></p></>}
+ <div style={{marginTop:16}}><ClassicalButton onClick={exportCorpus}>Export extended reading record (.txt)</ClassicalButton></div></section>;
+};
+
 const ClassicalDesk = ({view,navigate}) => {
     const [initial] = useState(classicalRead);
     const [data,setData] = useState(initial.data);
@@ -1368,9 +1437,9 @@ const ClassicalDesk = ({view,navigate}) => {
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
         <nav aria-label="Classical workspaces" style={{display:'flex',flexWrap:'wrap',gap:8,margin:'12px 0 18px'}}>
-            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['adaptive','Adaptive study'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study'],['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>{setLibraryTarget('');setPanel(id);}}>{label}</ClassicalButton>)}
+            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['adaptive','Adaptive study'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['corpus','Extended reading'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study'],['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>{setLibraryTarget('');setPanel(id);}}>{label}</ClassicalButton>)}
         </nav>
-        {panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='corpus'?<ExtendedReading data={data} persist={persist}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -3542,7 +3611,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.5.1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.6 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
