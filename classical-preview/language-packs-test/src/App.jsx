@@ -1608,6 +1608,8 @@ const lookupRank=(e,query)=>{
  if(alias&&alias===q)return {rank:1,label:'Script variant'};
  if(/^[a-züvāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ0-9 :'-]+$/i.test(q)&&reading&&lookupPinyin(reading)===lookupPinyin(q))return {rank:2,label:'Pinyin'};
  if(term.includes(q)||alias.includes(q))return {rank:3,label:'Partial expression'};
+ if(e.kind==='grammar'&&reading.includes(q))return {rank:3,label:'Grammar name'};
+ if(e.kind==='dictionary'&&reading.includes(q))return {rank:3,label:'Partial reading'};
  if(meaning.includes(q))return {rank:4,label:'English-only match'};
  if(e.kind==='grammar'&&e.questions){const words=q.match(/[a-z]+/g)||[];const useful=words.filter(w=>!['how','do','i','say','a','the','is','to','can','use','something','what','in','chinese'].includes(w));if(lookupNormalize(e.questions).includes(q)||useful.length&&useful.every(w=>lookupNormalize(e.questions+' '+e.meaning+' '+e.reading).includes(w)))return {rank:5,label:'English grammar question'};}
  return null;
