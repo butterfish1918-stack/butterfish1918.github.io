@@ -5,6 +5,7 @@ on:
     paths:
       - 'classical-preview/contextual-ranker-test/context-ranker.js'
       - 'classical-preview/contextual-ranker-test/tests/corpus-evaluate.mjs'
+      - 'classical-preview/contextual-ranker-test/tests/segmentation.mjs'
       - '.github/workflows/contextual-ranker-corpus.yml'
   workflow_dispatch:
 permissions:
