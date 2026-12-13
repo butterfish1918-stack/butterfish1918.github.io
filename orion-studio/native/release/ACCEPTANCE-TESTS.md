@@ -183,3 +183,10 @@ Waveform jobs already running may continue in the background. Thumbnail renderin
 | E13 | Shorten a clip with long fades; Clear fades; save and reopen | Fade lengths bounded to clip, stationary edge prioritised; clearing persists through existing rack format |
 
 Crossfades are complementary linear ramps, not equal-power curves or destructive renders. They replace the two facing fades, retain outer fades, and require pre-existing overlap. The original audio duration is taken from resident or disk metadata; it is not inferred from a waveform thumbnail. Edits remain on the musical grid, and take references are protected. Windows GUI and auditory acceptance pending.
+
+| E14 | Select ordinary clip; enter 12.5 ms in and 25 ms out with different curves; Apply fades | Independent numerical durations and shape shown; no musical-grid rounding |
+| E15 | Apply excessive or malformed duration; attempt on a protected take | No edit or undo entry; existing envelope unchanged |
+| E16 | Save and reopen nonlinear fades; open a legacy linear project | Curves retained in rack v31; old projects default to linear; linear-only saves remain v30 |
+| E17 | Apply precision fades, trim, undo twice, redo, then make new edit | Named undo/redo buttons track successful edits; new edit clears redo; original WAV unchanged |
+
+The three clip curves are linear, smooth S (smoothstep), and equal-power (sine). The overlap command still creates complementary linear fades; numerical editing permits independent curves and durations. Both resident and disk-streaming playback use the same envelope. Rack v31 is needed only when nonlinear curve metadata is present; older software cannot open those files. History remains local to the open timeline and limited to 32 edits. Windows GUI and listening tests pending.

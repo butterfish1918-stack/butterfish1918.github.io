@@ -59,7 +59,8 @@ inline void validateRack(const Rack& r){
 }
 inline std::string writeRack(const Rack& r){
  validateRack(r);std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(17);
- o<<"ORION_RACK 30\n"<<std::quoted(sessionText(r.session))<<'\n'<<r.master<<' '<<r.channels.size()<<' '<<r.plugins.size()<<' '<<r.ensemble<<'\n';
+ bool curves=std::any_of(r.clips.begin(),r.clips.end(),[](const auto& c){return c.inCurve!=FadeCurve::Linear||c.outCurve!=FadeCurve::Linear;});
+ o<<"ORION_RACK "<<(curves?31:30)<<'\n'<<std::quoted(sessionText(r.session))<<'\n'<<r.master<<' '<<r.channels.size()<<' '<<r.plugins.size()<<' '<<r.ensemble<<'\n';
  o<<r.mastering.input<<' '<<r.mastering.output<<' '<<int(r.mastering.legacySaturation)<<'\n';for(auto& group:r.groups)o<<std::quoted(group.name)<<' '<<group.gain<<' '<<int(group.mute)<<'\n';
  for(auto& c:r.channels)o<<std::quoted(c.id)<<' '<<std::quoted(c.name)<<' '<<c.gain<<' '<<c.pan<<' '<<c.send<<' '<<int(c.mute)<<' '<<int(c.solo)<<' '<<int(c.committed)<<' '<<c.group<<'\n';
  for(auto& c:r.channels)for(auto& layer:c.layers)o<<layer.low<<' '<<layer.high<<' '<<layer.velocityLow<<' '<<layer.velocityHigh<<' '<<layer.transpose<<' '<<layer.gain<<' '<<layer.pan<<' '<<int(layer.invert)<<' '<<int(layer.mute)<<'\n';
@@ -79,6 +80,7 @@ inline std::string writeRack(const Rack& r){
  o<<int(r.hardware.clock)<<' '<<int(r.hardware.transport)<<' '<<r.hardware.inputTrack<<' '<<r.hardware.cc<<' '<<r.hardware.ccChannel<<'\n';for(auto& c:r.channels)o<<c.midiChannel<<'\n';for(auto& c:r.clips)o<<std::quoted(c.dryPath)<<' '<<std::quoted(c.provenance)<<'\n';o<<r.mixes.size()<<'\n';for(auto& m:r.mixes){o<<std::quoted(m.name)<<'\n';writeMix(o,m.state);}for(auto& p:r.plugins)o<<std::quoted(p.comparison.states[0])<<' '<<std::quoted(p.comparison.states[1])<<'\n';o<<r.markers.size()<<'\n';for(auto& m:r.markers)o<<m.step<<' '<<std::quoted(m.name)<<'\n';for(auto& p:r.plugins)o<<p.wet<<'\n';o<<int(r.profile.era)<<' '<<int(r.profile.technique)<<'\n';o<<r.tapeSheet.capacity;for(int n:r.tapeSheet.allocation)o<<' '<<n;o<<'\n';
  o<<bool(r.generation)<<'\n';if(r.generation){auto& g=*r.generation;o<<std::quoted(g.name)<<' '<<std::quoted(g.date)<<' '<<g.reducedOn<<'\n';writeGenerationPlayback(o,g.original);writeGenerationPlayback(o,g.reduced);}
  o<<r.generationHistory.nodes.size()<<' '<<r.generationHistory.selected<<'\n';for(auto& n:r.generationHistory.nodes){o<<n.parent<<' '<<std::quoted(n.name)<<' '<<std::quoted(n.date)<<' '<<std::quoted(n.notes)<<'\n';writeGenerationPlayback(o,n.state);o<<bool(n.mix)<<'\n';if(n.mix)writeMix(o,*n.mix);o<<std::quoted(n.equipmentPath)<<'\n'; }
+ if(curves)for(auto& c:r.clips)o<<int(c.inCurve)<<' '<<int(c.outCurve)<<'\n';
  auto data=o.str();if(data.size()>rackMaxBytes)throw std::runtime_error("Rack exceeds 64 MiB");return data;
 }
 inline Rack studioTemplate(Rack r){
@@ -110,7 +112,7 @@ inline std::string recordingSheet(const Rack& r){
 inline Rack readRack(const std::string& data){
  if(data.size()>rackMaxBytes)throw std::runtime_error("Rack exceeds 64 MiB");
  std::istringstream in(data);in.imbue(std::locale::classic());std::string magic,snapshot;int version=0,nt=0,np=0;Rack r;
- if(!(in>>magic>>version)||magic!="ORION_RACK"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7&&version!=8&&version!=9&&version!=10&&version!=11&&version!=12&&version!=13&&version!=14&&version!=15&&version!=16&&version!=17&&version!=18&&version!=19&&version!=20&&version!=21&&version!=22&&version!=23&&version!=24&&version!=25&&version!=26&&version!=27&&version!=28&&version!=29&&version!=30))throw std::runtime_error("Unknown rack format");
+ if(!(in>>magic>>version)||magic!="ORION_RACK"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7&&version!=8&&version!=9&&version!=10&&version!=11&&version!=12&&version!=13&&version!=14&&version!=15&&version!=16&&version!=17&&version!=18&&version!=19&&version!=20&&version!=21&&version!=22&&version!=23&&version!=24&&version!=25&&version!=26&&version!=27&&version!=28&&version!=29&&version!=30&&version!=31))throw std::runtime_error("Unknown rack format");
  if(!(in>>std::quoted(snapshot)>>r.master>>nt>>np)||nt<1||nt>16||np<0||np>(version>=10?170:version>=6?162:114))throw std::runtime_error("Invalid rack header");
  if(version>=8&&!(in>>r.ensemble))throw std::runtime_error("Invalid ensemble seed");
  if(version>=10){int legacy=0;if(!(in>>r.mastering.input>>r.mastering.output>>legacy)||(legacy!=0&&legacy!=1))throw std::runtime_error("Invalid master settings");r.mastering.legacySaturation=legacy!=0;for(auto& group:r.groups){int mute=0;if(!(in>>std::quoted(group.name)>>group.gain>>mute)||(mute!=0&&mute!=1))throw std::runtime_error("Invalid group settings");group.mute=mute!=0;}}else r.mastering.legacySaturation=true;
@@ -139,6 +141,7 @@ inline Rack readRack(const std::string& data){
  if(version>=25){if(!(in>>r.tapeSheet.capacity))throw std::runtime_error("Invalid tape sheet");for(auto& n:r.tapeSheet.allocation)if(!(in>>n))throw std::runtime_error("Invalid tape allocation");}
  if(version>=26&&readGenerationFlag(in)){GenerationPair g;if(!(in>>std::quoted(g.name)>>std::quoted(g.date)))throw std::runtime_error("Invalid generation metadata");g.reducedOn=readGenerationFlag(in);g.original=readGenerationPlayback(in);g.reduced=readGenerationPlayback(in);r.generation=std::move(g);}
  if(version>=27){size_t count=0;if(!(in>>count>>r.generationHistory.selected)||count>generationHistoryLimit)throw std::runtime_error("Invalid generation history header");for(size_t i=0;i<count;i++){GenerationNode n;if(!(in>>n.parent>>std::quoted(n.name)>>std::quoted(n.date)))throw std::runtime_error("Invalid generation node");if(version>=28&&!(in>>std::quoted(n.notes)))throw std::runtime_error("Invalid generation notes");n.state=readGenerationPlayback(in);if(version>=29&&readGenerationFlag(in))n.mix=readMix(in,r.channels.size());if(version>=30&&!(in>>std::quoted(n.equipmentPath)))throw std::runtime_error("Invalid generation equipment reference");r.generationHistory.nodes.push_back(std::move(n));}}else if(r.generation)r.generationHistory=generationHistoryFromPair(*r.generation);
+ if(version>=31)for(auto& c:r.clips){int a=0,b=0;if(!(in>>a>>b)||a<0||a>2||b<0||b>2)throw std::runtime_error("Invalid clip fade curves");c.inCurve=FadeCurve(a);c.outCurve=FadeCurve(b);}
  std::string extra;if(in>>extra)throw std::runtime_error("Unexpected rack data");validateRack(r);return r;
 }
 }

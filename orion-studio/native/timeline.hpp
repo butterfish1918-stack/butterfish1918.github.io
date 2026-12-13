@@ -1,7 +1,10 @@
 #pragma once
 #include "audio_clip.hpp"
 namespace orion {
-enum class TimelineEdit {Move,TrimStart,TrimEnd,Split,Duplicate,FadeIn,FadeOut,Remove,Undo,Redo,ClearFades,Crossfade};
+enum class TimelineEdit {Move,TrimStart,TrimEnd,Split,Duplicate,FadeIn,FadeOut,Remove,Undo,Redo,ClearFades,Crossfade,SetFades};
+struct TimelineFades {double in=0,out=0;FadeCurve inCurve=FadeCurve::Linear,outCurve=FadeCurve::Linear;};
+inline ClipSpec setTimelineFades(ClipSpec c,const TimelineFades& fades,int tracks,int steps,double bpm){if(c.take)throw std::runtime_error("Performance takes are protected; use Takes / comp");c.fadeIn=fades.in;c.fadeOut=fades.out;c.inCurve=fades.inCurve;c.outCurve=fades.outCurve;validateClip(c,tracks,steps,bpm);return c;}
+inline const char* timelineEditName(TimelineEdit e){switch(e){case TimelineEdit::Move:return "Move clip";case TimelineEdit::TrimStart:return "Trim start";case TimelineEdit::TrimEnd:return "Trim end";case TimelineEdit::Split:return "Split clip";case TimelineEdit::Duplicate:return "Duplicate clip";case TimelineEdit::FadeIn:return "Fade in";case TimelineEdit::FadeOut:return "Fade out";case TimelineEdit::Remove:return "Remove reference";case TimelineEdit::ClearFades:return "Clear fades";case TimelineEdit::Crossfade:return "Crossfade overlap";case TimelineEdit::SetFades:return "Set precision fades";default:return "Timeline edit";}}
 inline int snapTimelineStep(double step,int grid,int maxStep){if(grid<1||maxStep<0||!std::isfinite(step))throw std::runtime_error("Invalid timeline snap");return std::clamp(int(std::llround(std::clamp(step,0.,double(maxStep))/grid))*grid,0,maxStep);}
 template<class T> struct TimelineHistory {static constexpr size_t limit=32;std::vector<T> past,future;static void push(std::vector<T>& stack,T state){stack.push_back(std::move(state));if(stack.size()>limit)stack.erase(stack.begin());}void record(const T& current){push(past,current);future.clear();}T restore(const T& current,bool undo){auto& from=undo?past:future;auto& to=undo?future:past;if(from.empty())throw std::runtime_error(undo?"No earlier timeline edit":"No later timeline edit");T next=from.back();push(to,current);from.pop_back();return next;}};
 inline double clipEndStep(const ClipSpec& c,double bpm){return c.step+c.length*bpm/15.;}
@@ -58,7 +61,7 @@ inline TimelineCrossfade timelineCrossfade(const std::vector<ClipSpec>& clips,si
  }
  double duration=(end-b.step)*15./bpm;
  if(a.fadeIn+duration>a.length+1e-8||b.fadeOut+duration>b.length+1e-8)throw std::runtime_error("Crossfade conflicts with another fade");
- a.fadeOut=duration;b.fadeIn=duration;validateClip(a,tracks,steps,bpm);validateClip(b,tracks,steps,bpm);
+ a.fadeOut=duration;b.fadeIn=duration;a.outCurve=b.inCurve=FadeCurve::Linear;validateClip(a,tracks,steps,bpm);validateClip(b,tracks,steps,bpm);
  return {left,right,a,b};
 }
 struct TimelineFilter {int track=-1;std::string batch;};

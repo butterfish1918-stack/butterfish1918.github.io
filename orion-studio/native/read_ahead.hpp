@@ -28,7 +28,7 @@ inline bool mixReadAhead(const ClipSpec& s,StereoReadAhead& cache,uint64_t sourc
  auto position=[&](uint64_t f){return (s.offset+double(f-start)/rate)*sourceRate;};
  auto first=uint64_t(position(a));cache.consumeBefore(first);
  for(auto f=a;f<b;f++){double t=double(f-start)/rate;if(t>=s.length)break;double p=position(f);auto i=uint64_t(p);if(i>=sourceFrames)break;auto j=std::min(i+1,sourceFrames-1);float al,ar,bl,br;if(!cache.read(i,al,ar)||!cache.read(j,bl,br))return false;
-  float frac=float(p-i),env=s.gain;if(s.fadeIn>0)env*=float(std::min(1.0,t/s.fadeIn));if(s.fadeOut>0)env*=float(std::clamp((s.length-t)/s.fadeOut,0.,1.));
+  float frac=float(p-i),env=clipEnvelope(s,t);
   float x=al+(bl-al)*frac,y=ar+(br-ar)*frac;if(std::isfinite(x))l[f-frame]+=x*env;if(std::isfinite(y))r[f-frame]+=y*env;
  }
  cache.consumeBefore(uint64_t(position(b)));return true;

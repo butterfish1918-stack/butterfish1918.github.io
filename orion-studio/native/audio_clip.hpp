@@ -8,9 +8,13 @@
 #include <vector>
 namespace orion {
 constexpr size_t clipLimit=128, clipMemoryLimit=256*1024*1024;
+enum class FadeCurve {Linear=0,Smooth=1,EqualPower=2};
+inline bool validFadeCurve(FadeCurve c){return int(c)>=0&&int(c)<=2;}
+inline double fadeWeight(double x,FadeCurve curve) noexcept {x=std::clamp(x,0.,1.);if(curve==FadeCurve::Smooth)return x*x*(3.-2.*x);if(curve==FadeCurve::EqualPower)return std::sin(x*1.57079632679489661923);return x;}
 struct ClipSpec {
- int track=0,step=0;std::string path;double offset=0,length=1,fadeIn=0,fadeOut=0;float gain=1;bool take=false;bool active=true;std::string batch,date,comment;int rating=0;std::string dryPath,provenance;
+ int track=0,step=0;std::string path;double offset=0,length=1,fadeIn=0,fadeOut=0;float gain=1;bool take=false;bool active=true;std::string batch,date,comment;int rating=0;std::string dryPath,provenance;FadeCurve inCurve=FadeCurve::Linear,outCurve=FadeCurve::Linear;
 };
+inline float clipEnvelope(const ClipSpec& c,double t) noexcept {float env=c.gain;if(c.fadeIn>0)env*=float(fadeWeight(t/c.fadeIn,c.inCurve));if(c.fadeOut>0)env*=float(fadeWeight((c.length-t)/c.fadeOut,c.outCurve));return env;}
 constexpr size_t audioAssetLimit=clipLimit*2;
 template<class R,class F> void forEachAsset(R& rack,F&& fn){for(auto& c:rack.clips){fn(c.path);if(!c.dryPath.empty())fn(c.dryPath);}}
 inline void validateClip(const ClipSpec& c,int tracks,int steps,double bpm){
@@ -18,7 +22,7 @@ inline void validateClip(const ClipSpec& c,int tracks,int steps,double bpm){
  double available=(steps-c.step)*15.0/bpm;if(c.batch.size()>80||c.date.size()>80||c.comment.size()>1024||c.rating<0||c.rating>5||(!c.take&&(!c.active||!c.batch.empty())))throw std::runtime_error("Invalid take metadata");
  if(c.track<0||c.track>=tracks||c.step<0||c.step>=steps||c.path.empty()||c.path.size()>4096||
  !std::isfinite(c.offset)||c.offset<0||c.offset>600||!std::isfinite(c.length)||c.length<=0||c.length>600||c.length>available+1e-8||
- !std::isfinite(c.fadeIn)||!std::isfinite(c.fadeOut)||c.fadeIn<0||c.fadeOut<0||c.fadeIn+c.fadeOut>c.length+1e-8||
+ !validFadeCurve(c.inCurve)||!validFadeCurve(c.outCurve)||!std::isfinite(c.fadeIn)||!std::isfinite(c.fadeOut)||c.fadeIn<0||c.fadeOut<0||c.fadeIn+c.fadeOut>c.length+1e-8||
  !std::isfinite(c.gain)||c.gain<0||c.gain>2)throw std::runtime_error("Invalid audio clip: track, position, trim, fades or gain");
 }
 inline void validateTakeTiming(const std::vector<ClipSpec>& clips,double oldBpm,int oldBars,double newBpm,int newBars){
@@ -58,7 +62,7 @@ struct AudioClip {
   auto start=uint64_t(std::llround(spec.step*15.0/bpm*rate));
   auto count=uint64_t(std::ceil(spec.length*rate));auto end=start+count;
   auto a=std::max(frame,start),b=std::min(frame+uint64_t(n),end);if(a>=b)return;
-  for(uint64_t f=a;f<b;f++){double t=double(f-start)/rate;if(t>=spec.length)break;double p=(spec.offset+t)*audio->rate;size_t i=size_t(p);if(i>=audio->left.size())break;size_t j=std::min(i+1,audio->left.size()-1);float frac=float(p-i),env=spec.gain;if(spec.fadeIn>0)env*=float(std::min(1.0,t/spec.fadeIn));if(spec.fadeOut>0)env*=float(std::clamp((spec.length-t)/spec.fadeOut,0.0,1.0));
+  for(uint64_t f=a;f<b;f++){double t=double(f-start)/rate;if(t>=spec.length)break;double p=(spec.offset+t)*audio->rate;size_t i=size_t(p);if(i>=audio->left.size())break;size_t j=std::min(i+1,audio->left.size()-1);float frac=float(p-i),env=clipEnvelope(spec,t);
    auto interpolate=[&](const std::vector<float>& x){float v=x[i]+(x[j]-x[i])*frac;return std::isfinite(v)?v*env:0.f;};
    l[f-frame]+=interpolate(audio->left);r[f-frame]+=interpolate(audio->right);}
  }
