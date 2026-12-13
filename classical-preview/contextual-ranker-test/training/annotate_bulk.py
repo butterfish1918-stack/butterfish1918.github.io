@@ -1,0 +1,99 @@
+"""v35: two-teacher boundary agreement, single-teacher grammar hypotheses. Research only."""
+import argparse
+import bz2
+import collections
+import hashlib
+import json
+import unicodedata
+from pathlib import Path
+from bulk_learn import han, protected, signature
+
+def eligible(source, denied, modulus=8, limit=12000, stats=None):
+    stats = stats if stats is not None else collections.Counter()
+    seen = set()
+    with bz2.open(source,"rt",encoding="utf-8",errors="strict") as f:
+        for line in f:
+            stats["rows_read"] += 1
+            parts = line.rstrip("\r\n").split("\t",2)
+            if len(parts)!=3 or not parts[0].isdigit() or parts[1]!="cmn":
+                stats["invalid"]+=1;continue
+            sid,_,text=parts
+            if not 4<=len(text)<=256 or sum(han(c) for c in text)/len(text)<.7:
+                stats["quality_excluded"]+=1;continue
+            if any(c.isspace() for c in text):
+                stats["whitespace_excluded"]+=1;continue
+            key=signature(text)
+            if key in denied or key in seen:
+                stats["overlap_or_duplicate"]+=1;continue
+            seen.add(key)
+            if int(key[:16],16)%modulus:
+                continue
+            stats["sampled"]+=1
+            yield text,sid
+            if stats["sampled"]>=limit:
+                stats["limit_reached"]=1;break
+
+def agreement(text, first, second):
+    # Both token streams must reconstruct the entire original text.
+    if not first or not second or "".join(first)!=text or "".join(second)!=text:
+        return None
+    def spans(tokens):
+        result=set();i=0
+        for token in tokens:
+            j=i+len(token)
+            if any(han(c) for c in token):
+                result.add((i,j))
+            i=j
+        return result
+    a,b=spans(first),spans(second)
+    if not a or not b:return None
+    return a,b
+
+def annotation(doc, second):
+    a=[t.text for t in doc]
+    agreed=agreement(doc.text,a,second)
+    if agreed is None:return None,"reconstruction"
+    x,y=agreed
+    if x!=y:return None,"disagreement"
+    tokens=[]
+    for i,t in enumerate(doc):
+        if not t.pos_ or not t.dep_ or not 0<=t.head.i<len(doc) or doc.text[t.idx:t.idx+len(t.text)]!=t.text:
+            return None,"invalid_grammar"
+        tokens.append({"form":t.text,"start":t.idx,"end":t.idx+len(t.text),"upos":t.pos_,"dependency":t.dep_,"head":t.head.i,"index":i})
+    # Explicitly distinguish two-teacher boundaries from single-teacher grammar.
+    return tokens,"accepted"
+
+def main(a):
+    import spacy
+    import jieba
+    nlp=spacy.load("zh_core_web_sm",exclude=["ner"])
+    if nlp.meta.get("version")!="3.8.0" or nlp.meta.get("license")!="MIT" or jieba.__version__!="0.42.1":
+        raise ValueError("Unexpected teacher version or licence")
+    stats=collections.Counter()
+    denied=protected(a.reserved,a.benchmark)
+    if not 1<=a.limit<=100000 or not 1<=a.modulus<=1000:raise ValueError("Invalid sampling options")
+    digest=hashlib.sha256(Path(a.source).read_bytes()).hexdigest()
+    words=collections.Counter();tags=collections.Counter();relations=collections.Counter()
+    with open(a.output,"w",encoding="utf-8") as out:
+        for doc,sid in nlp.pipe(eligible(a.source,denied,a.modulus,a.limit,stats),as_tuples=True,batch_size=64):
+            second=jieba.lcut(doc.text,HMM=True)
+            tokens,status=annotation(doc,second)
+            stats[status]+=1
+            if not tokens:continue
+            out.write(json.dumps({"source":"tatoeba","sourceId":sid,"sourceUrl":"https://tatoeba.org/en/sentences/show/"+sid,"boundaryEvidence":"exact-span agreement: spacy+ jieba","grammarEvidence":"spaCy only; unverified","offsetUnit":"Unicode code point","tokens":tokens},ensure_ascii=False)+"\n")
+            for t in tokens:
+                if any(han(c) for c in t["form"]):
+                    words[t["form"]]+=1;tags[t["upos"]]+=1;relations[t["dependency"]]+=1
+    if not stats["accepted"]:raise ValueError("No agreed annotations")
+    report={"format":"athenaeum-teacher-annotation-research","schema":1,"source":{"name":"Tatoeba Mandarin","license":"CC BY 2.0 FR","sha256":digest,"attribution":"Tatoeba contributors; source sentence URLs in annotations"},"teachers":{"spacy":spacy.__version__,"model":"zh_core_web_sm 3.8.0","jieba":jieba.__version__,"modelLicense":"MIT","trainingSourceCaveat":"OntoNotes 5 licensed to Explosion; no redistribution of teacher-derived model pending review"},"sampling":{"modulus":a.modulus,"limit":a.limit},"stats":dict(stats),"distinctWords":len(words),"wordOccurrences":sum(words.values()),"uposCounts":dict(tags),"dependencyCounts":dict(relations),"limitations":["Agreement is not ground truth or a calibrated probability","Grammar is from one teacher; dependency labels need mapping to target conventions","Exact overlap exclusions only; mixed scripts; no Classical Chinese transfer","Research-only; not activated in reader"]}
+    Path(a.report).write_text(json.dumps(report,ensure_ascii=False)+"\n",encoding="utf-8")
+    print("TEACHER_ANNOTATION "+json.dumps(report,ensure_ascii=False))
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser()
+    for name in ["source","output","report"]:p.add_argument("--"+name,required=True)
+    p.add_argument("--reserved",action="append",required=True)
+    p.add_argument("--benchmark",action="append",default=[])
+    p.add_argument("--modulus",type=int,default=8)
+    p.add_argument("--limit",type=int,default=12000)
+    main(p.parse_args())
