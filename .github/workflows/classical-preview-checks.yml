@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08", "deploy/classical-preview-v081", "deploy/classical-preview-v09", "deploy/classical-preview-v091", "deploy/classical-preview-v092", "deploy/classical-preview-v10rc1", "deploy/classical-preview-v10", "feature/classical-offline-study"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08", "deploy/classical-preview-v081", "deploy/classical-preview-v09", "deploy/classical-preview-v091", "deploy/classical-preview-v092", "deploy/classical-preview-v10rc1", "deploy/classical-preview-v10", "feature/classical-offline-study, feature/classical-language-packs"]
 permissions:
   contents: read
 jobs:
@@ -1015,7 +1015,7 @@ jobs:
               ob('Check offline status').click()
               expect(offline_page.get_by_text('Offline shell ready.',exact=True)).to_be_visible(timeout=30000)
               assert offline_page.evaluate("async()=>{const r=await navigator.serviceWorker.getRegistration();return r.scope.endsWith('/classical-preview/');}")
-              assert offline_page.evaluate("async()=>{const c=await caches.open('classical-preview-shell-v10-study');return (await c.keys()).length;}")==7
+              assert offline_page.evaluate("async()=>{const c=await caches.open('classical-preview-shell-v11-packs');return (await c.keys()).length;}")==7
               offline_context.set_offline(True)
               offline_page.reload(wait_until='domcontentloaded')
               expect(ob('Classical Desk')).to_be_visible(timeout=30000)
@@ -1035,17 +1035,17 @@ jobs:
               original_worker=worker_file.read_text()
               original_app=app_file.read_text()
               try:
-                  worker_file.write_text(original_worker.replace('classical-preview-shell-v10-study','classical-preview-shell-v10rc2-fixture'))
-                  app_file.write_text(original_app.replace('classical-preview-shell-v10-study','classical-preview-shell-v10rc2-fixture').replace('Classical Desk v1.0','Classical Desk v1.0.1 test fixture'))
+                  worker_file.write_text(original_worker.replace('classical-preview-shell-v11-packs','classical-preview-shell-v10rc2-fixture'))
+                  app_file.write_text(original_app.replace('classical-preview-shell-v11-packs','classical-preview-shell-v10rc2-fixture').replace('Classical Desk v1.0','Classical Desk v1.0.1 test fixture'))
                   ob('Check for offline update').click()
                   offline_page.wait_for_function("async()=>!!(await navigator.serviceWorker.getRegistration()).waiting",timeout=30000)
                   ob('Check offline status').click()
                   expect(offline_page.get_by_text('Update cached. Close all Classical preview tabs and reopen to activate the new release.',exact=True)).to_be_visible(timeout=30000)
-                  assert offline_page.evaluate("async()=>await caches.has('classical-preview-shell-v10-study') and await caches.has('classical-preview-shell-v10rc2-fixture')".replace(' and ',' && '))
+                  assert offline_page.evaluate("async()=>await caches.has('classical-preview-shell-v11-packs') and await caches.has('classical-preview-shell-v10rc2-fixture')".replace(' and ',' && '))
                   offline_page.close()
                   offline_page=offline_context.new_page()
                   offline_page.goto('http://127.0.0.1:8765/classical-preview/')
-                  offline_page.wait_for_function("async()=>!(await navigator.serviceWorker.getRegistration()).waiting && await caches.has('classical-preview-shell-v10rc2-fixture') && !(await caches.has('classical-preview-shell-v10-study'))",timeout=30000)
+                  offline_page.wait_for_function("async()=>!(await navigator.serviceWorker.getRegistration()).waiting && await caches.has('classical-preview-shell-v10rc2-fixture') && !(await caches.has('classical-preview-shell-v11-packs'))",timeout=30000)
                   offline_context.set_offline(True)
                   offline_page.reload(wait_until='domcontentloaded')
                   expect(ob('Classical Desk')).to_be_visible(timeout=30000)
@@ -1084,6 +1084,7 @@ jobs:
         run: |
           python -m http.server 8767 --bind 127.0.0.1 > /tmp/classical-offline-study.log 2>&1 &
           python classical-preview/tests/offline-study.py
+          python classical-preview/tests/language-packs.py
 
   cross-browser:
     runs-on: ubuntu-latest

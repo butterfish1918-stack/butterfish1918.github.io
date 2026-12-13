@@ -1682,6 +1682,7 @@ const archiveValidate=data=>{
   scholarNotes:archiveMap(archiveList(archiveScholarNote)),
   readingExposure:archiveMap(archiveText),
   offlineStudyPins: v=>archiveList(p=>archiveShape(p,{kind:k=>['guided','custom','library','schedule','corpus','dossier','personal','scholar'].includes(k),id:archiveText})&&!!p.id)(v)&&new Set(v.map(p=>p.kind+':'+p.id)).size===v.length,
+  packStudy:archiveMap(v=>archiveShape(v,{packId:archiveText,entryId:archiveText,label:archiveText,note:archiveText,example:archiveText,queued:archiveBool,dueAt:archiveNumber,history:archiveList(h=>archiveShape(h,{at:archiveText,rating:r=>['again','good'].includes(r),dueAt:archiveNumber}))})),
   readingPreferences:archivePrefs
  };
  for(const [k,test] of Object.entries(checks))if(data[k]!==undefined&&!test(data[k]))throw Error('Invalid archive section: '+k+'.');
@@ -1707,7 +1708,8 @@ const archiveCounts=data=>[
  ['Extended reading records',Object.keys(data.extendedCorpus||{}).length],
  ['Vocabulary review events',Object.values(data.historicalVocabReviews||{}).reduce((n,r)=>n+r.history.length,0)],
  ['Aligned research annotations',Object.values(data.researchApparatus||{}).reduce((n,r)=>n+r.alignments.length,0)],
- ['Scholarly reader notes',Object.values(data.scholarNotes||{}).reduce((n,r)=>n+r.length,0)]
+ ['Scholarly reader notes',Object.values(data.scholarNotes||{}).reduce((n,r)=>n+r.length,0)],
+ ['Pack-linked notes and reviews',Object.keys(data.packStudy||{}).length]
 ];
 const readingPrefs=data=>({compact:false,font:'standard',...data.readingPreferences});
 const ArchiveDesk=({data,persist,onRestore})=>{
@@ -1737,7 +1739,7 @@ const ArchiveDesk=({data,persist,onRestore})=>{
 
 /* Offline installation is opt-in and scoped to the preview. Static resources
    only; the research archive remains in localStorage, never in Cache Storage. */
-const OFFLINE_CACHE='classical-preview-shell-v10-study';
+const OFFLINE_CACHE='classical-preview-shell-v11-packs';
 const offlineScope=()=>new URL('./',window.location.href).href;
 const offlineAssets=()=>['./index.html','./src/App.jsx','./vendor/react.development.js','./vendor/react-dom.development.js','./vendor/babel.min.js','./vendor/lucide.js','./icons/pain-icon.svg'].map(p=>new URL(p,offlineScope()).href);
 const offlineSupported=()=>window.isSecureContext&&'serviceWorker' in navigator&&'caches' in window;
@@ -1857,7 +1859,50 @@ const LANGUAGE_MODULES=[
  {id:'latin',label:'Latin',status:'Planned; not implemented',storage:'athenaeum-latin-v1',languageTag:'la'},
  {id:'ancient-greek',label:'Ancient Greek',status:'Planned; not implemented',storage:'athenaeum-ancient-greek-v1',languageTag:'grc'}
 ];
-const LanguageRoadmap=()=> <section style={classicalCard}><h2>Language modules</h2><p>Registry for future isolated language archives. This does not create any new archive or enable unfinished modules.</p>{LANGUAGE_MODULES.map(m=><article key={m.id}><h3>{m.label}</h3><p>{m.status}</p><p>Language tag: {m.languageTag}</p></article>)}</section>;
+
+/* Optional reference data. One committed record per pack; no shell or user archive writes. */
+const PACK_CATALOG=[{id:'classical-chinese-reference',title:'Classical Chinese Dictionary & Grammar',version:'1.0.0',language:'zh-Hant',path:'./packs/classical-chinese-reference-1.0.0.json',bytes:23376,coverage:'Editorial reference edition: 47 dictionary entries and 18 grammar constructions. Not the complete published dictionary corpus.'}];
+const PACK_DB='classical-preview-language-packs-v1';
+const packKey=(id,entry)=>id+':'+entry;
+const packValidate=(v,d,exact=false)=>{
+ if(!v||v.format!=='athenaeum-language-pack'||v.schema!==1||v.id!==d.id||v.language!==d.language||typeof v.version!=='string'||!/^\d+\.\d+\.\d+$/.test(v.version)||(exact&&v.version!==d.version)||!Array.isArray(v.entries)||!v.entries.length||v.entries.length>500000)throw Error('Invalid pack metadata.');
+ const ids=new Set();let dict=0,grammar=0;
+ for(const e of v.entries){if(!e||!['dictionary','grammar'].includes(e.kind)||!['id','term','reading','meaning','example','translation','source'].every(k=>typeof e[k]==='string')||!/^[-a-z0-9]+$/.test(e.id)||ids.has(e.id)||!e.term.trim()||!e.meaning.trim()||!e.source.trim())throw Error('Invalid or duplicate reference entry.');ids.add(e.id);if(e.kind==='dictionary')dict++;else grammar++;}
+ if(!dict||!grammar)throw Error('Missing dictionary or grammar data.');return v;
+};
+const packDatabase=()=>new Promise((resolve,reject)=>{const q=indexedDB.open(PACK_DB,1);q.onupgradeneeded=()=>q.result.createObjectStore('downloads',{keyPath:'id'});q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);q.onblocked=()=>reject(Error('Pack storage blocked.'));});
+const packRead=async d=>{const db=await packDatabase();try{return await new Promise((resolve,reject)=>{const q=db.transaction('downloads','readonly').objectStore('downloads').get(d.id);q.onsuccess=()=>{try{const row=q.result;if(!row){resolve(null);return;}if(typeof row.raw!=='string'||new TextEncoder().encode(row.raw).length!==row.bytes)throw Error('Stored pack incomplete.');resolve({data:packValidate(JSON.parse(row.raw),d),bytes:row.bytes});}catch(e){reject(e);}};q.onerror=()=>reject(q.error);});}finally{db.close();}};
+const packWrite=async(d,row,signal)=>{const db=await packDatabase();try{await new Promise((resolve,reject)=>{if(signal?.aborted){reject(Error('Installation cancelled.'));return;}const tx=db.transaction('downloads','readwrite');const abort=()=>{try{tx.abort();}catch{}};signal?.addEventListener('abort',abort,{once:true});const finish=()=>signal?.removeEventListener('abort',abort);tx.oncomplete=()=>{finish();resolve();};tx.onabort=tx.onerror=()=>{finish();reject(tx.error||Error('Pack transaction failed.'));};const store=tx.objectStore('downloads');if(row)store.put(row);else store.delete(d.id);});}finally{db.close();}};
+const PackManager=({data,persist})=>{
+ const ctx=React.useContext(OfflineStudyContext);
+ const [selected,setSelected]=useState(PACK_CATALOG[0].id),[download,setDownload]=useState(null),[checking,setChecking]=useState(true),[busy,setBusy]=useState(false),[status,setStatus]=useState(''),[query,setQuery]=useState(''),[kind,setKind]=useState('dictionary'),[entryId,setEntryId]=useState(''),[note,setNote]=useState(''),[example,setExample]=useState(''),[revealed,setRevealed]=useState(false);
+ const controller=useRef(null),generation=useRef(0),channel=useRef(null),operation=useRef(false);
+ const d=PACK_CATALOG.find(p=>p.id===selected),study=data.packStudy||{};
+ const refresh=useCallback(async()=>{const n=++generation.current;setChecking(true);try{const result=await packRead(d);if(n===generation.current)setDownload(result);}catch(e){if(n===generation.current){setDownload(null);setStatus('Pack unavailable or damaged. Reinstall to repair.');}}finally{if(n===generation.current)setChecking(false);}},[d]);
+ useEffect(()=>{refresh();const c=typeof BroadcastChannel==='function'?new BroadcastChannel(PACK_DB):null;channel.current=c;if(c)c.onmessage=refresh;window.addEventListener('focus',refresh);return()=>{++generation.current;controller.current?.abort();c?.close();window.removeEventListener('focus',refresh);};},[refresh]);
+ const install=async()=>{if(operation.current)return;operation.current=true;const c=new AbortController();controller.current=c;setBusy(true);setStatus('Downloading and validating reference data…');try{const res=await fetch(new URL(d.path,offlineScope()),{cache:'no-store',signal:c.signal});if(!res.ok)throw Error('Download failed.');const raw=await res.text(),bytes=new TextEncoder().encode(raw).length;if(bytes!==d.bytes)throw Error('Incomplete or unexpected download size.');packValidate(JSON.parse(raw),d,true);if(c.signal.aborted)throw Error('Installation cancelled.');await packWrite(d,{id:d.id,raw,bytes},c.signal);setStatus('Pack installed successfully.');channel.current?.postMessage(d.id);await refresh();}catch(e){setStatus(c.signal.aborted?'Installation cancelled. Previous download retained.':'Installation failed. Previous download retained. '+(e.message||''));}finally{controller.current=null;operation.current=false;setBusy(false);}};
+ const remove=async()=>{if(operation.current)return;operation.current=true;setBusy(true);try{await packWrite(d,null);setDownload(null);setRevealed(false);setStatus('Download removed. Personal notes, examples and review history retained.');channel.current?.postMessage(d.id);await refresh();}catch(e){setStatus('Removal failed. Previous download retained.');}finally{operation.current=false;setBusy(false);}};
+ const available=download?.data.entries||[],entry=available.find(e=>e.id===entryId),key=packKey(d.id,entryId),record=study[key];
+ const select=id=>{const k=packKey(d.id,id);setEntryId(id);setNote(study[k]?.note||'');setExample(study[k]?.example||'');setRevealed(false);};
+ const save=patch=>{if(!ctx?.saved||!entryId)return;const previous=study[key]||{packId:d.id,entryId,label:entry?.term||entryId,note:'',example:'',queued:false,dueAt:0,history:[]};persist({packStudy:{...study,[key]:{...previous,...patch}}});};
+ const grade=async rating=>{if(operation.current||!ctx?.saved||!record?.queued||!revealed||record.dueAt>Date.now()||checking)return;operation.current=true;setBusy(true);try{const fresh=await packRead(d);if(!fresh?.data.entries.some(e=>e.id===entryId)){setDownload(fresh);setRevealed(false);return;}const now=Date.now(),dueAt=now+(rating==='again'?1:7)*86400000;save({dueAt,history:[...record.history,{at:new Date(now).toISOString(),rating,dueAt}]});setRevealed(false);}catch{setRevealed(false);setStatus('Review paused: pack cannot be verified.');}finally{operation.current=false;setBusy(false);}};
+ const matches=available.filter(e=>e.kind===kind&&[e.term,e.reading,e.meaning].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+ const saved=Object.values(study).filter(v=>v.packId===d.id);
+ return <section style={classicalCard}><h2>Manage packs</h2><p>Optional data downloads. Personal research and review records remain in the Classical archive.</p>
+ <label>Language pack<select aria-label="Language pack" style={classicalField} value={selected} disabled={busy} onChange={e=>{setSelected(e.target.value);setEntryId('');setDownload(null);}}>{PACK_CATALOG.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+ <h3>{d.title}</h3><p>{d.coverage}</p><p>Available version: {d.version} · Download size: {(d.bytes/1024).toFixed(1)} KiB</p>
+ <p>Installed version: {download?.data.version||'Not installed'} · Stored data: {download?(download.bytes/1024).toFixed(1)+' KiB':'0 KiB'}</p>
+ <p role="status">{checking?'Checking pack…':download?(ctx?.shell.state==='ready'?'Available offline':'Downloaded; offline app shell not verified'):'Not installed'}</p>
+ <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><ClassicalButton disabled={busy||checking} onClick={install}>{download?'Reinstall':'Install'}</ClassicalButton><ClassicalButton disabled={busy||checking||!download} onClick={remove}>Remove download</ClassicalButton>{busy&&controller.current&&<ClassicalButton onClick={()=>controller.current?.abort()}>Cancel installation</ClassicalButton>}</div><p role="status">{status}</p>
+ {download&&!checking&&<><h3>Offline reference lookup</h3><label>Reference type<select aria-label="Reference type" style={classicalField} value={kind} onChange={e=>{setKind(e.target.value);setQuery('');}}><option value="dictionary">English dictionary</option><option value="grammar">Grammar</option></select></label><label>Search reference<input aria-label="Search reference" style={classicalField} value={query} onChange={e=>setQuery(e.target.value)}/></label><p>{matches.length} matches; showing up to 80.</p><div style={{display:'grid',gap:6}}>{matches.slice(0,80).map(e=><ClassicalButton key={e.id} onClick={()=>select(e.id)}>{e.term} — {e.reading}</ClassicalButton>)}</div></>}
+ <h3>Saved notes, examples and reviews</h3>{saved.length===0&&<p>No linked records yet.</p>}{saved.map(v=><div key={v.entryId}><ClassicalButton onClick={()=>select(v.entryId)}>{v.label} — {v.queued?(available.some(e=>e.id===v.entryId)&&!checking?'Review queued':'Review paused — pack unavailable'):'Saved note'}</ClassicalButton>{v.queued&&<p>Due: {new Date(v.dueAt).toLocaleDateString()} · Review events: {v.history.length}</p>}</div>)}
+ {entryId&&<section style={{borderTop:'1px solid #57534e',marginTop:16,paddingTop:12}}><h3>{entry?.term||record?.label||entryId}</h3>{entry&&<><p>{entry.reading}</p>{(!record?.queued||revealed)&&<><p>{entry.meaning}</p>{entry.example&&<p>{entry.example} — {entry.translation}</p>}<p>{entry.source}</p></>}</>}
+ <label>Personal reference note<textarea aria-label="Personal reference note" style={classicalField} value={note} onChange={e=>setNote(e.target.value)}/></label><label>Saved personal example<textarea aria-label="Saved personal example" style={classicalField} value={example} onChange={e=>setExample(e.target.value)}/></label><ClassicalButton disabled={!ctx?.saved||(!entry&&!record)} onClick={()=>save({note,example})}>Save reference note</ClassicalButton>
+ {entry&&!record?.queued&&<ClassicalButton disabled={!ctx?.saved} onClick={()=>{save({note,example,queued:true,dueAt:Date.now()});setRevealed(false);}}>Queue reference review</ClassicalButton>}
+ {record?.queued&&(entry&&!checking?<><p>{record.dueAt<=Date.now()?'Review due':'Review scheduled'} · {record.history.length} review events</p><ClassicalButton disabled={record.dueAt>Date.now()} onClick={()=>setRevealed(true)}>Reveal reference answer</ClassicalButton>{revealed&&<><ClassicalButton disabled={busy||!ctx?.saved} onClick={()=>grade('again')}>Review again</ClassicalButton><ClassicalButton disabled={busy||!ctx?.saved} onClick={()=>grade('good')}>Recall successful</ClassicalButton></>}</>:<p>Review paused — pack unavailable. Progress retained.</p>)}</section>}
+ </section>;
+};
+const LanguageRoadmap=({data,persist})=> <section style={classicalCard}><h2>Language modules</h2><p>Registry for future isolated language archives. This does not create any new archive or enable unfinished modules.</p>{LANGUAGE_MODULES.map(m=><article key={m.id}><h3>{m.label}</h3><p>{m.status}</p><p>Language tag: {m.languageTag}</p></article>)}<PackManager data={data} persist={persist}/></section>;
 const RELEASE_CHECKLIST=[
  ['Learning','Six curriculum cycles, 26 constructed grammar drills, contextual reviews and independent reading records.'],
  ['Research','Eleven reader excerpts, source-linked notes, concordance, dossiers, manually aligned witnesses and translations.'],
@@ -1882,11 +1927,13 @@ const CLASSICAL_NAV_GROUPS=[
  ['Read',[['main','Guided reading'],['scholar','Scholarly reader'],['library','Historical library'],['corpus','Extended reading']]],
  ['Research',[['research','Advanced research'],['historicalReference','Historical reference'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study']]],
  ['Learn',[['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]],
- ['Manage',[['archive','Archive and preferences'],['help','User guide'],['release','Release notes'],['languages','Language modules']]]
+ ['Manage',[['archive','Archive and preferences'],['help','User guide'],['release','Release notes']]],
+ ['Languages',[['languages','Language modules']]]
 ];
 const CLASSICAL_REVIEW_GROUPS=[
  ['Review',[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['vocabReview','Historical vocabulary review'],['adaptive','Adaptive study'],['notebook','Construction notebook']]],
- ['Manage',[['archive','Archive and preferences'],['help','User guide'],['release','Release notes'],['languages','Language modules']]]
+ ['Manage',[['archive','Archive and preferences'],['help','User guide'],['release','Release notes']]],
+ ['Languages',[['languages','Language modules']]]
 ];
 const ClassicalNav=({review,panel,compact,onSelect})=>{
  const groups=review?CLASSICAL_REVIEW_GROUPS:CLASSICAL_NAV_GROUPS;
@@ -1987,7 +2034,7 @@ const ClassicalDesk = ({view,navigate}) => {
         <OfflineStudyShortcuts/>
         <div ref={workspaceContent} tabIndex={-1} role="region" aria-label="Selected workspace content" className="classical-content">
 
-        {panel==='release'?<ClassicalRelease/>:panel==='languages'?<LanguageRoadmap/>:panel==='help'?<ClassicalHelp/>:panel==='archive'?<ArchiveDesk data={data} persist={persist} onRestore={restoreArchive}/>:panel==='scholar'?<ScholarReader key={libraryTarget+':'+pinVisit} initialSelected={libraryTarget} data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget+':'+pinVisit} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk key={libraryTarget+':'+pinVisit} initialSelected={libraryTarget} data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier key={pinVisit} data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget+':'+pinVisit} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='release'?<ClassicalRelease/>:panel==='languages'?<LanguageRoadmap data={data} persist={persist}/>:panel==='help'?<ClassicalHelp/>:panel==='archive'?<ArchiveDesk data={data} persist={persist} onRestore={restoreArchive}/>:panel==='scholar'?<ScholarReader key={libraryTarget+':'+pinVisit} initialSelected={libraryTarget} data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget+':'+pinVisit} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk key={libraryTarget+':'+pinVisit} initialSelected={libraryTarget} data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier key={pinVisit} data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget+':'+pinVisit} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
