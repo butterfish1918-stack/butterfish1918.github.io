@@ -62,7 +62,7 @@ def mixed_labels(rows,targets,mix):
             if w>1e-8:src.append(i);ys.append(sid);weights.append(w)
     return src,ys,weights
 
-def experiment(train,dev,table,np,targets=None):
+def experiment(train,dev,table,np,targets=None,compression=None):
     from scipy.sparse import csr_matrix,hstack
     from sklearn.feature_extraction import DictVectorizer
     from sklearn.linear_model import LogisticRegression
@@ -72,6 +72,10 @@ def experiment(train,dev,table,np,targets=None):
     variants=[("lexical",0.,0.),("static-only",1.,0.),("hybrid",.25,0.),("hybrid",1.,0.)]
     if targets is not None:
         variants=[("lexical",0.,0.),("lexical",0.,.5),("hybrid",1.,0.),("hybrid",1.,.25),("hybrid",1.,.5)]
+    if compression is not None:
+        from static_compress import FeatureIndex,add_static,add_constant
+        if targets is None:raise ValueError("Compression requires cross-fitted supervision")
+        variants=[("hybrid",1.,.25)]
     results=[{"method":name,"denseScale":scale,"teacherMix":mix,"correct":0,"covered":0,"parameterBytes":0,
               "gates":{str(m):{"asserted":0,"correct":0} for m in (0,.2,.4,.6,.8,.9)}} for name,scale,mix in variants]
     for word,rows in by.items():
@@ -79,6 +83,7 @@ def experiment(train,dev,table,np,targets=None):
         if not examples:continue
         labels=[r["gold"] for r in rows];classes=set(labels)
         if len(classes)==1:
+            if compression is not None:add_constant(compression,word,labels[0],examples)
             for out in results:
                 out["covered"]+=len(examples);out["correct"]+=sum(r["gold"]==labels[0] for r in examples)
             continue
@@ -98,6 +103,7 @@ def experiment(train,dev,table,np,targets=None):
                 clf.fit(xx[src],ys,sample_weight=weights)
             else:clf.fit(xx,labels)
             probs=clf.predict_proba(zz)
+            if compression is not None:add_static(compression,word,FeatureIndex(v,a.shape[1]),clf,zz,examples,probs,np)
             out["parameterBytes"]+=4*(clf.coef_.size+clf.intercept_.size)
             for i,r in enumerate(examples):
                 order=np.argsort(-probs[i],kind="stable")
@@ -123,6 +129,7 @@ def main():
     p=argparse.ArgumentParser()
     for k in ("train","report"):p.add_argument("--"+k,required=True)
     p.add_argument("--distill",action="store_true")
+    p.add_argument("--compress-static",action="store_true")
     a=p.parse_args()
     rows,_=read_groups(a.train);train,dev=split_rows(rows)
     torch.set_num_threads(4);torch.manual_seed(0)
@@ -132,6 +139,7 @@ def main():
     chars=vocabulary(train,tokenizer)
     table,q,scale=build_table(chars,tokenizer,encoder.get_input_embeddings().weight.detach().numpy(),np)
     targets=None;teacher_report=None
+    if a.compress_static and not a.distill:raise ValueError("Compression requires --distill")
     if a.distill:
         from sense_encoder import encode
         from sense_distill import crossfit
@@ -144,9 +152,15 @@ def main():
     del encoder
     # Count actual table storage including the character index; not the full student size.
     index=json.dumps(chars,ensure_ascii=False,separators=(",",":")).encode()
+    compression=None
+    if a.compress_static:
+        from sense_compress import new_stats
+        from static_compress import finalize_static
+        compression=new_stats()
     report={"format":"athenaeum-static-character-research","schema":1,"sourceSha256":hashlib.sha256(Path(a.train).read_bytes()).hexdigest(),"model":MODEL,"revision":REVISION,
             "train":len(train),"development":len(dev),"dimensions":DIM,"characterCount":len(chars),"tableWeightBytes":q.nbytes,"characterIndexBytes":len(index),"quantizationScale":scale,
-            "teacher":teacher_report,"results":experiment(train,dev,table,np,targets=targets),"limitations":["Static input embeddings, not context-sensitive BERT hidden states","PCA and character inventory fitted only on training contexts; pretrained overlap not ruled out","No BERT inference for student, but classifier and table not yet exported","Development only; no dictionary mappings or production deployment"]}
+            "teacher":teacher_report,"results":experiment(train,dev,table,np,targets=targets,compression=compression),"limitations":["Static input embeddings, not context-sensitive BERT hidden states","PCA and character inventory fitted only on training contexts; pretrained overlap not ruled out","No BERT inference for student, but classifier and table not yet exported","Development only; no dictionary mappings or production deployment"]}
+    if compression is not None:report["compression"]=finalize_static(compression,len(dev),chars,q,scale)
     Path(a.report).write_text(json.dumps(report,ensure_ascii=False)+"\n",encoding="utf-8")
     print("CWN_STATIC "+json.dumps(report,ensure_ascii=False))
 if __name__=="__main__":main()
