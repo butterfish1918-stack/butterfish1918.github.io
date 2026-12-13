@@ -1,7 +1,9 @@
 #pragma once
 #include <array>
 #include <cmath>
+#include <cstdint>
 namespace orion {
+inline bool recordingRequestCurrent(uint64_t project,uint64_t route,uint64_t device,uint64_t currentProject,uint64_t currentRoute,uint64_t currentDevice) noexcept{return project==currentProject&&route==currentRoute&&device==currentDevice;}
 struct RecordInput {int tap=-1,channels=0,packed=-1;};
 constexpr int monoInputId(int physical) noexcept{return physical>=0&&physical<256?100+physical:0;}
 inline RecordInput resolveRecordInput(int id,const std::array<int,2>& physical,int count) noexcept{

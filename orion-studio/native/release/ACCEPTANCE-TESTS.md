@@ -89,3 +89,8 @@ The automatic naming applies to ordinary raw/master/premaster WAV recording only
 | D21 | Open Recording preflight with disabled audio, missing MIDI input and no recording destination | Specific audio/MIDI/route/destination warnings; no promise of signal, clock lock or instrument response |
 
 The conservative internal print/mix gate covers any uncommitted external MIDI route in the session, including unselected tracks (shared routing/bleed may contribute). Disable the live route or capture/import the external instrument first. Dry reamp uses existing audio and is exempt from the internal print gate. MIDI presence polling checks identifiers approximately once per second; rapid unplug/replug between polls and driver-level failures may be missed. No automatic physical audio return routing or MIDI hardware round-trip latency calibration is implemented.
+
+| D22 | Open Record as..., restart the audio device with identical settings, then confirm filename | Old recording request refused even if driver and channel names match |
+| D23 | Open safe native rack or send a different track identity set from composer | Prior project recording directory cleared; same-identity arrangement updates retain it |
+| D24 | Remove or make project recording directory unavailable, then Record as... | Manual chooser remains usable at Music folder; automatic recording refuses unavailable destination |
+| D25 | Recording workspace at 820 logical pixels and 125% / 150% Windows scaling | Wider named source selector and explicit Audio device / Hardware MIDI controls; actual visual acceptance required |
