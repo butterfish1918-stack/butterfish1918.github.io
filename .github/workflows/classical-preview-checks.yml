@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06"]
 permissions:
   contents: read
 jobs:
@@ -578,6 +578,58 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
                   assert not errors, errors
                   print('v0.5.1 targeted remediation, larger exercise bank, preserved daily allowance and passage navigation passed',size,flush=True)
+                  btn('Extended reading').click()
+                  expect(page.get_by_text('5 matching readings',exact=True)).to_be_visible()
+                  page.get_by_label('Historical period',exact=True).select_option('Pre-Qin')
+                  expect(page.get_by_text('3 matching readings',exact=True)).to_be_visible()
+                  page.get_by_label('Historical genre',exact=True).select_option('Philosophical dialogue')
+                  expect(page.get_by_text('1 matching readings',exact=True)).to_be_visible()
+                  btn('Knowing and not knowing · Level 1').click()
+                  expect(page.get_by_text('子曰由誨女知之乎知之爲知之不知爲不知是知也',exact=True)).to_be_visible()
+                  expect(btn('Reveal Translation')).to_have_count(0)
+                  expect(btn('Record extended reading')).to_be_disabled()
+                  page.get_by_role('checkbox',name='I have encountered this text before.').check()
+                  page.get_by_label('Independent reading attempt',exact=True).fill('Initial interpretation about knowledge.')
+                  btn('Record extended reading').click()
+                  expect(page.get_by_label('Independent reading attempt',exact=True)).to_have_attribute('readonly','')
+                  btn('Reveal Punctuation').click()
+                  btn('Reveal Translation').click()
+                  btn('Save vocabulary: 女').click()
+                  page.get_by_label('Revised extended reading',exact=True).fill('Acknowledging the limits of knowledge.')
+                  page.get_by_role('checkbox',name='I needed outside help or the annotations to understand the text.').check()
+                  expect(btn('Understood independently')).to_be_disabled()
+                  btn('Understood with assistance').click()
+                  expect(page.get_by_text('Reading assessment saved: Understood with assistance.',exact=True)).to_be_visible()
+                  btn('Historical vocabulary').click()
+                  btn('Recall gloss: 女').click()
+                  expect(page.get_by_text('Second-person pronoun here; read as 汝.',exact=True)).to_be_visible()
+                  btn('Cross-period comparison').click()
+                  expect(page.get_by_text('無以致千里',exact=True)).to_be_visible()
+                  expect(page.get_by_text('則無以為命',exact=True)).to_be_visible()
+                  btn('Corpus reader').click()
+                  page.get_by_label('Historical genre',exact=True).select_option('All genres')
+                  page.get_by_label('Historical period',exact=True).select_option('Han')
+                  btn('Ambition in a historical narrative · Level 2').click()
+                  expect(page.get_by_text('陳涉少時嘗與人傭耕輟耕之壟上悵恨久之曰苟富貴無相忘',exact=True)).to_be_visible()
+                  page.get_by_label('Historical period',exact=True).select_option('Qing')
+                  btn('Trade and imperial benevolence · Level 3').click()
+                  expect(page.get_by_text('且如大黃茶葉湖絲等物皆國中寶貴之產貴國若不得此則無以為命而天朝一視同仁許其販運出洋絕不靳惜無非推恩外服以天地之心為心也',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export extended reading record (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Initial interpretation about knowledge.' in exported and 'Acknowledging the limits of knowledge.' in exported and 'Saved vocabulary: 女' in exported
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Extended reading').click()
+                  btn('Knowing and not knowing · Level 1 · Assessed').click()
+                  expect(page.get_by_label('Independent reading attempt',exact=True)).to_have_value('Initial interpretation about knowledge.')
+                  expect(page.get_by_label('Revised extended reading',exact=True)).to_have_value('Acknowledging the limits of knowledge.')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).extendedCorpus['analects-217'].familiar",KEY)
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.6 corpus filters, attested readings, concealed annotations, vocabulary, assessment and persistence passed',size,flush=True)
                   context.close()
               browser.close()
           PY
