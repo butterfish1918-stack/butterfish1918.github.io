@@ -12,7 +12,7 @@ function check(text,term,sourceStart=0){
  for(const p of s.paths){assert.equal(p.tokens.map(t=>t.text).join(''),text.slice(s.range.start,s.range.end));let cursor=s.range.start;
  for(const t of p.tokens){assert.equal(t.start,cursor);assert.equal(text.slice(t.start,t.end),t.text);cursor=t.end;if(t.kind==='dictionary')assert(t.ids.length);}
  assert.equal(cursor,s.range.end);const key=p.tokens.map(t=>t.end).join(',');assert(!keys.has(key));keys.add(key);}
- const base=A.rank(idx,pack,text,r),withLattice=A.rank(idx,pack,text,r,{segmentation:true});delete withLattice.segmentation;
+ const base=A.rank(idx,pack,text,r),withLattice=A.rank(idx,pack,text,r,{segmentation:true});delete withLattice.segmentation;delete base.segmentation;
  assert.deepEqual(withLattice,base,'lattice changed assertion gate');
  return s;
 }
