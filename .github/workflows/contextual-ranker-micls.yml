@@ -1,0 +1,34 @@
+name: Contextual ranker MiCLS expansion
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - 'classical-preview/contextual-ranker-test/training/micls_learn.py'
+      - 'classical-preview/contextual-ranker-test/training/test_micls_learn.py'
+      - '.github/workflows/contextual-ranker-micls.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  micls-research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Regression tests
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: python -m unittest -v test_micls_learn.py
+      - name: Acquire versioned MiCLS training partition only
+        run: |
+          curl --fail --location --retry 3 --max-time 240 --max-filesize 50000000 'https://huggingface.co/datasets/wyy209/MiCLS/resolve/dc4713c88a89d5c8c63d4ef104421047ffabb2b5/train.tsv' -o /tmp/micls-train.tsv
+          sha256sum /tmp/micls-train.tsv
+      - name: Learn broader sense inventory
+        run: python classical-preview/contextual-ranker-test/training/micls_learn.py --train /tmp/micls-train.tsv --report micls-research-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: micls-research-report
+          path: micls-research-report.json
+          if-no-files-found: error
