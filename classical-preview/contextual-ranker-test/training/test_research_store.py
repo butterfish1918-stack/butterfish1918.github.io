@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-FILES=["research-model-store.mjs","test-research-model-store.mjs","sequence-sidecar.mjs","static-sidecar.mjs","sense-sidecar.mjs"]
+FILES=["research-model-store.mjs","test-research-model-store.mjs","sequence-sidecar.mjs","static-sidecar.mjs","sense-sidecar.mjs","research-lookup.mjs","research-session.mjs","research-worker.mjs"]
 with tempfile.TemporaryDirectory() as d:
     root=Path(d)
     for name in FILES:shutil.copyfile(Path(__file__).with_name(name),root/name)
@@ -51,8 +51,11 @@ self.addEventListener('fetch',e=>e.respondWith(caches.match(e.request).then(r=>r
                 if simulated_offline:context.set_offline(True)
                 page=context.new_page();page.goto(url,wait_until="domcontentloaded")
                 assert page.evaluate("!!navigator.serviceWorker.controller")
+                response=page.evaluate("""async()=>{const worker=new Worker('./research-worker.mjs',{type:'module'});try{return await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Worker timeout')),15000);worker.onmessage=e=>{clearTimeout(timer);resolve(e.data);};worker.onerror=e=>{clearTimeout(timer);reject(Error(e.message));};worker.postMessage({kind:'rank',id:1,text:'甲',start:0,end:1});});}finally{worker.terminate();}}""")
+                assert response["id"]==1 and response["models"]["joint"]["version"]=="v2" and response["models"]["static"]["version"]=="v1",response
+                assert response["result"]["grammar"]["selected"][0]["text"]=="甲" and response["result"]["semantic"]["candidates"][0]["id"]=="sample" and response["assertion"] is None,response
                 assert page.evaluate("async()=>await (await import('./test-research-model-store.mjs')).offline()")
-                results.append({"engine":engine.name,"offlineNewPage":simulated_offline,"originUnavailable":True,"deniedOriginRequests":Handler.denied,"atomicReplacement":True,"failedUpdatePreserved":True,"cancelledUpdatePreserved":True,"independentRemoval":True,"syntheticFixtures":True})
+                results.append({"engine":engine.name,"offlineNewPage":simulated_offline,"originUnavailable":True,"deniedOriginRequests":Handler.denied,"atomicReplacement":True,"failedUpdatePreserved":True,"cancelledUpdatePreserved":True,"independentRemoval":True,"syntheticFixtures":True,"workerInference":True})
                 print("Storage lifecycle passed",engine.name,"browser offline" if simulated_offline else "origin unavailable",flush=True)
                 context.close();browser.close()
     finally:
