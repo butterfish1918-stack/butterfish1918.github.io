@@ -87,6 +87,18 @@ inline std::string bounceMixManifest(const std::vector<AudioClip>& clips,const s
  for(auto i:indices){auto& c=clips.at(i).spec;auto& strip=mix.strips.at(size_t(c.track));s<<"Source channel "<<c.track+1<<" / tape "<<sheet.allocation.at(size_t(c.track))<<" / "<<std::quoted(c.path)<<" / trim "<<strip.db<<" dB / balance "<<strip.pan<<" / mute "<<strip.mute<<" / invert "<<strip.invert<<" / provenance "<<std::quoted(c.provenance)<<"\n";}
  return s.str();
 }
+struct BounceArchiveHeader {int version=0,destination=0,capacity=0;double rate=0;uint64_t frames=0;};
+inline BounceArchiveHeader readBounceArchiveHeader(const std::string& bytes){
+ if(bytes.empty()||bytes.size()>256*1024)throw std::runtime_error("Invalid reduction manifest size");
+ std::istringstream in(bytes);in.imbue(std::locale::classic());std::string line,magic,extra;BounceArchiveHeader h;
+ auto read=[&]{if(!std::getline(in,line))throw std::runtime_error("Truncated reduction manifest");return std::istringstream(line);};
+ auto first=read();first.imbue(std::locale::classic());if(!(first>>magic>>h.version)||magic!="ORION_BOUNCE"||h.version<1||h.version>3||first>>extra)throw std::runtime_error("Unsupported reduction manifest version");
+ auto second=read();std::string a,b,c,slash; if(!(second>>a>>b>>c>>h.destination>>slash>>h.capacity)||a!="Destination"||b!="tape"||c!="position"||slash!="/"||second>>extra)throw std::runtime_error("Invalid reduction destination");
+ if(h.destination<1||h.destination>h.capacity||std::find(tapeCapacities.begin(),tapeCapacities.end(),h.capacity)==tapeCapacities.end())throw std::runtime_error("Invalid reduction tape capacity");
+ auto third=read();third.imbue(std::locale::classic());std::string hz,frames; if(!(third>>h.rate>>hz>>slash>>h.frames>>frames)||hz!="Hz"||slash!="/"||frames!="frames"||third>>extra||!std::isfinite(h.rate)||h.rate<8000||h.rate>192000||!h.frames||double(h.frames)>h.rate*600)throw std::runtime_error("Invalid reduction audio format");
+ return h;
+}
+inline std::string bounceArchiveWaveName(const BounceArchiveHeader& h){return "Tape "+std::to_string(h.destination)+" - reduction.wav";}
 inline std::string bounceManifest(const std::vector<AudioClip>& clips,const std::vector<size_t>& indices,const TapeSheet& sheet,int dest,double rate,uint64_t frames,bool mono){
  std::ostringstream s;s.imbue(std::locale::classic());
  s<<"ORION_BOUNCE 1\n"<<"Destination tape position "<<dest<<" / "<<sheet.capacity<<"\n"<<rate<<" Hz / "<<frames<<" frames\n"<<(mono?"Dual mono":"Stereo")<<" / equal-weight average / 24-bit PCM / no added processing\n";
