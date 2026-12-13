@@ -66,3 +66,34 @@ export function characterBoundaries(text,model,counts,terms){
  }
  return spans;
 }
+
+// v27 semi-Markov decoder. Preserve v26 as the frozen independent-gap baseline.
+// Scores are uncalibrated ranking margins, not probabilities or lexical assertions.
+export function decodeBoundaries(text,model,counts,terms,{bias=0,lexicalWeight=0,maxSpan=24}={}){
+ if(model?.format!=='athenaeum-character-boundary-research'||model.schema!==1||model.language!=='zh-Hans'||!model.weights)throw Error('Invalid boundary model');
+ if(!Number.isFinite(bias)||Math.abs(bias)>4||!Number.isFinite(lexicalWeight)||lexicalWeight<0||lexicalWeight>2||!Number.isInteger(maxSpan)||maxSpan<2||maxSpan>64)throw Error('Invalid decoder configuration');
+ const spans=[];
+ for(const {chars,offsets} of runs(text)){
+  const n=chars.length,margins=new Float64Array(n+1);
+  for(let i=1;i<n;i++){
+   let score=0;for(const f of features(chars,i,counts,terms)){const v=Object.hasOwn(model.weights,f)?model.weights[f]:0;if(Number.isFinite(v))score+=v;}
+   margins[i]=score+bias;
+  }
+  const best=new Float64Array(n+1).fill(-Infinity),back=new Int32Array(n+1).fill(-1);
+  best[0]=0;
+  for(let end=1;end<=n;end++){
+   for(let start=Math.max(0,end-maxSpan);start<end;start++){
+    const word=normalize(chars.slice(start,end).join('')),count=Object.hasOwn(counts,word)?counts[word]:0;
+    // Only attested multi-character forms receive a bounded reward.
+    // Novel forms remain possible, including those absent from the dictionary.
+    const reward=end-start>1?lexicalWeight*((Number.isFinite(count)&&count>0?Math.min(1,Math.log1p(count)/Math.log(21)):0)+(terms.has(word)?.25:0)):0;
+    const score=best[start]+(end<n?margins[end]:0)+reward;
+    // Prefer shorter final spans on exact ties, matching independent gaps at zero.
+    if(score>best[end]||score===best[end]&&start>back[end]){best[end]=score;back[end]=start;}
+   }
+  }
+  const local=[];for(let end=n;end>0;){const start=back[end];if(start<0)throw Error('Incomplete boundary path');local.push({start:offsets[start],end:offsets[end],text:text.slice(offsets[start],offsets[end]),kind:'boundary-hypothesis',ids:[]});end=start;}
+  spans.push(...local.reverse());
+ }
+ return spans;
+}
