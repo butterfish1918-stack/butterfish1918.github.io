@@ -32,6 +32,7 @@ self.addEventListener('fetch', (event) => {
   const requestUrl = new URL(event.request.url);
   // Independent sub-apps: never let the root Pain Engine cache intercept them.
   if (
+    requestUrl.pathname.includes('/classical-preview/') ||
     requestUrl.pathname.includes('/heliocentric/') ||
     requestUrl.pathname.includes('/winter-registry/') ||
     requestUrl.pathname.includes('/winter-registry-06/') ||
