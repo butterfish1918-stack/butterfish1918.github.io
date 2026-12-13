@@ -73,6 +73,35 @@ def main(a):
     denied=protected(a.reserved,a.benchmark)
     if not 1<=a.limit<=100000 or not 1<=a.modulus<=1000:raise ValueError("Invalid sampling options")
     digest=hashlib.sha256(Path(a.source).read_bytes()).hexdigest()
+    source_name="tatoeba"
+    source_meta={"name":"Tatoeba Mandarin","license":"CC BY 2.0 FR","sha256":digest,"attribution":"Tatoeba contributors; source sentence URLs in annotations"}
+    provenance=[]
+    if a.news_metadata or a.news_provenance:
+        if not (a.news_metadata and a.news_provenance):
+            raise ValueError("News metadata and provenance must be supplied together")
+        source_name="wikinews"
+        source_meta=json.loads(Path(a.news_metadata).read_text(encoding="utf-8"))
+        if source_meta.get("originalSha256")!="70ce7a0b130f78fa81ce996c7189b6a3a923d4c7977a2cee24e565239468ba59":
+            raise ValueError("Unexpected Wikinews snapshot")
+        source_meta["sha256"]=digest
+        provenance=[json.loads(line) for line in Path(a.news_provenance).read_text(encoding="utf-8").splitlines()]
+        previous=0
+        for row in provenance:
+            if row["first"]!=previous+1 or row["last"]<row["first"] or not row["revision"].isdigit():
+                raise ValueError("Invalid provenance ranges")
+            previous=row["last"]
+        if not provenance or previous!=source_meta["stats"]["sentences"]:
+            raise ValueError("Incomplete news provenance")
+    from bisect import bisect_left
+    ends=[row["last"] for row in provenance]
+    def origin(sid):
+        if source_name=="tatoeba":
+            return {"source":"tatoeba","sourceId":sid,"sourceUrl":"https://tatoeba.org/en/sentences/show/"+sid}
+        pos=bisect_left(ends,int(sid))
+        if pos>=len(provenance) or not provenance[pos]["first"]<=int(sid)<=provenance[pos]["last"]:
+            raise ValueError("Missing article provenance")
+        row=provenance[pos]
+        return {"source":"wikinews","sourceId":sid,"sourceUrl":"https://zh.wikinews.org/wiki/Special:PermanentLink/"+row["revision"],"articleId":row["page"],"revision":row["revision"]}
     words=collections.Counter();tags=collections.Counter();relations=collections.Counter()
     with open(a.output,"w",encoding="utf-8") as out:
         for doc,sid in nlp.pipe(eligible(a.source,denied,a.modulus,a.limit,stats),as_tuples=True,batch_size=64):
@@ -80,12 +109,12 @@ def main(a):
             tokens,status=annotation(doc,second)
             stats[status]+=1
             if not tokens:continue
-            out.write(json.dumps({"source":"tatoeba","sourceId":sid,"sourceUrl":"https://tatoeba.org/en/sentences/show/"+sid,"boundaryEvidence":"exact-span agreement: spacy+ jieba","grammarEvidence":"spaCy only; unverified","offsetUnit":"Unicode code point","tokens":tokens},ensure_ascii=False)+"\n")
+            out.write(json.dumps({**origin(sid),"boundaryEvidence":"exact-span agreement: spacy+ jieba","grammarEvidence":"spaCy only; unverified","offsetUnit":"Unicode code point","tokens":tokens},ensure_ascii=False)+"\n")
             for t in tokens:
                 if any(han(c) for c in t["form"]):
                     words[t["form"]]+=1;tags[t["upos"]]+=1;relations[t["dependency"]]+=1
     if not stats["accepted"]:raise ValueError("No agreed annotations")
-    report={"format":"athenaeum-teacher-annotation-research","schema":1,"source":{"name":"Tatoeba Mandarin","license":"CC BY 2.0 FR","sha256":digest,"attribution":"Tatoeba contributors; source sentence URLs in annotations"},"teachers":{"spacy":spacy.__version__,"model":"zh_core_web_sm 3.8.0","jieba":jieba.__version__,"modelLicense":"MIT","trainingSourceCaveat":"OntoNotes 5 licensed to Explosion; no redistribution of teacher-derived model pending review"},"sampling":{"modulus":a.modulus,"limit":a.limit},"stats":dict(stats),"distinctWords":len(words),"wordOccurrences":sum(words.values()),"uposCounts":dict(tags),"dependencyCounts":dict(relations),"limitations":["Agreement is not ground truth or a calibrated probability","Grammar is from one teacher; dependency labels need mapping to target conventions","Exact overlap exclusions only; mixed scripts; no Classical Chinese transfer","Research-only; not activated in reader"]}
+    report={"format":"athenaeum-teacher-annotation-research","schema":1,"source":source_meta,"sourceKind":source_name,"teachers":{"spacy":spacy.__version__,"model":"zh_core_web_sm 3.8.0","jieba":jieba.__version__,"modelLicense":"MIT","trainingSourceCaveat":"OntoNotes 5 licensed to Explosion; no redistribution of teacher-derived model pending review"},"sampling":{"modulus":a.modulus,"limit":a.limit},"stats":dict(stats),"distinctWords":len(words),"wordOccurrences":sum(words.values()),"uposCounts":dict(tags),"dependencyCounts":dict(relations),"limitations":["Agreement is not ground truth or a calibrated probability","Grammar is from one teacher; dependency labels need mapping to target conventions","Exact overlap exclusions only; mixed scripts; no Classical Chinese transfer","Research-only; not activated in reader"]}
     Path(a.report).write_text(json.dumps(report,ensure_ascii=False)+"\n",encoding="utf-8")
     print("TEACHER_ANNOTATION "+json.dumps(report,ensure_ascii=False))
 
@@ -94,6 +123,8 @@ if __name__=="__main__":
     for name in ["source","output","report"]:p.add_argument("--"+name,required=True)
     p.add_argument("--reserved",action="append",required=True)
     p.add_argument("--benchmark",action="append",default=[])
+    p.add_argument("--news-metadata")
+    p.add_argument("--news-provenance")
     p.add_argument("--modulus",type=int,default=8)
     p.add_argument("--limit",type=int,default=12000)
     main(p.parse_args())
