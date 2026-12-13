@@ -167,7 +167,7 @@ RC6 release gate: run integrated Windows desktop at 100%, 125%, 150% scaling; op
 | E03 | Drag ordinary clip body or inward edge; inspect preview and release | Preview only until release; single metadata edit; undo restores; WAV unchanged |
 | E04 | Attempt drag on protected take or stale timeline | No drag edit; protected takes continue through comp tools |
 
-Minimum zoom span remains one bar and existing edit snap remains sixteenth-note or coarser. Outward trim extension, crossfades, and sample-level editing are not part of this first slice. Actual Windows interaction and scaling tests remain outstanding.
+At the initial E01–E04 stage, minimum zoom was one bar. Subsequent stages below add finer zoom, outward trims and linear crossfades; edit snap remains sixteenth-note or coarser. Actual Windows interaction and scaling tests remain outstanding.
 
 | E05 | Zoom to one sixteenth-note step; enter absolute cursor step; use arrow keys | Bounded precision navigation; Shift-arrow uses selected snap; no audio change |
 | E06 | Select clip while idle; switch waveform gain and lane height | Selected waveform requested; display changes do not alter audio or project gain |
@@ -175,3 +175,11 @@ Minimum zoom span remains one bar and existing edit snap remains sixteenth-note 
 | E08 | Focus timeline canvas and Ctrl-Z/Y | Existing local timeline history used; text-field undo unaffected |
 
 Waveform jobs already running may continue in the background. Thumbnail rendering is an overview, not a sample-accurate editor. The stored clip position remains an integer musical step. All changes are pending Windows GUI acceptance.
+
+| E09 | Trim ordinary clip inward, then extend either edge to available original audio | Original offset/length preserved appropriately; beyond-source attempts rejected; no WAV rewrite |
+| E10 | Drag past source or arrangement bounds, then release; try during playback | Invalid preview shown in red; no metadata change or history entry |
+| E11 | Select an ordinary clip and place cursor within a staggered same-channel overlap; Crossfade overlap | Earlier fade-out and later fade-in match overlap; undo/redo changes both together |
+| E12 | Attempt nested, triple, protected-take or conflicting-fade overlap | Explicit rejection; both sources and previous metadata unchanged |
+| E13 | Shorten a clip with long fades; Clear fades; save and reopen | Fade lengths bounded to clip, stationary edge prioritised; clearing persists through existing rack format |
+
+Crossfades are complementary linear ramps, not equal-power curves or destructive renders. They replace the two facing fades, retain outer fades, and require pre-existing overlap. The original audio duration is taken from resident or disk metadata; it is not inferred from a waveform thumbnail. Edits remain on the musical grid, and take references are protected. Windows GUI and auditory acceptance pending.

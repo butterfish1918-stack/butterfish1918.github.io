@@ -690,14 +690,20 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   auto safe=juce::Component::SafePointer<Player>(this);auto revision=std::make_shared<uint64_t>(clipRevision);
   std::vector<bool> committed;for(size_t i=0;i<session.tracks.size();i++)committed.push_back(channels[i].committed);
   auto history=std::make_shared<orion::TimelineHistory<std::vector<orion::AudioClip>>>();auto markerRev=std::make_shared<uint64_t>(markerRevision);
-  auto panel=std::make_unique<AudioTimelinePanel>(clipSpecs(),trackNames,committed,session.bars,session.bpm,[safe,revision,history](size_t index,orion::TimelineEdit mode,int step){
+  std::map<std::string,double> sourceDurations;for(const auto& c:audioClips){double rate=c.audio?c.audio->rate:c.diskRate;uint64_t frames=c.audio?c.audio->left.size():c.diskFrames;if(rate>0&&frames)sourceDurations[c.spec.path]=frames/rate;}
+  auto panel=std::make_unique<AudioTimelinePanel>(clipSpecs(),trackNames,committed,session.bars,session.bpm,std::move(sourceDurations),[safe,revision,history](size_t index,orion::TimelineEdit mode,int step){
    if(!safe||!safe->mixEditable()||safe->clipRevision!=*revision )throw std::runtime_error("Session changed or recording active; reopen timeline");
    const juce::ScopedLock l(safe->lock);if(safe->transport||safe->countIn.active)throw std::runtime_error("Stop playback before editing");
    std::vector<orion::AudioClip> next;
    if(mode==orion::TimelineEdit::Undo||mode==orion::TimelineEdit::Redo){next=history->restore(safe->audioClips,mode==orion::TimelineEdit::Undo);}
-   else{
+   else if(mode==orion::TimelineEdit::Crossfade){
+    auto pair=orion::timelineCrossfade(safe->clipSpecs(),index,step,int(safe->session.tracks.size()),safe->session.bars*16,safe->session.bpm);
+    next=safe->audioClips;next[pair.left].spec=pair.first;next[pair.right].spec=pair.second;
+    next[pair.left].validateSource();next[pair.right].validateSource();history->record(safe->audioClips);
+   }else{
     if(index>=safe->audioClips.size())throw std::runtime_error("Select an audio clip");
-    auto original=safe->audioClips[index];auto specs=orion::editTimelineClip(original.spec,mode,step,int(safe->session.tracks.size()),safe->session.bars*16,safe->session.bpm);
+    auto original=safe->audioClips[index];if(mode!=orion::TimelineEdit::Remove)original.validateSource();double rate=original.audio?original.audio->rate:original.diskRate;uint64_t frames=original.audio?original.audio->left.size():original.diskFrames;
+    auto specs=orion::editTimelineClip(original.spec,mode,step,int(safe->session.tracks.size()),safe->session.bars*16,safe->session.bpm,rate>0?frames/rate:-1.);
     if(safe->audioClips.size()-1+specs.size()>orion::clipLimit)throw std::runtime_error("Maximum 128 clips");
     next=safe->audioClips;
     if(specs.empty())next.erase(next.begin()+index);
