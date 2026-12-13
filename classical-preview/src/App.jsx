@@ -482,14 +482,11 @@ const classicalEmpty = () => ({version:1, attempt:'', submitted:false, hints:[],
 const classicalRead = () => {
     try {
         const raw = localStorage.getItem(CLASSICAL_KEY);
-        if (!raw) return {data:classicalEmpty(), error:''};
-        const data = JSON.parse(raw);
-        if (data.version !== 1 || typeof data.attempt !== 'string' || !Array.isArray(data.hints) ||
-            (data.saved && typeof data.saved.attempt !== 'string') ||
-            (data.custom && (!Array.isArray(data.custom.hints) || typeof data.custom.attempt !== 'string'))) throw Error('Invalid archive');
-        return {data, error:''};
+        if (raw===null) return {data:classicalEmpty(), error:'',raw:null};
+        const data = archiveValidate(JSON.parse(raw));
+        return {data, error:'',raw};
     } catch {
-        return {data:classicalEmpty(), error:'Classical archive could not be read. Existing data will not be overwritten. Export new notes before leaving.'};
+        return {data:classicalEmpty(), error:'Classical archive failed validation. Existing saved data will not be overwritten. Download the raw saved archive or restore a validated backup.',raw:undefined};
     }
 };
 const classicalBtn = {border:'1px solid #57534e', background:'#1c1917', color:'#f5f5f4', padding:'10px 14px', borderRadius:4, minHeight:44, maxWidth:'100%', whiteSpace:'normal'};
@@ -1700,15 +1697,29 @@ const ArchiveDesk=({data,persist,onRestore})=>{
  <h3>Reading preferences</h3><label>Chinese reading size<select aria-label="Chinese reading size" style={classicalField} value={prefs.font} onChange={e=>persist({readingPreferences:{...prefs,font:e.target.value}})}><option value="small">Small</option><option value="standard">Standard</option><option value="large">Large</option></select></label><label><input type="checkbox" checked={prefs.compact} onChange={e=>persist({readingPreferences:{...prefs,compact:e.target.checked}})}/> Compact workspace navigation</label>
  {status&&<p role="status">{status}</p>}</section>;
 };
+
+/* v0.9 release preparation: local help with an explicit distinction between
+   research exposure, practice results and historical verification. */
+const CLASSICAL_GUIDE=[
+ ['Start learning','Use Guided reading to record a first interpretation, reveal optional assistance and save a construction. PAIN offers transfer practice, historical review and contextual vocabulary.'],
+ ['Study progressively','Curriculum provides six learning cycles. Adaptive study uses selected-answer grammar drills and self-assessments to suggest practice. A completed cycle or correct drill is not proof of mastery.'],
+ ['Read and research','Scholarly reader offers editorial explanations without a prior attempt. Use Extended reading for a first-reading record and revision, or Advanced research for manually aligned textual witnesses and translations. Research exposure may make later readings familiar.'],
+ ['Work with sources','Check edition and locator before citing a text. Online transcriptions have not been collated against original manuscripts. Editorial translations, personal notes and imported witnesses are distinct from historical evidence. Reign-year lookup is nominal, not lunar-date conversion.'],
+ ['Protect research data','Manage → Archive and preferences exports all local Classical records as JSON. Download regularly and store securely. Backups are not encrypted by the application. Restoration replaces rather than merges the archive; a pre-restore recovery copy is kept locally when storage permits.'],
+ ['Use another device','Download a backup on the first device, transfer it securely, validate and restore it on the second. There is no automatic Classical cloud synchronization. Do not use two tabs for simultaneous editing; conflict detection can pause stale saves but does not provide transactional multi-tab locking.'],
+ ['Recover a damaged archive','If startup validation fails, existing saved bytes are retained and saving is paused. Download the raw saved archive before attempting repair or restoring a validated backup. On-screen notes may also be exported.'],
+ ['Current limitations','The corpus and curated glossaries are small, historical assessments are self-reported, and fixed review intervals are provisional. Offline reload, browser-specific speech playback and screen-reader compatibility are not yet fully verified.']
+];
+const ClassicalHelp=()=> <section style={classicalCard}><h2>Classical Desk user guide</h2><p>Release preparation · v0.9 · Local preview</p>{CLASSICAL_GUIDE.map(([heading,body])=><section key={heading}><h3>{heading}</h3><p>{body}</p></section>)}<ClassicalButton onClick={()=>classicalDownload(['CLASSICAL DESK — USER GUIDE',...CLASSICAL_GUIDE.flatMap(([heading,body])=>['',heading,body])].join('\n'),'classical-desk-user-guide.txt')}>Download user guide (.txt)</ClassicalButton></section>;
 const CLASSICAL_NAV_GROUPS=[
  ['Read',[['main','Guided reading'],['scholar','Scholarly reader'],['library','Historical library'],['corpus','Extended reading']]],
  ['Research',[['research','Advanced research'],['historicalReference','Historical reference'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study']]],
  ['Learn',[['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]],
- ['Manage',[['archive','Archive and preferences']]]
+ ['Manage',[['archive','Archive and preferences'],['help','User guide']]]
 ];
 const CLASSICAL_REVIEW_GROUPS=[
  ['Review',[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['vocabReview','Historical vocabulary review'],['adaptive','Adaptive study'],['notebook','Construction notebook']]],
- ['Manage',[['archive','Archive and preferences']]]
+ ['Manage',[['archive','Archive and preferences'],['help','User guide']]]
 ];
 const ClassicalNav=({review,panel,compact,onSelect})=>{
  const groups=review?CLASSICAL_REVIEW_GROUPS:CLASSICAL_NAV_GROUPS;
@@ -1723,6 +1734,14 @@ const ClassicalDesk = ({view,navigate}) => {
     const current = useRef(initial.data);
     const [error,setError] = useState(initial.error);
     const writeLocked=useRef(!!initial.error);
+    const savedRaw=useRef(initial.raw);
+    const [conflict,setConflict]=useState(false);
+    const conflictRef=useRef(false);
+    const flagConflict=()=>{conflictRef.current=true;setConflict(true);setError('Classical archive changed in another tab. Saving is paused to protect both copies. Download your current in-memory backup before reloading.');};
+    useEffect(()=>{
+        const observe=e=>{if((e.key===CLASSICAL_KEY||e.key===null)&&e.storageArea===localStorage){try{if(localStorage.getItem(CLASSICAL_KEY)!==savedRaw.current&&!writeLocked.current)flagConflict();}catch{flagConflict();}}};
+        window.addEventListener('storage',observe);return()=>window.removeEventListener('storage',observe);
+    },[]);
     const [note,setNote] = useState(initial.data.saved?.note || '');
     const [authoring,setAuthoring] = useState(false);
     const [draft,setDraft] = useState({title:'',source:'',text:'',hint1:'',hint2:''});
@@ -1733,21 +1752,26 @@ const ClassicalDesk = ({view,navigate}) => {
     useEffect(() => () => {if (speech.current) window.speechSynthesis?.cancel();},[]);
     const persist = patch => {
         const next = {...current.current,...patch}; current.current=next; setData(next);
-        if (writeLocked.current) return;
-        try {localStorage.setItem(CLASSICAL_KEY,JSON.stringify(next));setError('');}
-        catch {setError('Local save failed. Changes are on screen only; export your notes before leaving.');}
+        if (writeLocked.current||conflictRef.current) return;
+        try {
+            if(localStorage.getItem(CLASSICAL_KEY)!==savedRaw.current){flagConflict();return;}
+            const raw=JSON.stringify(next);
+            localStorage.setItem(CLASSICAL_KEY,raw);savedRaw.current=raw;setError('');
+        } catch {setError('Local save failed. Changes are on screen only; export your notes before leaving.');}
     };
     const restoreArchive = candidate => {
         const validated=archiveValidate(candidate);
+        if(conflictRef.current)throw Error('Restore paused: another tab changed this archive. Back up your on-screen data and reload first.');
         const next=JSON.stringify(validated);
         let previous;
         try {
             previous=localStorage.getItem(CLASSICAL_KEY);
+            if(!writeLocked.current&&previous!==savedRaw.current){flagConflict();throw Error('Archive changed');}
             // Keep the existing saved bytes, even if damaged. No other key is changed.
             localStorage.setItem(CLASSICAL_RECOVERY_KEY,previous===null?JSON.stringify(classicalEmpty()):previous);
             localStorage.setItem(CLASSICAL_KEY,next);
         } catch {throw Error('Restore refused: could not save recovery copy or replacement. Existing archive remains intact.');}
-        writeLocked.current=false;current.current=validated;setData(validated);setNote(validated.saved?.note||'');setAuthoring(false);setError('');
+        savedRaw.current=next;writeLocked.current=false;current.current=validated;setData(validated);setNote(validated.saved?.note||'');setAuthoring(false);setError('');
     };
     const playModern = () => {
         if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {setAudioStatus('Speech synthesis unavailable.');return;}
@@ -1782,9 +1806,10 @@ const ClassicalDesk = ({view,navigate}) => {
         <h1 className="font-heading" style={{color:'#f5f5f4',fontSize:30,margin:'0 0 6px'}}>{review?'PAIN · Classical review':'Athenaeum · Classical Desk'}</h1>
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
+        {conflict&&<div style={{...classicalCard,padding:12}}><ClassicalButton onClick={()=>classicalDownload(JSON.stringify(archiveEnvelope(current.current),null,2),'athenaeum-classical-unsaved.json')}>Download on-screen archive</ClassicalButton> <ClassicalButton onClick={()=>{if(window.confirm('Reload the saved archive? On-screen changes not backed up will be lost.'))window.location.reload();}}>Reload saved archive</ClassicalButton></div>}
         <ClassicalNav review={review} panel={panel} compact={readingPrefs(data).compact} onSelect={id=>{setLibraryTarget('');setPanel(id);}}/>
 
-        {panel==='archive'?<ArchiveDesk data={data} persist={persist} onRestore={restoreArchive}/>:panel==='scholar'?<ScholarReader data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='help'?<ClassicalHelp/>:panel==='archive'?<ArchiveDesk data={data} persist={persist} onRestore={restoreArchive}/>:panel==='scholar'?<ScholarReader data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -3956,7 +3981,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.8.1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.9 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
