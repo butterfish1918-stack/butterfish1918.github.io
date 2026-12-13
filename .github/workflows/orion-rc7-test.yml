@@ -1,0 +1,67 @@
+name: ORION RC7 isolated Windows test
+on:
+  push:
+    branches: [orion/audio-editing-slice4]
+    paths:
+      - 'orion-studio/native/**'
+      - 'orion-studio/index.html'
+      - '.github/workflows/orion-rc7-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-installer:
+    if: github.ref == 'refs/heads/orion/audio-editing-slice4'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Composer regression
+        run: node orion-studio/native/release/piano-roll-test.cjs
+      - name: Install WebView2 SDK
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory webview-sdk -NonInteractive
+      - name: Configure isolated profile
+        run: cmake -S orion-studio/native -B build -DORION_DESKTOP=ON -DORION_EMBEDDED=ON -DORION_TEST_PROFILE=ON -DORION_ASIO=OFF "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=${{ github.workspace }}/webview-sdk"
+      - run: cmake --build build --config Release --parallel 2
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Stage test payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Path payload,distribution | Out-Null
+          $exe=@(Get-ChildItem build/OrionDesktop_artefacts/Release -Filter '*.exe')
+          if($exe.Count -ne 1){throw 'Expected exactly one embedded executable'}
+          Copy-Item $exe[0].FullName payload/ORION-Test.exe
+          Copy-Item orion-studio/native/release/RC7-TEST-NOTES.md,orion-studio/native/release/ACCEPTANCE-TESTS.md payload/
+          @{commit=$env:GITHUB_SHA;version='1.0.0-rc.7';channel='private-test';asio=$false;finalRelease=$false} | ConvertTo-Json | Set-Content payload/build.json
+          choco install innosetup --yes --no-progress
+          if($LASTEXITCODE -ne 0){throw 'Inno Setup installation failed'}
+          $iscc=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe'
+          & $iscc "/DPayload=$((Resolve-Path payload).Path)" "/DOutput=$((Resolve-Path distribution).Path)" orion-studio/native/release/RC7-Test.iss
+          if($LASTEXITCODE -ne 0){throw 'Test setup compile failed'}
+      - name: Verify isolated install and removal
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $setup=(Get-Item distribution/ORION-Studio-RC7-Test-Windows-x64-Setup.exe).FullName
+          $dest=Join-Path $env:LOCALAPPDATA 'Programs\ORION Studio RC7 Test'
+          $production=Join-Path $env:LOCALAPPDATA 'Programs\ORION Studio'
+          if((Test-Path $dest) -or (Test-Path $production)){throw 'Expected clean runner'}
+          New-Item -ItemType Directory -Path $production | Out-Null
+          $sentinel=Join-Path $production 'Keep-me.txt'
+          'production sentinel' | Set-Content $sentinel
+          $before=(Get-FileHash $sentinel).Hash
+          $proc=Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if($proc.ExitCode -ne 0){throw 'Test setup failed'}
+          if((Get-FileHash (Join-Path $dest 'ORION-Test.exe')).Hash -ne (Get-FileHash payload/ORION-Test.exe).Hash){throw 'Installed binary mismatch'}
+          $proc=Start-Process (Join-Path $dest 'unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if($proc.ExitCode -ne 0 -or (Test-Path (Join-Path $dest 'ORION-Test.exe')) -or (Get-FileHash $sentinel).Hash -ne $before){throw 'Isolation or removal failed'}
+          $hash=(Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path $setup -Leaf)" | Set-Content -Encoding ascii "$setup.sha256"
+          @("Commit: $env:GITHUB_SHA","PASS: test setup install and removal; production sentinel retained.","App launch, runtime profile isolation, physical audio, plugins and GUI not exercised.") | Set-Content distribution/TEST-BUILD-RESULT.txt
+          Copy-Item payload/RC7-TEST-NOTES.md,payload/ACCEPTANCE-TESTS.md,payload/build.json distribution/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ORION-RC7-Isolated-Windows-Test
+          path: distribution/*
+          if-no-files-found: error
+          retention-days: 14

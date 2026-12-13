@@ -226,3 +226,13 @@ Incoming MIDI clock is observed only, not tempo-following. External Start/Stop i
 | E38 | Explicitly select disable destination external MIDI route and import | Only destination MIDI note route cleared; internal instruments and original recording unchanged |
 
 Calibration estimates the observed reference delay in an existing WAV (includes instrument attack and capture/scheduling offsets). It is not an automatic electrical loopback measurement, a continuous external clock follower or a persistent device calibration. The candidate must be checked by ear; waveform search is limited to the first five seconds. Early returns require manual placement; negative trim is rejected. Windows listening and UI acceptance pending.
+
+## Private RC7 test build acceptance
+
+| ID | Action | Expected |
+|---|---|---|
+| E39 | Install RC7 Test alongside published ORION; compare shortcuts, folders and app settings | Separate AppId, executable directory, app data and WebView2 storage; published build remains intact |
+| E40 | Open test copy of a project; change settings, save, restart | Test settings and recovery remain in test profile; no automatic published updates |
+| E41 | Uninstall test build | Only test binaries and shortcuts removed; project and application-data files retained |
+
+The private installer is non-ASIO (standard Windows audio backends), unsigned and intended for disposable project copies. The ASIO experiment remains compile-only pending distribution review. Plugin vendor settings and explicitly selected project files are not sandboxed. Tests E01–E41 remain hands-on until recorded against the exact build.
