@@ -34,6 +34,7 @@
 #include "era_desk.hpp"
 #include "method_assistant.hpp"
 #include "historical_equipment.hpp"
+#include "recording_preflight.hpp"
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -1366,15 +1367,37 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION historical equipment configurations";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
   }catch(const std::exception& e){setInfo(juce::String(e.what()));}
  }
+ void showRecordingPreflight(){
+  auto safe=juce::Component::SafePointer<Player>(this);
+  struct Panel final:juce::Component{
+   juce::TextEditor report;juce::TextButton refresh{"Refresh preflight"};std::function<juce::String()> read;
+   explicit Panel(std::function<juce::String()> fn):read(std::move(fn)){
+    addAndMakeVisible(report);addAndMakeVisible(refresh);report.setMultiLine(true);report.setReadOnly(true);report.setScrollbarsShown(true);
+    refresh.onClick=[this]{update();};setSize(850,620);update();
+   }
+   void update(){try{report.setText(read(),false);}catch(const std::exception& e){report.setText(juce::String("Preflight unavailable: ")+e.what(),false);}}
+   void resized()override{auto r=getLocalBounds().reduced(12);refresh.setBounds(r.removeFromBottom(38).removeFromLeft(200).reduced(2));report.setBounds(r.reduced(2));}
+  };
+  auto panel=std::make_unique<Panel>([safe]()->juce::String{
+   if(!safe)throw std::runtime_error("Session closed");
+   auto patch=safe->patchSnapshot();
+   const juce::ScopedLock l(safe->lock);
+   std::vector<orion::PreflightTrack> tracks(patch.channels.size());
+   for(auto& c:safe->audioClips)if(c.spec.take&&c.spec.active&&c.spec.track>=0&&size_t(c.spec.track)<tracks.size()&&!c.spec.dryPath.empty())tracks[size_t(c.spec.track)].activeDryReference=true;
+   return juce::String(orion::recordingPreflight(patch,safe->studioProfile,tracks,safe->sampleRate,safe->maxBlock));
+  });
+  juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION recording preflight";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();
+ }
  void showMethodAssistant(){
   if(!mixEditable()){setInfo("Open a session and finish recording first.");return;}
   auto safe=juce::Component::SafePointer<Player>(this);auto rev=clipRevision;auto profile=studioProfile;
   struct Panel final:juce::Component{
-   juce::Label header,notice,status;juce::ComboBox track;
+   juce::Label header,notice,status;juce::ComboBox track;juce::TextButton preflight{"Recording preflight"};
    std::array<juce::ToggleButton,3> tasks;std::array<juce::TextEditor,3> guidance;std::array<juce::TextButton,9> shortcuts;
    std::function<void(orion::DeskTool,int)> action;
-   Panel(orion::StudioProfile p,int selected,const std::vector<juce::String>& names,std::function<void(orion::DeskTool,int)> fn):action(std::move(fn)){
-    for(auto* component:std::array<juce::Component*,4>{&header,&notice,&status,&track})addAndMakeVisible(*component);
+   Panel(orion::StudioProfile p,int selected,const std::vector<juce::String>& names,std::function<void(orion::DeskTool,int)> fn,std::function<void()> check):action(std::move(fn)){
+    for(auto* component:std::array<juce::Component*,5>{&header,&notice,&status,&track,&preflight})addAndMakeVisible(*component);
+    preflight.onClick=std::move(check);
     header.setFont(juce::FontOptions(19.f));header.setText(juce::String("Production method / ")+orion::productionTechnique(p).name,juce::dontSendNotification);
     notice.setText("Optional planning checklist. Opening a tool does not apply a preset. Checkmarks reset when closed.",juce::dontSendNotification);
     for(size_t i=0;i<names.size();i++)track.addItem(names[i],int(i+1));if(!names.empty())track.setSelectedId(std::clamp(selected,0,int(names.size())-1)+1);
@@ -1387,13 +1410,13 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    }
    void updateProgress(){int done=0;for(auto& t:tasks)done+=t.getToggleState();status.setText(juce::String(done)+" / 3 preparation stages marked reviewed (manual, not an audio analysis).",juce::dontSendNotification);}
    void paint(juce::Graphics& g)override{g.fillAll(juce::Colour(0xff181e1c));g.setColour(juce::Colour(0xffb5a06f));g.fillRect(0,0,getWidth(),4);}
-   void resized()override{auto r=getLocalBounds().reduced(14);header.setBounds(r.removeFromTop(38));notice.setBounds(r.removeFromTop(30));track.setBounds(r.removeFromTop(34).removeFromLeft(460));status.setBounds(r.removeFromBottom(30));for(int i=0;i<3;i++){tasks[i].setBounds(r.removeFromTop(28));guidance[i].setBounds(r.removeFromTop(40).reduced(2));auto row=r.removeFromTop(36);for(int j=0;j<3;j++)shortcuts[i*3+j].setBounds(row.removeFromLeft(row.getWidth()/(3-j)).reduced(2));r.removeFromTop(8);}}
+   void resized()override{auto r=getLocalBounds().reduced(14);header.setBounds(r.removeFromTop(38));notice.setBounds(r.removeFromTop(30));auto top=r.removeFromTop(34);track.setBounds(top.removeFromLeft(460));preflight.setBounds(top.removeFromRight(210).reduced(2));status.setBounds(r.removeFromBottom(30));for(int i=0;i<3;i++){tasks[i].setBounds(r.removeFromTop(28));guidance[i].setBounds(r.removeFromTop(40).reduced(2));auto row=r.removeFromTop(36);for(int j=0;j<3;j++)shortcuts[i*3+j].setBounds(row.removeFromLeft(row.getWidth()/(3-j)).reduced(2));r.removeFromTop(8);}}
   };
   std::vector<juce::String> names;{const juce::ScopedLock l(lock);for(size_t i=0;i<session.tracks.size();i++)names.push_back("Track "+juce::String(int(i+1))+(i<trackNames.size()?" / "+juce::String(trackNames[i]):""));}
   auto panel=std::make_unique<Panel>(profile,chosenTrack,names,[safe,rev,profile](orion::DeskTool tool,int track){
    if(!safe||safe->clipRevision!=rev||safe->studioProfile.era!=profile.era||safe->studioProfile.technique!=profile.technique)throw std::runtime_error("Session or workflow changed; reopen production method");
    safe->openDeskTool(tool,track);
-  });
+  },[safe]{if(safe)safe->showRecordingPreflight();});
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION production method assistant";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
  }
  void showEraDesk(){
