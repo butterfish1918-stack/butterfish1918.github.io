@@ -5,6 +5,8 @@ on:
     paths:
       - 'classical-preview/contextual-ranker-test/training/annotate_bulk.py'
       - 'classical-preview/contextual-ranker-test/training/test_annotate_bulk.py'
+      - 'classical-preview/contextual-ranker-test/tests/corpus-evaluate.mjs'
+      - 'classical-preview/contextual-ranker-test/tests/character-boundaries.mjs'
       - '.github/workflows/contextual-ranker-teacher.yml'
   workflow_dispatch:
 permissions:
@@ -15,6 +17,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -23,7 +28,9 @@ jobs:
         run: python -m unittest -v test_annotate_bulk.py
       - name: Install versioned research teachers
         run: |
-          python -m pip install 'spacy==3.8.7' 'jieba==0.42.1' 'https://github.com/explosion/spacy-models/releases/download/zh_core_web_sm-3.8.0/zh_core_web_sm-3.8.0-py3-none-any.whl'
+          python -m pip install 'click==8.1.8' 'typer==0.15.4' 'setuptools==80.9.0' 'spacy==3.8.7' 'jieba==0.42.1' 'https://github.com/explosion/spacy-models/releases/download/zh_core_web_sm-3.8.0/zh_core_web_sm-3.8.0-py3-none-any.whl'
+          python -m pip check
+          python -c "import spacy,jieba; nlp=spacy.load('zh_core_web_sm',exclude=['ner']); print([(t.text,t.pos_) for t in nlp('研究中国历史。')]); print(jieba.lcut('研究中国历史。'))"
           python -m pip freeze > teacher-environment.txt
       - name: Download research corpus and reserved inputs
         shell: bash
@@ -40,18 +47,33 @@ jobs:
           curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/UniversalDependencies/UD_Chinese-CFL/r2.18/zh_cfl-ud-test.conllu' -o /tmp/teacher-input/cfl.conllu
           test "$(git hash-object /tmp/teacher-input/cfl.conllu)" = 029ae40a23928c11d09a8745ef92acea1b494d5b
           curl --fail --location --retry 3 --max-time 180 --max-filesize 25000000 'https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2' -o /tmp/teacher-input/cmn.tsv.bz2
+          for split in train dev test; do
+            ln -s "/tmp/teacher-input/$split.conllu" "/tmp/teacher-input/zh_gsdsimp-ud-$split.conllu"
+          done
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/alexamies/chinesenotes.com/165b261a2a42540b7b4aaec60859e75e6a9e72de/data/cnotes_zh_en_dict.tsv' -o /tmp/teacher-input/dictionary.tsv
+          test "$(git hash-object /tmp/teacher-input/dictionary.tsv)" = 1960bb42d707939f42c0fc6e8bc96270cead4340
       - name: Annotate deterministic pilot sample
         shell: bash
         run: |
           set -euo pipefail
           root=classical-preview/contextual-ranker-test
           python "$root/training/annotate_bulk.py" --source /tmp/teacher-input/cmn.tsv.bz2 --output teacher-annotations.jsonl --report teacher-report.json --reserved /tmp/teacher-input/train.conllu --reserved /tmp/teacher-input/dev.conllu --reserved /tmp/teacher-input/test.conllu --reserved /tmp/teacher-input/cfl.conllu --benchmark "$root/tests/benchmark.json" --benchmark "$root/tests/cue-guardrails.json"
+      - name: Evaluate student training
+        env:
+          UD_CORPUS_DIR: /tmp/teacher-input
+          UD_CFL_FILE: /tmp/teacher-input/cfl.conllu
+          CLASSICAL_DICTIONARY_TSV: /tmp/teacher-input/dictionary.tsv
+          ATHENAEUM_TEACHER_LABELS: teacher-annotations.jsonl
+          ATHENAEUM_TEACHER_REPORT: teacher-report.json
+          CORPUS_REPORT: teacher-student-evaluation.json
+        run: node classical-preview/contextual-ranker-test/tests/corpus-evaluate.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: teacher-research-report
           path: |
             teacher-report.json
             teacher-environment.txt
+            teacher-student-evaluation.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
