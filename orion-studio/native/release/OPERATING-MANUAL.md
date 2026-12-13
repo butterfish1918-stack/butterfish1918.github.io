@@ -1,7 +1,7 @@
 # ORION Studio — Operating manual
 Version 1.0 preview | Windows x64
 
-This manual describes the native preview architecture and controls. It is not a certification of GUI, device or commercial plugin compatibility. Save disposable test projects before using valuable recordings. See WINDOWS-QUICKSTART.md for package verification and installation.
+This manual describes the native preview architecture and controls. It is not a certification of GUI, device or commercial plugin compatibility. Save disposable test projects before using valuable recordings. See WINDOWS-QUICKSTART.md for graphical setup, package verification and updates. Save and close the studio before installing an update. Session → Check updates opens the published release page only after explicit confirmation.
 
 ## 1. Studio philosophy and navigation
 
