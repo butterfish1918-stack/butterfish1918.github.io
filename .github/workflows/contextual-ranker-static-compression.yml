@@ -1,0 +1,43 @@
+name: Contextual ranker static student compression
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - 'classical-preview/contextual-ranker-test/training/sense_static.py'
+      - 'classical-preview/contextual-ranker-test/training/static_compress.py'
+      - 'classical-preview/contextual-ranker-test/training/test_static_compress.py'
+      - '.github/workflows/contextual-ranker-static-compression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-research:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'pyarrow==19.0.1' 'numpy==1.26.4' 'scikit-learn==1.6.1' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'safetensors==0.5.3'
+          python -m pip check
+      - name: Regression tests
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: python -m unittest -v test_sense_static.py test_sense_distill.py test_static_compress.py
+      - name: Acquire pinned training partition
+        run: |
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
+          echo '3caba1d4e7960bb6756605010ff6a5c562c42014ad19959a839ca5f797e27ec4  /tmp/cwn-train.parquet' | sha256sum -c -
+      - name: Evaluate compact static character features
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python classical-preview/contextual-ranker-test/training/sense_static.py --train /tmp/cwn-train.parquet --report cwn-static-report.json --distill --compress-static
+      - uses: actions/upload-artifact@v4
+        with:
+          name: static-compression-research
+          path: cwn-static-report.json
+          if-no-files-found: error
