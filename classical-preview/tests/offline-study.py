@@ -102,13 +102,21 @@ with sync_playwright() as p:
         assert saved()==before
         restore(backup)
         assert saved()==pinned
-        pp.get_by_text('Pinned offline study (2)',exact=True).click()
+        # Reload offline to test restoration and navigation in a fresh document.
+        pc.set_offline(True)
+        pp.reload(wait_until='domcontentloaded')
+        expect(pb('Classical Desk')).to_be_visible(timeout=30000)
+        pb('Classical Desk').click()
+        summary=pp.get_by_text('Pinned offline study (2)',exact=True)
+        if not summary.locator('xpath=..').evaluate('(el)=>el.open'):
+            summary.click()
         pb('Open pin: Offline evidence fixture').click()
         expect(pp.get_by_role('heading',name='Offline evidence fixture',exact=True)).to_be_visible()
         pb('Personal research notes').click()
         expect(pp.get_by_text('Preserve this note.',exact=True)).to_be_visible()
         assert pp.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
         assert not errors,errors
+        pc.set_offline(False)
         pc.close()
         print('Offline study: disconnected reopen, cold read, partial shell, external media, dossier and archive restore passed',size,flush=True)
     browser.close()
