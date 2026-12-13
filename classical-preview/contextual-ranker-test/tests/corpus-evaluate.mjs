@@ -305,17 +305,23 @@ if(teacherPath){
  const {createHash}=await import('node:crypto');
  const digest=s=>createHash('sha256').update(signature(s)).digest('hex');
  const ordered=merged.accepted.map(s=>({s,key:digest(s)})).sort((a,b)=>a.key.localeCompare(b.key)).map(x=>x.s);
+ // v37: reconstruct original modulus-8 subset before scaling to larger nested samples.
+ const originalPilot=ordered.filter(s=>BigInt('0x'+digest(s).slice(0,16))%8n===0n);
+ const expanded=ordered.filter(s=>BigInt('0x'+digest(s).slice(0,16))%8n!==0n);
+ const nested=[...originalPilot,...expanded];
  const baseline=evaluateBoundaries(frozenModel,sets.dev,frozenDecoder);
  const candidates=[];
- for(const cap of [1000,4000]){
-  const pseudo=ordered.slice(0,cap);
+ for(const cap of [1000,4000,8000,16000]){
+  if(cap>nested.length&&cap!==1000&&cap!==4000)continue;
+  // Retain the original v36 ordering for its 1k/4k comparisons.
+  const pseudo=nested.slice(0,cap);
   // Gold repeated twice to reduce the influence of noisy pseudo-labels.
   // Fixed decoder and count tables isolate supervision from lexical frequency expansion.
   const student=trainBoundaries([...train,...train,...pseudo],counts,index.terms,frozenCfg);
   candidates.push({cap,pseudoSentences:pseudo.length,goldSentences:train.length,goldRepetitions:2,result:evaluateBoundaries(student,sets.dev,frozenDecoder)});
  }
  const matchedControl=trainBoundaries([...train,...train],counts,index.terms,frozenCfg);
- report.teacherStudentExperiment={scope:'development only; research pseudo-labels; no additional sense or grammar supervision; no release or independent accuracy claim',source:teacherReport.source,teachers:teacherReport.teachers,screen:merged.stats,baseline,matchedGoldRepetitionControl:evaluateBoundaries(matchedControl,sets.dev,frozenDecoder),candidates};
+ report.teacherStudentExperiment={scope:'development only; research pseudo-labels; no additional sense or grammar supervision; no release or independent accuracy claim',source:teacherReport.source,teachers:teacherReport.teachers,screen:merged.stats,sampling:{originalPilot:originalPilot.length,additional:expanded.length,nested:true},baseline,matchedGoldRepetitionControl:evaluateBoundaries(matchedControl,sets.dev,frozenDecoder),candidates};
 }else report.teacherStudentExperiment={status:'not-run',reason:'No teacher annotation artifact supplied'};
 report.targets={segmentationF1:.95,contextualSensePrecision:.95,contextualSenseCoverageFloor:.9,independentEvaluationRequired:true};
 console.log('CORPUS_EVALUATION '+JSON.stringify(report));
