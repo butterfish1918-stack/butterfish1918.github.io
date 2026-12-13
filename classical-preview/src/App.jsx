@@ -710,6 +710,188 @@ const ClassicalLibrary = ({data,persist,mode}) => {
     </section>;
 };
 
+
+/* v0.3: documentary dossier. A dossier stores scholarly notes independently
+   of language practice, with immutable quotation anchors and explicit provenance. */
+const CLASSICAL_DOSSIER = {
+    id:'conditional-argument-qing',title:'Conditional argument in Qing official writing',
+    question:'How does the same conditional construction support different persuasive purposes in legal reform and diplomacy?',
+    passages:[
+        {id:'justice-1907',title:classicalGuided.title,passage:classicalGuided,url:classicalSourceURL(classicalGuided),
+         voice:'The Ministry of Justice reporting Zhang Zhidong’s argument',recipient:'The Qing throne',genre:'Memorial on penal reform, 1907',
+         segments:['若','以省併繁文之故','竟除虛擬死罪之條','則不獨情法不得其平'],
+         formal:'若僅為簡化繁瑣規定而取消名義上判處死刑的條文，則情理與法律恐難兼顧。',
+         everyday:'如果只是為了少一些麻煩的規定，就把名義上的死刑條文取消了，情理和法律可能就很難兼顧。',
+         registerNote:'The modern examples paraphrase the fragment and omit its unfinished 不獨 continuation. The formal version preserves the explicit conditional architecture; the everyday version uses a more conversational 如果…就… construction.'},
+        {id:'lin-1839-trade',title:CLASSICAL_LIBRARY[0].title,passage:CLASSICAL_LIBRARY[0],url:CLASSICAL_LIBRARY[0].url,
+         voice:'Lin Zexu’s diplomatic communication',recipient:'The British monarch (intended addressee)',genre:'Diplomatic correspondence, 1839',
+         segments:['貴國','若不得此','則無以為命'],
+         formal:'若貴國無法取得上述物產，則恐難維持生計。',
+         everyday:'如果你們國家得不到這些東西，可能就很難維持生計了。',
+         registerNote:'The modern examples illustrate register, not historical evidence. They soften the original categorical 無以為命 with 恐難 or 可能; do not cite them as literal translations.'}
+    ],
+    recall:{id:'changlai-1727-audit',work:'硃批諭㫖 (四庫全書本)/卷040',
+        url:'https://zh.wikisource.org/wiki/'+encodeURIComponent('硃批諭㫖_(四庫全書本)/卷040'),
+        locator:'Imperial rescript following 福建廵撫常賚’s memorial dated 雍正五年九月初二日 (1727), reporting the investigation of granary stocks; paragraph beginning 勉為之經此一番清楚之後.',
+        context:'The Yongzheng emperor responds to Fujian governor Changlai’s report on the investigation of missing or misreported grain stocks. The voice is the emperor addressing the governor, rather than a memorialist addressing the throne.',
+        text:'假若逞愚昩之見沽一時虚譽稍為優柔瞻顧則朕此番徹底清理之舉殊為可惜也',
+        punctuation:'假若逞愚昩之見，沽一時虚譽，稍為優柔瞻顧，則朕此番徹底清理之舉，殊為可惜也。',
+        translation:'If you indulge misguided views, seek momentary empty praise, and hesitate out of indecision or concern for appearances, then this thorough investigation of mine would have been a great waste.',
+        feedback:'假若 introduces the hypothetical premise; 則 introduces the consequence. The governor, addressed in the preceding sentence, is the understood subject of 逞, 沽 and 瞻顧. 朕 explicitly identifies the imperial speaker; 朕此番徹底清理之舉 is the subject of the consequence. Unlike the reported legal objection or diplomatic assertion, the conditional here is an imperial admonition. Transcription variants 昩 and 虚 are retained.'}
+};
+const classicalDossierState = data => data.dossierStudy?.[CLASSICAL_DOSSIER.id] || {pins:[],notes:[],annotations:{},recall:{attempt:'',submitted:false,feedback:false,familiar:false,reflection:''}};
+const dossierPinId=(passage,index)=>passage.id+':'+index;
+const dossierNewId=()=>globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+const dossierPassage=id=>CLASSICAL_DOSSIER.passages.find(x=>x.id===id);
+const dossierQuote=(passage,index)=>passage.segments[index];
+const DOSSIER_NOTE_TYPES=['Textual observation','Interpretation / hypothesis','Open question'];
+const DossierSource=({entry})=><div style={{fontSize:14,marginTop:10}}>
+    <p><strong>Document:</strong> <a href={entry.url} target="_blank" rel="noreferrer" style={{color:'#fda4af',textDecoration:'underline'}}>{entry.passage.work}</a></p>
+    <p>{entry.passage.locator}</p>
+    <p><strong>Speaking voice:</strong> {entry.voice}<br/><strong>Intended recipient:</strong> {entry.recipient}<br/><strong>Genre:</strong> {entry.genre}</p>
+    <p style={{color:'#b8b0aa'}}>Transcription checked 13 December 2026; punctuation and interpretations are editorial. Original edition not collated.</p>
+</div>;
+const DossierPassageCard=({entry,store,save,compact=false})=>{
+    const [active,setActive]=useState(null);
+    const [draft,setDraft]=useState('');
+    const [layers,setLayers]=useState([]);
+    const selectedId=active===null?'':dossierPinId(entry,active);
+    const pin=store.pins.find(p=>p.id===selectedId);
+    const choose=i=>{setActive(i);setDraft(store.annotations[dossierPinId(entry,i)]||'');};
+    const addPin=()=>{
+        if(active===null||pin)return;
+        save({pins:[...store.pins,{id:selectedId,passageId:entry.id,index:active,quote:dossierQuote(entry,active),source:entry.passage.work,locator:entry.passage.locator,url:entry.url,createdAt:new Date().toISOString()}]});
+    };
+    return <section style={{...classicalCard,padding:compact?12:classicalCard.padding}}>
+        <h3>{entry.title}</h3><p>{entry.passage.context}</p><DossierSource entry={entry}/>
+        <p style={{fontSize:13,color:'#a8a29e'}}>Select an exact transcription segment. Clause divisions are editorial.</p>
+        <div style={{display:'flex',flexWrap:'wrap',gap:5,margin:'12px 0'}} aria-label={entry.title+' transcription segments'}>
+            {entry.segments.map((seg,i)=><ClassicalButton key={i} aria-pressed={active===i} aria-label={entry.title+' segment '+(i+1)+': '+seg} onClick={()=>choose(i)}><span lang="zh-Hant" style={{fontSize:23}}>{seg}</span></ClassicalButton>)}
+        </div>
+        {active!==null&&<div style={{borderTop:'1px solid #44403c',paddingTop:10}}>
+            <p><strong>Selected quotation:</strong> <span lang="zh-Hant">{dossierQuote(entry,active)}</span></p>
+            <label>Text annotation<textarea aria-label={entry.title+' text annotation'} style={classicalField} rows={2} value={draft} onChange={e=>setDraft(e.target.value)}/></label>
+            <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+                <ClassicalButton onClick={()=>save({annotations:{...store.annotations,[selectedId]:draft}})}>Save text annotation</ClassicalButton>
+                <ClassicalButton disabled={!!pin} onClick={addPin}>{pin?'Evidence pinned':'Pin selected evidence'}</ClassicalButton>
+            </div>
+        </div>}
+        {[['Editorial punctuation',entry.passage.punctuation],['Grammatical analysis',entry.passage.grammar],['Translation',entry.passage.translation]].map(([label,value],i)=><div key={i} style={{marginTop:8}}>
+            <ClassicalButton aria-expanded={layers.includes(i)} onClick={()=>setLayers(layers.includes(i)?layers.filter(n=>n!==i):[...layers,i])}>{layers.includes(i)?'Hide ':'Show '}{label}</ClassicalButton>
+            {layers.includes(i)&&<p style={{whiteSpace:'pre-wrap'}}>{value}</p>}
+        </div>)}
+    </section>;
+};
+const ClassicalDossier=({data,persist})=>{
+    const [tab,setTab]=useState('read');
+    const [reading,setReading]=useState(CLASSICAL_DOSSIER.passages[0].id);
+    const [type,setType]=useState(DOSSIER_NOTE_TYPES[0]);
+    const [body,setBody]=useState('');
+    const [links,setLinks]=useState([]);
+    const [editId,setEditId]=useState('');
+    const [notice,setNotice]=useState('');
+    const [recallOpen,setRecallOpen]=useState(false);
+    const store=classicalDossierState(data);
+    const recall=store.recall;
+    const save=patch=>persist({dossierStudy:{...data.dossierStudy,[CLASSICAL_DOSSIER.id]:{...store,...patch}}});
+    const saveRecall=patch=>save({recall:{...recall,...patch}});
+    const resetNote=()=>{setEditId('');setBody('');setLinks([]);setType(DOSSIER_NOTE_TYPES[0]);};
+    const saveNote=()=>{
+        if(!body.trim()||(type!==DOSSIER_NOTE_TYPES[2]&&!links.length))return;
+        const existing=store.notes.find(n=>n.id===editId);
+        const note={id:existing?.id||dossierNewId(),type,text:body.trim(),pinIds:[...links],createdAt:existing?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};
+        save({notes:existing?store.notes.map(n=>n.id===note.id?note:n):[...store.notes,note]});resetNote();setNotice('Research note saved.');
+    };
+    const editNote=n=>{setEditId(n.id);setType(n.type);setBody(n.text);setLinks([...n.pinIds]);setNotice('Editing existing research note.');};
+    const removePin=pin=>{
+        if(store.notes.some(n=>n.pinIds.includes(pin.id))){setNotice('Evidence is cited by a research note. Remove that citation first.');return;}
+        save({pins:store.pins.filter(p=>p.id!==pin.id)});setLinks(links.filter(id=>id!==pin.id));setNotice('Evidence pin removed.');
+    };
+    const exportDossier=()=>{
+        const lines=[CLASSICAL_DOSSIER.title,'Research question: '+CLASSICAL_DOSSIER.question,'Source status: verified online transcriptions, not collated with original editions.',''];
+        for(const p of CLASSICAL_DOSSIER.passages){
+            lines.push('DOCUMENT: '+p.title,p.passage.work,p.passage.locator,p.url,'Voice: '+p.voice,'Recipient: '+p.recipient,'TRANSCRIPTION: '+p.segments.join(''),'');
+            p.segments.forEach((seg,i)=>{const annotation=store.annotations[dossierPinId(p,i)];if(annotation)lines.push('ANNOTATION ['+seg+']: '+annotation);});
+        }
+        lines.push('','EVIDENCE PINS');
+        for(const p of store.pins)lines.push(p.id+' | '+p.quote,p.source+' — '+p.locator,p.url);
+        lines.push('','RESEARCH NOTES (learner-authored, not source text)');
+        for(const n of store.notes)lines.push(n.type+': '+n.text,'Evidence: '+(n.pinIds.join(', ')||'None'),'');
+        lines.push('LANGUAGE RECALL (separate from research notes)','First attempt: '+recall.attempt,'Prior encounter: '+(recall.familiar?'Self-reported':'Unknown / not reported'),'Reflection: '+recall.reflection);
+        if(recall.feedback)lines.push('Recall source: '+CLASSICAL_DOSSIER.recall.work,CLASSICAL_DOSSIER.recall.locator,CLASSICAL_DOSSIER.recall.url,'Recall transcription: '+CLASSICAL_DOSSIER.recall.text);
+        classicalDownload(lines.join('\n'),'classical-research-dossier.txt');
+    };
+    return <section style={classicalCard}>
+        <h2>Reading dossier · {CLASSICAL_DOSSIER.title}</h2>
+        <p><strong>Research question:</strong> {CLASSICAL_DOSSIER.question}</p>
+        <p style={{color:'#a8a29e'}}>{store.pins.length} evidence pins · {store.notes.length} research notes · {recall.feedback?'Recall reviewed':'Recall pending'}</p>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}} aria-label="Dossier sections">
+            {[['read','Read documents'],['compare','Compare passages'],['evidence','Evidence and research notes'],['recall','Dossier recall'],['register','Register bridge']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setNotice('');}}>{label}</ClassicalButton>)}
+        </div>
+        {tab==='read'&&<>
+            <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>{CLASSICAL_DOSSIER.passages.map(p=><ClassicalButton key={p.id} aria-pressed={reading===p.id} onClick={()=>setReading(p.id)}>{p.title}</ClassicalButton>)}</div>
+            <DossierPassageCard key={reading} entry={dossierPassage(reading)} store={store} save={save}/>
+        </>}
+        {tab==='compare'&&<>
+            <h3>Parallel documentary reading</h3>
+            <p>Compare what each author presents as a consequence, who is addressed, and what the argument seeks to accomplish. The excerpts alone do not establish the truth of either prediction.</p>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,290px),1fr))',gap:12}}>
+                {CLASSICAL_DOSSIER.passages.map(p=><DossierPassageCard key={p.id} entry={p} store={store} save={save} compact/>)}
+            </div>
+        </>}
+        {tab==='evidence'&&<>
+            <h3>Evidence pins</h3><p>Quotation text and source location are retained exactly as pinned. A pin is evidence, not a conclusion.</p>
+            {!store.pins.length&&<p>No evidence pinned yet. Select a transcription segment in Read or Compare.</p>}
+            {store.pins.map(p=><div key={p.id} style={{...classicalCard,padding:12}}>
+                <ClassicalChinese>{p.quote}</ClassicalChinese><p>{p.source} · {p.locator}</p><a href={p.url} target="_blank" rel="noreferrer" style={{color:'#fda4af'}}>Open source</a>
+                {store.annotations[p.id]&&<p><strong>Annotation:</strong> {store.annotations[p.id]}</p>}
+                <div style={{marginTop:8}}><ClassicalButton aria-label={'Remove evidence '+p.quote} disabled={store.notes.some(n=>n.pinIds.includes(p.id))} onClick={()=>removePin(p)}>Remove pin</ClassicalButton></div>
+            </div>)}
+            <h3>Research notes</h3>
+            <p>Observations and interpretations must cite at least one pin. Open questions may remain uncited. Notes are not automatically scored or treated as factual claims.</p>
+            <label>Note type<select aria-label="Research note type" style={classicalField} value={type} onChange={e=>setType(e.target.value)}>{DOSSIER_NOTE_TYPES.map(t=><option key={t}>{t}</option>)}</select></label>
+            <label>Research note<textarea aria-label="Research note" rows={4} style={classicalField} value={body} onChange={e=>setBody(e.target.value)}/></label>
+            <fieldset style={{border:'1px solid #57534e',padding:10,marginBottom:12,minWidth:0}}><legend>Cite pinned evidence</legend>
+                {store.pins.map(p=><label key={p.id} style={{display:'block',overflowWrap:'anywhere',marginBottom:6}}><input type="checkbox" checked={links.includes(p.id)} onChange={e=>setLinks(e.target.checked?[...links,p.id]:links.filter(x=>x!==p.id))}/> <span lang="zh-Hant">{p.quote}</span></label>)}
+            </fieldset>
+            <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><ClassicalButton disabled={!body.trim()||(type!==DOSSIER_NOTE_TYPES[2]&&!links.length)} onClick={saveNote}>{editId?'Update research note':'Save research note'}</ClassicalButton>{editId&&<ClassicalButton onClick={resetNote}>Cancel editing</ClassicalButton>}</div>
+            {store.notes.map(n=><div key={n.id} style={{borderTop:'1px solid #44403c',marginTop:16,paddingTop:12}}>
+                <h4>{n.type}</h4><p style={{whiteSpace:'pre-wrap'}}>{n.text}</p>
+                <p style={{fontSize:14}}>Evidence: {n.pinIds.map(id=>store.pins.find(p=>p.id===id)?.quote||'Missing pin').join(' · ')||'No citation'}</p>
+                <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><ClassicalButton onClick={()=>editNote(n)}>Edit research note</ClassicalButton><ClassicalButton onClick={()=>{save({notes:store.notes.filter(x=>x.id!==n.id)});if(editId===n.id)resetNote();setNotice('Research note removed.');}}>Delete research note</ClassicalButton></div>
+            </div>)}
+        </>}
+        {tab==='recall'&&<>
+            <h3>Apply the reading method to another document</h3>
+            <p>This historical text is reserved for recall and is not used elsewhere in the preview. If you have encountered it outside the app, mark it as familiar.</p>
+            {!recallOpen&&!recall.submitted&&!recall.attempt?<ClassicalButton onClick={()=>setRecallOpen(true)}>Begin dossier recall</ClassicalButton>:<>
+                <ClassicalChinese>{CLASSICAL_DOSSIER.recall.text}</ClassicalChinese>
+                <label>Dossier recall attempt<textarea aria-label="Dossier recall attempt" rows={4} style={classicalField} value={recall.attempt} readOnly={recall.submitted} onChange={e=>saveRecall({attempt:e.target.value})}/></label>
+                <label style={{display:'block',marginBottom:12}}><input type="checkbox" disabled={recall.submitted} checked={recall.familiar} onChange={e=>saveRecall({familiar:e.target.checked})}/> I recognise this passage from an earlier encounter.</label>
+                {!recall.submitted?<ClassicalButton disabled={!recall.attempt.trim()} onClick={()=>saveRecall({submitted:true,submittedAt:new Date().toISOString()})}>Record dossier recall</ClassicalButton>:<>
+                    {!recall.feedback?<ClassicalButton onClick={()=>saveRecall({feedback:true})}>Reveal dossier recall feedback</ClassicalButton>:<>
+                        <p>{recall.familiar?'Prior exposure reported: repeat recall.':'No prior exposure reported; novelty cannot be independently verified.'}</p>
+                        <ClassicalChinese>{CLASSICAL_DOSSIER.recall.punctuation}</ClassicalChinese>
+                        <p>{CLASSICAL_DOSSIER.recall.translation}</p><p>{CLASSICAL_DOSSIER.recall.feedback}</p><p>{CLASSICAL_DOSSIER.recall.context}</p><ClassicalLibrarySource entry={CLASSICAL_DOSSIER.recall}/>
+                        <label>Recall reflection<textarea aria-label="Dossier recall reflection" rows={3} style={classicalField} value={recall.reflection} onChange={e=>saveRecall({reflection:e.target.value})}/></label>
+                    </>}
+                </>}
+            </>}
+        </>}
+        {tab==='register'&&<>
+            <h3>Classical → modern formal → everyday Mandarin</h3>
+            <p>These are editorial register illustrations, not attested modern quotations or exact equivalents. Note differences in modality, rhetorical force and sentence structure.</p>
+            {CLASSICAL_DOSSIER.passages.map(p=><div key={p.id} style={classicalCard}>
+                <h4>{p.title}</h4><p><strong>Historical transcription</strong></p><ClassicalChinese>{p.segments.join('')}</ClassicalChinese>
+                <p><strong>Modern formal paraphrase</strong></p><ClassicalChinese>{p.formal}</ClassicalChinese>
+                <p><strong>Everyday paraphrase</strong></p><ClassicalChinese>{p.everyday}</ClassicalChinese><p>{p.registerNote}</p><DossierSource entry={p}/>
+            </div>)}
+        </>}
+        {notice&&<p role="status">{notice}</p>}
+        <div style={{marginTop:16}}><ClassicalButton onClick={exportDossier}>Export research dossier (.txt)</ClassicalButton></div>
+    </section>;
+};
+
 const ClassicalDesk = ({view,navigate}) => {
     const [initial] = useState(classicalRead);
     const [data,setData] = useState(initial.data);
@@ -762,9 +944,9 @@ const ClassicalDesk = ({view,navigate}) => {
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
         <nav aria-label="Classical workspaces" style={{display:'flex',flexWrap:'wrap',gap:8,margin:'12px 0 18px'}}>
-            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
+            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['dossier','Reading dossiers'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
         </nav>
-        {(panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel} data={data} persist={persist} mode={panel}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel} data={data} persist={persist} mode={panel}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -2936,7 +3118,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.2.1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.3 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
