@@ -647,7 +647,7 @@ const SOURCE_AUDIT={
  'mencius-1a7':['Transcription reread','Wikisource traditional display, 梁惠王上 7; wording matches.'],
  'xunzi-learning':['Transcription reread','Current Wikisource page agrees with the stored main text and variant 至. Pinned historical revision was not reopened.'],
  'shiji-chen-she':['Transcription reread','Wikisource traditional display, 卷48 opening biography; wording matches.'],
- 'yongzheng-personal-responsibility':['Recheck outstanding','Indexed text of 卷174之06 corroborates the salt-administration memorial and the reference to 張復, but the complete stored quotation has not been independently reread in this audit.'],
+ 'yongzheng-personal-responsibility':['Recheck outstanding','Indexed text of 卷174之06 corroborates the salt-administration memorial and the opening 但以微〈臣〉之故致於上費. The complete stored quotation has not been independently reread; verify before scholarly citation.'],
  'maizhu-relief':['Search extract checked','Unconverted transcription mirror matches the stored excerpt, including 来 and brackets around 臣. The facsimile page transcription and Shidian Guji also corroborate the passage; original scan not collated.'],
  'maizhu-1730-extended':['Search extract checked','Unconverted Wikisource mirror extract matches the full stored passage. Traditional conversion changes 来 to 來; the stored characters are retained to preserve quotation offsets.']
 };
@@ -1732,7 +1732,7 @@ const ArchiveDesk=({data,persist,onRestore})=>{
 
 /* Offline installation is opt-in and scoped to the preview. Static resources
    only; the research archive remains in localStorage, never in Cache Storage. */
-const OFFLINE_CACHE='classical-preview-shell-v10rc1';
+const OFFLINE_CACHE='classical-preview-shell-v10';
 const offlineScope=()=>new URL('./',window.location.href).href;
 const offlineAssets=()=>['./index.html','./src/App.jsx','../vendor/react.development.js','../vendor/react-dom.development.js','../vendor/babel.min.js','../vendor/lucide.js','../icons/pain-icon.svg'].map(p=>new URL(p,offlineScope()).href);
 const offlineSupported=()=>window.isSecureContext&&'serviceWorker' in navigator&&'caches' in window;
@@ -1798,9 +1798,9 @@ const RELEASE_CHECKLIST=[
  ['Archive','Version 1 Classical archive; backups and explicit replacement remain compatible with previous preview releases.'],
  ['Source provenance','Four transcriptions reread, six checked against search extracts, one exact-text recheck outstanding. No manuscript collation is claimed.'],
  ['Offline upgrades','Check for offline update while online. When an update is waiting, finish and back up research, close every Classical preview tab and reopen. No forced activation; no partial in-place shell repair.'],
- ['Limitations','Chromium desktop and mobile viewport checks are automated. Native mobile Safari, Firefox, screen readers and audible speech still need independent acceptance checks. The root application or browser may evict offline caches.']
+ ['Limitations','Chromium desktop and mobile viewport regression tests and Firefox/WebKit smoke checks are automated. Native mobile Safari, screen readers, audible speech and cross-browser offline upgrades still require independent acceptance checks. The root application or browser may evict offline caches.']
 ];
-const ClassicalRelease=()=> <section style={classicalCard}><h2>Classical Desk v1.0 release candidate</h2><p>RC1 · 13 December 2026 · Separate local preview. This is not yet a stable-release certification.</p>{RELEASE_CHECKLIST.map(([title,body])=><article key={title}><h3>{title}</h3><p>{body}</p></article>)}<h3>Historical source audit</h3>{Object.entries(SOURCE_AUDIT).map(([id,[status,detail]])=>{const p=SCHOLAR_DOCUMENTS.find(x=>x.id===id);return <article key={id}><h4>{p?.title||id}</h4><p>{status} — {detail}</p>{p&&<a href={p.url} target="_blank" rel="noreferrer">Source transcription</a>}</article>;})}<ClassicalButton onClick={()=>classicalDownload(['CLASSICAL DESK v1.0 RC1','13 December 2026',...RELEASE_CHECKLIST.flatMap(([title,body])=>['',title,body]),'',...Object.entries(SOURCE_AUDIT).map(([id,[status,detail]])=>id+' | '+status+' | '+detail)].join('\n'),'classical-desk-v1-rc1-release-notes.txt')}>Download release notes (.txt)</ClassicalButton></section>;
+const ClassicalRelease=()=> <section style={classicalCard}><h2>Classical Desk v1.0 release notes</h2><p>Version 1.0 · 13 December 2026 · Separate local preview. Initial functional release, with the limitations below.</p>{RELEASE_CHECKLIST.map(([title,body])=><article key={title}><h3>{title}</h3><p>{body}</p></article>)}<h3>Historical source audit</h3>{Object.entries(SOURCE_AUDIT).map(([id,[status,detail]])=>{const p=SCHOLAR_DOCUMENTS.find(x=>x.id===id);return <article key={id}><h4>{p?.title||id}</h4><p>{status} — {detail}</p>{p&&<a href={p.url} target="_blank" rel="noreferrer">Source transcription</a>}</article>;})}<ClassicalButton onClick={()=>classicalDownload(['CLASSICAL DESK v1.0','13 December 2026',...RELEASE_CHECKLIST.flatMap(([title,body])=>['',title,body]),'',...Object.entries(SOURCE_AUDIT).map(([id,[status,detail]])=>id+' | '+status+' | '+detail)].join('\n'),'classical-desk-v1-release-notes.txt')}>Download release notes (.txt)</ClassicalButton></section>;
 const CLASSICAL_GUIDE=[
  ['Start learning','Use Guided reading to record a first interpretation, reveal optional assistance and save a construction. PAIN offers transfer practice, historical review and contextual vocabulary.'],
  ['Study progressively','Curriculum provides six learning cycles. Adaptive study uses selected-answer grammar drills and self-assessments to suggest practice. A completed cycle or correct drill is not proof of mastery.'],
@@ -4087,7 +4087,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v1.0 RC1 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical Desk v1.0 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
