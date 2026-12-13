@@ -609,7 +609,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   if(!loaded||loadingPlugin||captureActive.load()||printing||pendingPackage){if(manual)throw std::runtime_error("Finish recording, plugin loading or project opening first.");return;}
   {const juce::ScopedTryLock l(lock);if(!l.isLocked()||transport){if(manual)throw std::runtime_error("Stop playback before making a recovery snapshot.");return;}}
   lastRecoveryAttempt=now;
-  juce::InterProcessLock::ScopedLockType checkpointGuard(checkpointLock,0);if(!checkpointGuard.isLocked())throw std::runtime_error("Another ORION instance is using recovery slots");
+  if(!checkpointLock.enter(0))throw std::runtime_error("Another ORION instance is using recovery slots");struct CheckpointGuard{juce::InterProcessLock& lock;~CheckpointGuard(){lock.exit();}} checkpointGuard{checkpointLock};
   auto snapshot=packageSnapshot(payload);auto json=packageComposition(payload);
   // A browser-only edit must not be paired with an older native arrangement.
   if(orion::sessionText(snapshot.first)!=orion::sessionText(session)||snapshot.second!=trackIds){if(manual)throw std::runtime_error("Send the edited arrangement to native before creating a combined recovery.");return;}
