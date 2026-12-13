@@ -469,15 +469,15 @@ const classicalGuided = {
 };
 const classicalTransfer = {
     work: '法部奏議覆變通枷號並除去苛刑摺',
-    locator: '光緒三十二年十一月初三日 (1906), date of referral cited at the beginning; report of 孫寶琦’s proposal, beginning 如謂脫逃堪虞.',
+    locator: '光緒三十三年三月二十七日奉旨依議 (1907); referral dated 光緒三十二年十一月初三日 (1906); opening paragraph quoting 孫寶琦’s proposal, beginning 如謂脫逃堪虞.',
     context: 'The Ministry of Justice responds to Sun Baoqi’s proposal to reform cangue punishment; this clause is part of the proposal quoted by the ministry.',
     text: '如謂脫逃堪虞則各省均宜仿照天津保定設立罪犯習藝所',
-    punctuation: '如謂脫逃堪虞，則各省均宜仿照天津、保定設立罪犯習藝所。',
+    punctuation: '如謂脫逃堪虞，則各省均宜仿照天津、保定設立罪犯習藝所……',
     feedback: '如, like 若 in the first passage, introduces a hypothetical premise. 謂 has an implicit subject (someone raising an objection); 脫逃堪虞 is what that person considers a risk. 則 introduces the proposed response, with 各省 as its subject. The first passage uses this structure to warn of a consequence; the second answers a possible objection with a recommendation.',
     translation: 'If it is argued that escape is a cause for concern, then all provinces should follow the example of Tianjin and Baoding and establish workshops for prisoners to learn trades.'
 };
 const classicalSourceURL = passage => 'https://zh.wikisource.org/' + (passage === classicalGuided ? 'wiki/' : 'zh/') + encodeURIComponent(passage.work);
-const classicalSourceNote = 'Wording checked against indexed Wikisource transcriptions, 13 December 2026. Direct page retrieval unavailable; no manuscript or printed-edition collation. Punctuation and readings are editorial, not part of the transcription.';
+const classicalSourceNote = 'Wording checked directly against both Wikisource transcriptions on 13 December 2026 (opening paragraphs quoting the officials’ proposals); line-wrap spacing omitted. No manuscript or printed-edition collation. Punctuation and readings are editorial, not part of the transcription.';
 const classicalEmpty = () => ({version:1, attempt:'', submitted:false, hints:[], saved:null, custom:null});
 const classicalRead = () => {
     try {
