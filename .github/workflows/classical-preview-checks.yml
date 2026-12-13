@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08", "deploy/classical-preview-v081", "deploy/classical-preview-v09", "deploy/classical-preview-v091", "deploy/classical-preview-v092", "deploy/classical-preview-v10rc1"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08", "deploy/classical-preview-v081", "deploy/classical-preview-v09", "deploy/classical-preview-v091", "deploy/classical-preview-v092", "deploy/classical-preview-v10rc1", "deploy/classical-preview-v10"]
 permissions:
   contents: read
 jobs:
@@ -971,7 +971,7 @@ jobs:
                   assert 'readingExposure' in json.loads(auditbackup)['archive']
                   print('v0.9.2 source audit status, recorded exposure, archive compatibility and language module isolation passed',size,flush=True)
                   btn('Release notes').click()
-                  expect(page.get_by_role('heading',name='Classical Desk v1.0 release candidate',exact=True)).to_be_visible()
+                  expect(page.get_by_role('heading',name='Classical Desk v1.0 release notes',exact=True)).to_be_visible()
                   expect(page.get_by_text(re.compile('Recheck outstanding — Indexed text'))).to_be_visible()
                   with page.expect_download() as dl:
                       btn('Download release notes (.txt)').click()
@@ -1003,7 +1003,7 @@ jobs:
               ob('Check offline status').click()
               expect(offline_page.get_by_text('Offline shell ready.',exact=True)).to_be_visible(timeout=30000)
               assert offline_page.evaluate("async()=>{const r=await navigator.serviceWorker.getRegistration();return r.scope.endsWith('/classical-preview/');}")
-              assert offline_page.evaluate("async()=>{const c=await caches.open('classical-preview-shell-v10rc1');return (await c.keys()).length;}")==7
+              assert offline_page.evaluate("async()=>{const c=await caches.open('classical-preview-shell-v10');return (await c.keys()).length;}")==7
               offline_context.set_offline(True)
               offline_page.reload(wait_until='domcontentloaded')
               expect(ob('Classical Desk')).to_be_visible(timeout=30000)
@@ -1023,17 +1023,17 @@ jobs:
               original_worker=worker_file.read_text()
               original_app=app_file.read_text()
               try:
-                  worker_file.write_text(original_worker.replace('classical-preview-shell-v10rc1','classical-preview-shell-v10rc2-fixture'))
-                  app_file.write_text(original_app.replace('classical-preview-shell-v10rc1','classical-preview-shell-v10rc2-fixture').replace('Classical prototype v1.0 RC1','Classical prototype v1.0 RC2 test fixture'))
+                  worker_file.write_text(original_worker.replace('classical-preview-shell-v10','classical-preview-shell-v10rc2-fixture'))
+                  app_file.write_text(original_app.replace('classical-preview-shell-v10','classical-preview-shell-v10rc2-fixture').replace('Classical Desk v1.0','Classical Desk v1.0.1 test fixture'))
                   ob('Check for offline update').click()
                   offline_page.wait_for_function("async()=>!!(await navigator.serviceWorker.getRegistration()).waiting",timeout=30000)
                   ob('Check offline status').click()
                   expect(offline_page.get_by_text('Update cached. Close all Classical preview tabs and reopen to activate the new release.',exact=True)).to_be_visible(timeout=30000)
-                  assert offline_page.evaluate("async()=>await caches.has('classical-preview-shell-v10rc1') and await caches.has('classical-preview-shell-v10rc2-fixture')".replace(' and ',' && '))
+                  assert offline_page.evaluate("async()=>await caches.has('classical-preview-shell-v10') and await caches.has('classical-preview-shell-v10rc2-fixture')".replace(' and ',' && '))
                   offline_page.close()
                   offline_page=offline_context.new_page()
                   offline_page.goto('http://127.0.0.1:8765/classical-preview/')
-                  offline_page.wait_for_function("async()=>!(await navigator.serviceWorker.getRegistration()).waiting && await caches.has('classical-preview-shell-v10rc2-fixture') && !(await caches.has('classical-preview-shell-v10rc1'))",timeout=30000)
+                  offline_page.wait_for_function("async()=>!(await navigator.serviceWorker.getRegistration()).waiting && await caches.has('classical-preview-shell-v10rc2-fixture') && !(await caches.has('classical-preview-shell-v10'))",timeout=30000)
                   offline_context.set_offline(True)
                   offline_page.reload(wait_until='domcontentloaded')
                   expect(ob('Classical Desk')).to_be_visible(timeout=30000)
@@ -1054,4 +1054,57 @@ jobs:
               offline_context.close()
               print('v0.9.1 scoped offline installation, disconnected reload, research access, backup and removal passed',flush=True)
               browser.close()
+          PY
+
+  cross-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install playwright
+          python -m playwright install --with-deps firefox webkit
+      - name: Firefox and WebKit smoke checks
+        run: |
+          python -m http.server 8766 --bind 127.0.0.1 > /tmp/classical-cross-browser.log 2>&1 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          import json, pathlib
+          KEY='classical-preview-athenaeum-v1'
+          with sync_playwright() as p:
+              for engine in [p.firefox,p.webkit]:
+                  browser=engine.launch()
+                  for size in [{'width':1280,'height':900},{'width':390,'height':844}]:
+                      context=browser.new_context(viewport=size,accept_downloads=True)
+                      page=context.new_page()
+                      errors=[]
+                      page.on('pageerror',lambda err: errors.append(str(err)))
+                      page.goto('http://127.0.0.1:8766/classical-preview/')
+                      btn=lambda name: page.get_by_role('button',name=name,exact=True)
+                      expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                      btn('Classical Desk').click()
+                      page.get_by_label('Your initial reading',exact=True).fill('Cross-browser persistence check.')
+                      btn('Scholarly reader').click()
+                      page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+                      expect(page.get_by_role('heading',name='Famine relief and repatriation',exact=True)).to_be_visible()
+                      btn('Archive and preferences').click()
+                      with page.expect_download() as dl:
+                          btn('Download complete Classical backup (.json)').click()
+                      backup=pathlib.Path(dl.value.path()).read_text()
+                      assert json.loads(backup)['archive']['attempt']=='Cross-browser persistence check.'
+                      page.get_by_label('Backup JSON',exact=True).fill(backup)
+                      btn('Validate backup').click()
+                      expect(page.get_by_text('Backup validated. No changes have been made.',exact=True)).to_be_visible()
+                      page.reload()
+                      expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                      btn('Classical Desk').click()
+                      expect(page.get_by_label('Your initial reading',exact=True)).to_have_value('Cross-browser persistence check.')
+                      assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
+                      assert not errors,errors
+                      print(engine.name,size,'startup, reader, archive export/validation and persistence passed',flush=True)
+                      context.close()
+                  browser.close()
           PY
