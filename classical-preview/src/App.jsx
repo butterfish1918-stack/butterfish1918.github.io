@@ -1143,6 +1143,130 @@ const CurriculumDesk=({data,persist})=>{
  </section>;
 };
 
+
+/* v0.5 adaptive study: locally scored, original multiple-choice micro-drills.
+   A correct choice is evidence about an item, not a claim of reading mastery. */
+const ADAPTIVE_SKILLS=[
+ {id:'syntax',label:'Clause roles',unit:'clause'},
+ {id:'predication',label:'Predication and negation',unit:'predication'},
+ {id:'nominal',label:'Nominalization',unit:'nominal'},
+ {id:'particles',label:'Particle functions',unit:'particles'},
+ {id:'relations',label:'Clause relations',unit:'relations'},
+ {id:'actors',label:'Omitted actors',unit:'relations'}
+];
+const ADAPTIVE_ITEMS=[
+ {id:'syn1',skill:'syntax',level:1,text:'童取水',prompt:'Which expression is the object?',choices:['童','取','水'],correct:2,feedback:'水 is what the child takes; 童 is the actor and 取 the action.',errors:['subject/object reversal','predicate/object confusion','']},
+ {id:'syn2',skill:'syntax',level:2,text:'使者告王其事',prompt:'Who is told about the matter?',choices:['使者','王','其事'],correct:1,feedback:'The messenger tells the king about the matter; 王 is the recipient.',errors:['speaker/recipient reversal','','recipient/content confusion']},
+ {id:'pred1',skill:'predication',level:1,text:'此非善策',prompt:'What is negated?',choices:['A nominal classification','A past action','An imperative'],correct:0,feedback:'非 negates the assertion that this is a good plan.',errors:['','nominal/verbal confusion','negation/mood confusion']},
+ {id:'pred2',skill:'predication',level:2,text:'民未食',prompt:'What is the force of 未 here?',choices:['The people are not food','The people have not yet eaten','The people must not eat'],correct:1,feedback:'未 negates 食 with a not-yet sense in this reading.',errors:['nominal/verbal confusion','','negation/mood confusion']},
+ {id:'nom1',skill:'nominal',level:1,text:'耕田者',prompt:'What does 者 contribute here?',choices:['A person characterized by the action','An instrument for the action','A completed-action marker'],correct:0,feedback:'耕田者 denotes someone who cultivates fields.',errors:['','nominalizer/instrument confusion','nominalizer/aspect confusion']},
+ {id:'nom2',skill:'nominal',level:2,text:'王之命',prompt:'Which expression is the head of the noun phrase?',choices:['王','之','命'],correct:2,feedback:'命 is the head; 王 modifies it. The phrase is the king’s command.',errors:['modifier/head reversal','particle/head confusion','']},
+ {id:'part1',skill:'particles',level:1,text:'客見之',prompt:'What does 之 most naturally do here?',choices:['Links a modifier to a noun','Acts as the object of 見','Marks a question'],correct:1,feedback:'Here 之 is a pronominal object: the guest sees him, her or it.',errors:['pronoun/modifier confusion','','particle/mood confusion']},
+ {id:'part2',skill:'particles',level:2,text:'以刀斷繩',prompt:'What is the role of 以刀?',choices:['States the reason','Names the actor','Introduces the instrument'],correct:2,feedback:'The knife is the means used to cut the rope.',errors:['cause/instrument confusion','instrument/actor confusion','']},
+ {id:'part3',skill:'particles',level:2,text:'以病之故未至',prompt:'What is the function of 以…之故?',choices:['Gives the reason','Gives the instrument','Introduces reported speech'],correct:0,feedback:'Illness is the reason for not having arrived.',errors:['','cause/instrument confusion','cause/quotation confusion']},
+ {id:'rel1',skill:'relations',level:1,text:'若水深則勿渡',prompt:'How are the two clauses related?',choices:['Concession','Condition and consequence','Two unrelated events'],correct:1,feedback:'若 introduces the condition and 則 its consequence: if the water is deep, do not cross.',errors:['condition/concession confusion','','clause relation missed']},
+ {id:'rel2',skill:'relations',level:2,text:'雖遠必往',prompt:'What is the relation marked by 雖?',choices:['Instrument','Concession','Reported speech'],correct:1,feedback:'Although it is far, [someone] will certainly go.',errors:['clause relation missed','','clause relation missed']},
+ {id:'act1',skill:'actors',level:1,text:'聞鐘即起',prompt:'What can we establish about the actor from this fragment?',choices:['It is explicitly the bell','It is explicitly a king','The actor must be inferred from context'],correct:2,feedback:'No person is named; the hearer and the person rising are naturally understood as the same absent further context.',errors:['invented explicit subject','invented explicit subject','']},
+ {id:'act2',skill:'actors',level:2,text:'吏遣人取書',prompt:'Who is to fetch the document?',choices:['The person dispatched','Necessarily the clerk personally','The document itself'],correct:0,feedback:'吏 dispatches 人, who is the understood agent of 取.',errors:['','initiator/agent confusion','agent/object confusion']}
+];
+const adaptiveEmpty=()=>({history:[],session:null,diagnosticDone:false,lastDaily:''});
+const adaptiveState=data=>({...adaptiveEmpty(),...(data.adaptive||{})});
+const adaptiveDay=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
+const adaptiveProfile=(data,skill)=>{
+ const history=adaptiveState(data).history.filter(h=>h.skill===skill.id);
+ const recent=history.slice(-5);
+ const correct=recent.filter(h=>h.correct).length;
+ const unit=curriculumRecords(data)[skill.unit];
+ const historical=skill.id==='relations'||skill.id==='actors'||skill.id==='particles' ? CLASSICAL_LIBRARY.filter(p=>p.foundation===({relations:'conditional',actors:'ellipsis',particles:'reason'}[skill.id])).flatMap(p=>classicalRecord(data,p.id).history||[]) : [];
+ const latestHistorical=historical.slice().sort((a,b)=>String(a.at).localeCompare(String(b.at))).pop();
+ const errors={};history.filter(h=>!h.correct&&h.error).forEach(h=>errors[h.error]=(errors[h.error]||0)+1);
+ const weak=unit?.rating==='Needs more practice'||(latestHistorical&&latestHistorical.rating!=='independent');
+ const fresh=history.filter(h=>h.firstEncounter);
+ return {history,recent,correct,weak,unitRating:unit?.rating||'',historicalRating:latestHistorical?.rating||'',freshCorrect:fresh.filter(h=>h.correct).length,freshCount:fresh.length,errors,
+   status:!history.length?(weak?'Practice suggested':'Not assessed'):correct<recent.length?'Developing':history.length<3?'Limited evidence':'Recent items correct'};
+};
+const adaptiveQueue=(data,count,now=Date.now())=>{
+ const state=adaptiveState(data);
+ const ranked=ADAPTIVE_SKILLS.map(skill=>({skill,profile:adaptiveProfile(data,skill)})).sort((a,b)=>{
+   const score=x=>(x.profile.weak?2:0)+(!x.profile.history.length?2:1-x.profile.correct/Math.max(1,x.profile.recent.length));
+   return score(b)-score(a);
+ });
+ const candidates=ranked.flatMap(({skill,profile},rank)=>ADAPTIVE_ITEMS.filter(q=>q.skill===skill.id).map(q=>{
+   const last=state.history.filter(h=>h.itemId===q.id).slice(-1)[0];
+   const due=!!last&&last.dueAt<=now;
+   const preferred=profile.recent.length&&profile.correct===profile.recent.length?2:1;
+   return {q,last,due,rank,score:(due?100:!last?80:-100)+ (last&&!last.correct?5:0) + (q.level===preferred?3:0)-rank*2};
+ })).filter(x=>!x.last||x.due).sort((a,b)=>b.score-a.score||a.q.id.localeCompare(b.q.id));
+ const out=[],used=new Set();
+ for(const x of candidates)if(out.length<count&&!used.has(x.q.skill)){out.push(x.q.id);used.add(x.q.skill);}
+ for(const x of candidates)if(out.length<count&&!out.includes(x.q.id))out.push(x.q.id);
+ return out;
+};
+const AdaptiveStudy=({data,persist,onNavigate})=>{
+ const [tab,setTab]=useState('profile');
+ const [size,setSize]=useState('4');
+ const [choice,setChoice]=useState(null);
+ const [confidence,setConfidence]=useState('unsure');
+ const [notice,setNotice]=useState('');
+ const state=adaptiveState(data);
+ const session=state.session;
+ const day=adaptiveDay();
+ const running=session&&!session.completedAt;
+ const item=running?ADAPTIVE_ITEMS.find(q=>q.id===session.ids[session.index]):null;
+ const result=running?session.results[session.index]:null;
+ const save=patch=>persist({adaptive:{...state,...patch}});
+ const start=kind=>{
+   if(running)return;
+   if(kind==='diagnostic'&&state.diagnosticDone)return;
+   if(kind==='daily'&&state.lastDaily===day)return;
+   const ids=kind==='diagnostic'?ADAPTIVE_SKILLS.map(s=>ADAPTIVE_ITEMS.find(q=>q.skill===s.id).id):adaptiveQueue(data,Number(size));
+   if(!ids.length){setNotice('No new or due drills. Continue with curriculum or historical review.');return;}
+   save({session:{kind,day,ids,index:0,results:[],completedAt:''}});setChoice(null);setConfidence('unsure');setNotice('');setTab('session');
+ };
+ const submit=()=>{
+   if(!item||result||choice===null)return;
+   const firstEncounter=!state.history.some(h=>h.itemId===item.id);
+   const correct=choice===item.correct;
+   const h={itemId:item.id,skill:item.skill,level:item.level,choice,correct,confidence,firstEncounter,error:item.errors[choice]||'',at:new Date().toISOString(),dueAt:Date.now()+(correct?(confidence==='sure'?7:3):1)*86400000};
+   save({history:[...state.history,h],session:{...session,results:[...session.results,h]}});setChoice(null);
+ };
+ const next=()=>{
+   if(!result)return;
+   if(session.index+1===session.ids.length){save({session:{...session,completedAt:new Date().toISOString()},diagnosticDone:state.diagnosticDone||session.kind==='diagnostic',lastDaily:session.kind==='daily'?day:state.lastDaily});setTab('profile');setNotice('Study session completed.');}
+   else save({session:{...session,index:session.index+1}});
+   setChoice(null);setConfidence('unsure');
+ };
+ const historicalDue=CLASSICAL_LIBRARY.filter(p=>{const r=classicalRecord(data,p.id);return (classicalLibraryState(data)[p.id]||classicalNotebook(data)[p.foundation]||(p.foundation==='conditional'&&data.saved))&&(!r.dueAt||r.dueAt<=Date.now());}).length;
+ const completed=CURRICULUM.filter(u=>curriculumRecords(data)[u.id]?.completedAt).length;
+ const exportAdaptive=()=>classicalDownload(['ADAPTIVE STUDY RECORD','Multiple-choice evidence and self-assessments, not certified mastery.','',...ADAPTIVE_SKILLS.flatMap(s=>{const p=adaptiveProfile(data,s);return [s.label+' — '+p.status,'First encounters: '+p.freshCorrect+'/'+p.freshCount,'Curriculum self-assessment: '+p.unitRating,'Historical self-assessment: '+p.historicalRating,...Object.entries(p.errors).map(([e,n])=>e+': '+n),''];}),'DRILL HISTORY',...state.history.map(h=>[h.at,h.itemId,h.correct?'Correct':'Incorrect',h.firstEncounter?'First encounter':'Repeat',h.confidence,h.error,'Next: '+classicalDate(h.dueAt)].join(' | '))].join('\n'),'classical-adaptive-study.txt');
+ return <section style={classicalCard}>
+ <h2>Adaptive study</h2><p>Local, rule-based recommendations. Selected answers are scored against editorial keys; free-text readings remain self-assessed. First encounters and repeats are tracked separately.</p>
+ <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:14}}>{[['profile','Competence profile'],['daily','Daily study'],['session','Active study session']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setNotice('');}}>{label}</ClassicalButton>)}</div>
+ {tab==='profile'&&<>
+ <h3>Grammar evidence profile</h3><p>{state.history.length} scored responses · {state.history.filter(h=>h.firstEncounter).length} distinct items</p>
+ {ADAPTIVE_SKILLS.map(skill=>{const p=adaptiveProfile(data,skill);return <article key={skill.id} style={{borderTop:'1px solid #44403c',padding:'10px 0'}}><h4>{skill.label} · {p.status}</h4><p>Recent drills: {p.correct}/{p.recent.length} · First encounters: {p.freshCorrect}/{p.freshCount}</p>{p.unitRating&&<p>Curriculum self-assessment: {p.unitRating}</p>}{p.historicalRating&&<p>Historical review self-assessment: {p.historicalRating}</p>}{Object.entries(p.errors).map(([e,n])=><p key={e}>{n>=2?'Recurring error':'Recorded error'}: {e} ({n})</p>)}</article>;})}
+ <ClassicalButton disabled={!!running||state.diagnosticDone} onClick={()=>start('diagnostic')}>{state.diagnosticDone?'Diagnostic completed':'Begin diagnostic'}</ClassicalButton>
+ </>}
+ {tab==='daily'&&<>
+ <h3>Personal daily study</h3><p>Due items first, then new drills, prioritizing recorded difficulties. At most one daily drill session per local calendar day.</p>
+ <label>Daily drill limit<select aria-label="Daily drill limit" style={classicalField} value={size} onChange={e=>setSize(e.target.value)}>{['3','4','6'].map(n=><option key={n} value={n}>{n} items</option>)}</select></label>
+ <p>{adaptiveQueue(data,Number(size)).length} new or due drills available · {historicalDue} historical reviews due · {completed}/{CURRICULUM.length} curriculum cycles recorded</p>
+ <ClassicalButton disabled={!!running||state.lastDaily===day||!adaptiveQueue(data,Number(size)).length} onClick={()=>start('daily')}>{state.lastDaily===day?'Daily session completed':'Start daily study'}</ClassicalButton>
+ <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:12}}><ClassicalButton onClick={()=>onNavigate('curriculum')}>Continue curriculum</ClassicalButton><ClassicalButton onClick={()=>onNavigate('schedule')}>Open scheduled historical reviews</ClassicalButton></div>
+ </>}
+ {tab==='session'&&(!running?<p>No active session. Start a diagnostic or daily study.</p>:<>
+ <h3>{session.kind==='diagnostic'?'Diagnostic placement':'Daily grammar practice'} · {session.index+1}/{session.ids.length}</h3>
+ <p>Constructed instructional sentence · difficulty {item.level} · {state.history.some(h=>h.itemId===item.id)&&!result||result&&!result.firstEncounter?'Repeat encounter':'First recorded encounter'}</p>
+ <ClassicalChinese>{item.text}</ClassicalChinese><p>{item.prompt}</p>
+ <fieldset style={{border:'1px solid #57534e',padding:12,minWidth:0}}><legend>Choose an interpretation</legend>{item.choices.map((c,i)=><label key={i} style={{display:'block',marginBottom:8}}><input type="radio" name="adaptive-answer" disabled={!!result} checked={(result?result.choice:choice)===i} onChange={()=>setChoice(i)}/> {c}</label>)}</fieldset>
+ {!result?<><label>Confidence<select aria-label="Drill confidence" style={classicalField} value={confidence} onChange={e=>setConfidence(e.target.value)}><option value="unsure">Unsure</option><option value="sure">Confident</option></select></label><ClassicalButton disabled={choice===null} onClick={submit}>Check drill answer</ClassicalButton></>:<><p role="status">{result.correct?'Correct choice':'Incorrect choice'}</p><p>{item.feedback}</p>{result.error&&<p>Recorded difficulty: {result.error}</p>}<p>Next review: {classicalDate(result.dueAt)}</p><ClassicalButton onClick={next}>{session.index+1===session.ids.length?'Finish study session':'Next drill'}</ClassicalButton></>}
+ </>)}
+ {running&&tab!=='session'&&<p><ClassicalButton onClick={()=>setTab('session')}>Resume active study</ClassicalButton></p>}
+ {notice&&<p role="status">{notice}</p>}
+ <div style={{marginTop:16}}><ClassicalButton onClick={exportAdaptive}>Export adaptive study record (.txt)</ClassicalButton></div>
+ </section>;
+};
+
 const ClassicalDesk = ({view,navigate}) => {
     const [initial] = useState(classicalRead);
     const [data,setData] = useState(initial.data);
@@ -1195,9 +1319,9 @@ const ClassicalDesk = ({view,navigate}) => {
         <p style={{color:'#a8a29e'}}>Prototype · Traditional characters · Local-only, separate archive</p>
         {error && <p role="alert" style={{color:'#fca5a5'}}>{error}</p>}
         <nav aria-label="Classical workspaces" style={{display:'flex',flexWrap:'wrap',gap:8,margin:'12px 0 18px'}}>
-            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study'],['curriculum','Curriculum'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
+            {(review?[['main','Historical transfer review'],['practice','Construction practice'],['schedule','Scheduled reviews'],['adaptive','Adaptive study'],['notebook','Construction notebook']]:[['main','Guided reading'],['library','Historical library'],['dossier','Reading dossiers'],['personal','Personal dossiers'],['philology','Philological workbench'],['references','Reference study'],['curriculum','Curriculum'],['adaptive','Adaptive study'],['foundations','Foundations'],['notebook','Construction notebook']]).map(([id,label])=><ClassicalButton key={id} aria-pressed={panel===id} onClick={()=>setPanel(id)}>{label}</ClassicalButton>)}
         </nav>
-        {panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel} data={data} persist={persist} mode={panel}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={id=>setPanel(id)}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel} data={data} persist={persist} mode={panel}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -3369,7 +3493,7 @@ const App = () => {
       )}
 
       <div className="flex-1 flex flex-col w-full max-w-full relative z-10">
-          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.4.2 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
+          <div style={{padding:'8px 14px',textAlign:'center',background:'#32121e',color:'#f5d0d9',fontSize:14}}>Classical prototype v0.5 · Separate preview archive · No cloud sync · <a href="../" style={{color:'#fff',textDecoration:'underline'}}>Production app</a></div>
           {/* --- UNIFIED HEADER --- */}
           <header className="border-b border-stone-800 bg-black/60 backdrop-blur-md p-4 flex flex-wrap gap-4 justify-between items-center shadow-2xl relative z-40 w-full max-w-full">
             <div className="flex items-center gap-4 md:gap-6">
