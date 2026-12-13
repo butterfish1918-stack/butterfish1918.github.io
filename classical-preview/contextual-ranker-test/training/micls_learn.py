@@ -10,7 +10,8 @@ from sense_learn import features, fit, evaluate, split_rows, group_key, signatur
 REVISION="dc4713c88a89d5c8c63d4ef104421047ffabb2b5"
 COLUMNS=["word","context","definition","formation","morpheme1","morpheme2","label"]
 
-def read_micls(path):
+def read_micls(path,include_profiles=False):
+    profiles={}
     groups={}
     stats=collections.Counter()
     with open(path,encoding="utf-8-sig",newline="") as f:
@@ -32,6 +33,7 @@ def read_micls(path):
             # No assumption of equivalence with CWN or an English dictionary.
             key=json.dumps([word,definition,formation,m1,m2],ensure_ascii=False,separators=(",",":"))
             sid="micls:"+hashlib.sha256(key.encode()).hexdigest()
+            if include_profiles:profiles[sid]={"word":word,"definition":definition,"formation":formation,"morpheme1":m1,"morpheme2":m2}
             g=groups.setdefault((word,text),{"word":word,"text":text,"candidates":set(),"gold":set(),"negative":set()})
             g["candidates"].add(sid)
             g["gold" if label=="1" else "negative"].add(sid)
@@ -47,7 +49,7 @@ def read_micls(path):
     stats["groups"]=len(groups)
     stats["accepted"]=len(rows)
     stats["singleCandidateGroups"]=sum(len(r["candidates"])==1 for r in rows)
-    return rows,dict(stats)
+    return (rows,dict(stats),profiles) if include_profiles else (rows,dict(stats))
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);a=p.parse_args()
