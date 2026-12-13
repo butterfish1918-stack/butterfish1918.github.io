@@ -22,3 +22,11 @@ Feedback replay: two distinct corrections, four later cases, 3/4 first alternati
 - PILOT_BROWSER {"viewport": {"width": 390, "height": 844}, "coldWorkerMs": 496.4, "warmWorkerMs": 0.4, "offline": true, "feedbackReloadUndo": true, "grammarBoundaryMissingExport": true, "repeatedLe": true, "ordinaryFallback": true}
 
 The browser tests run on desktop CI Chromium at desktop and mobile viewports, not physical phones. Existing ordinary lookup remains synchronous; new indexed contextual analysis runs in a Web Worker. Full general segmentation, corpus frequency prior (no reliable frequencies supplied), a naturally occurring blind benchmark, independent linguistic review and cross-version correction migration remain outside this verified pilot. Personal acceptance remains open; baseline is the default, experimental is opt-in per language. No production promotion or automatic migration of existing preview study data.
+
+## v18 — compound-cue guardrails (2026-12-13)
+Validated development revision: 54a1fee61361aa05d28f26001b90ba56e073c2bb
+- Full-dictionary pilot: https://github.com/butterfish1918-stack/butterfish1918.github.io/actions/runs/49133005694
+- Compatibility: https://github.com/butterfish1918-stack/butterfish1918.github.io/actions/runs/49133005739
+- 16/16 constructed cue regressions passed: 9 misleading assertions suppressed, 7 positive controls retained. Original benchmark unchanged: matched lexical errors 0/30, grammar 0/10, lexical no-answer assertions 0/3, Classical 15/15.
+- Evidence sidecar 1.0.1; shell v18. Older evidence revision corrections are not automatically reattached. This is a targeted rule guard, not sentence-level segmentation or independent linguistic evaluation.
+- Only this isolated preview is updated. Existing production and other previews are not changed.
