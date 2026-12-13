@@ -2,6 +2,7 @@
 #include "tape_sheet.hpp"
 #include "take_comp.hpp"
 #include <set>
+#include <map>
 #include "latency.hpp"
 namespace orion {
 inline std::vector<size_t> bounceTakeIndices(const TapeSheet& sheet,size_t channels,const std::vector<int>& positions,int destination,const std::vector<AudioClip>& clips,double rate,uint64_t frames){
@@ -125,6 +126,40 @@ struct GenerationPlayback {
 };
 inline bool sameGenerationPlayback(const GenerationPlayback& a,const GenerationPlayback& b){
  return sameTapeSheet(a.sheet,b.sheet)&&a.mute==b.mute&&a.solo==b.solo&&a.committed==b.committed&&a.active==b.active;
+}
+struct GenerationPair {
+ GenerationPlayback original,reduced;bool reducedOn=false;std::string name,date;
+};
+inline void validateGenerationPlayback(const GenerationPlayback& p,size_t channels,const std::vector<ClipSpec>& clips){
+ validateTapeSheet(p.sheet,channels);if(p.active.size()!=clips.size())throw std::runtime_error("Generation take count mismatch");
+ std::array<int,16> count{};std::map<std::string,std::pair<bool,bool>> batches;
+ for(size_t i=channels;i<16;i++)if(p.mute[i]||p.solo[i]||p.committed[i])throw std::runtime_error("Generation contains absent channel flags");
+ for(size_t i=0;i<clips.size();i++){auto& c=clips[i];if(c.track<0||size_t(c.track)>=channels)throw std::runtime_error("Generation clip channel invalid");
+  if(!c.take&&!p.active[i])throw std::runtime_error("Generation cannot deactivate an ordinary clip");
+  if(c.take&&p.active[i]&&++count[size_t(c.track)]>1)throw std::runtime_error("Generation has multiple active takes");
+  if(c.take&&!c.batch.empty()){auto flags=std::make_pair(bool(p.active[i]),bool(p.active[i])&&p.committed[size_t(c.track)]);auto result=batches.emplace(c.batch,flags);if(!result.second&&result.first->second!=flags)throw std::runtime_error("Generation splits synchronized batch");}
+ }
+ for(size_t i=0;i<channels;i++)if(p.committed[i]&&!count[i])throw std::runtime_error("Generation committed channel lacks a take");
+}
+inline void validateGenerationPair(const GenerationPair& pair,size_t channels,const std::vector<ClipSpec>& clips,const GenerationPlayback& current){
+ if(pair.name.empty()||pair.name.size()>160||pair.date.size()>80)throw std::runtime_error("Invalid generation description");
+ validateGenerationPlayback(pair.original,channels,clips);validateGenerationPlayback(pair.reduced,channels,clips);
+ if(!sameGenerationPlayback(current,pair.reducedOn?pair.reduced:pair.original))throw std::runtime_error("Saved generation selection does not match project playback");
+ size_t changes=0;for(size_t i=0;i<clips.size();i++)if(pair.original.active[i]!=pair.reduced.active[i]){
+  if(!clips[i].take||pair.original.active[i]||!pair.reduced.active[i]||!clips[i].batch.empty())throw std::runtime_error("Invalid generation take transition");++changes;
+ }
+ if(changes!=1)throw std::runtime_error("Generation pair must activate exactly one reduction take");
+}
+inline void writeGenerationPlayback(std::ostream& o,const GenerationPlayback& p){
+ o<<p.sheet.capacity;for(int n:p.sheet.allocation)o<<' '<<n;o<<'\n';
+ for(size_t i=0;i<16;i++)o<<p.mute[i]<<' '<<p.solo[i]<<' '<<p.committed[i]<<' ';o<<'\n';
+ o<<p.active.size();for(bool a:p.active)o<<' '<<a;o<<'\n';
+}
+inline bool readGenerationFlag(std::istream& in){int n=0;if(!(in>>n)||(n!=0&&n!=1))throw std::runtime_error("Invalid generation flag");return n!=0;}
+inline GenerationPlayback readGenerationPlayback(std::istream& in){
+ GenerationPlayback p;if(!(in>>p.sheet.capacity))throw std::runtime_error("Missing generation tape sheet");for(auto& n:p.sheet.allocation)if(!(in>>n))throw std::runtime_error("Missing generation tape allocation");
+ for(size_t i=0;i<16;i++){p.mute[i]=readGenerationFlag(in);p.solo[i]=readGenerationFlag(in);p.committed[i]=readGenerationFlag(in);}
+ size_t count=0;if(!(in>>count)||count>clipLimit)throw std::runtime_error("Invalid generation take count");for(size_t i=0;i<count;i++)p.active.push_back(readGenerationFlag(in));return p;
 }
 inline GenerationPlayback planReducedPlayback(const GenerationPlayback& original,size_t channels,int target,int destination,size_t reduction,const std::vector<BounceArchiveSource>& sources,const std::vector<ClipSpec>& clips,bool reclaim){
  if(original.active.size()!=clips.size()||target<0||size_t(target)>=channels||reduction>=clips.size()||!clips[reduction].take||clips[reduction].track!=target||clips[reduction].active||original.active[reduction]||!clips[reduction].batch.empty())throw std::runtime_error("Invalid inactive reduction take");
