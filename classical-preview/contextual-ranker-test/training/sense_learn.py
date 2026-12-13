@@ -120,7 +120,7 @@ def evaluate(model,rows,weight):
     return {"weight":weight,"n":len(rows),"covered":covered,"correct":correct,"unseenGold":unseen,"accuracy":correct/len(rows),"macroWordAccuracy":sum(c/n for c,n in perword.values())/len(perword),"gates":gates}
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);p.add_argument("--discriminative",action="store_true");p.add_argument("--gloss",action="store_true");a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);p.add_argument("--discriminative",action="store_true");p.add_argument("--gloss",action="store_true");p.add_argument("--encoder",action="store_true");a=p.parse_args()
     rows,counts=read_groups(a.train)
     train,dev=split_rows(rows)
     if not train or not dev:raise ValueError("Empty split")
@@ -134,6 +134,9 @@ def main():
         entries,rejected=inventory(a.train,{group_key(r) for r in dev})
         compiled=compile_inventory(entries)
         report["glossExperiment"]={"scope":"development only; candidate-side inventory from official train partition; exact normalized development example exclusion, not near-duplicate clearance","inventorySenses":sum(len(v) for v in entries.values()),"excludedExamples":rejected,"candidates":[experiment(model,dev,compiled,d,e,expand) for d,e,expand in ((0,0,False),(2,0,False),(0,4,False),(2,4,False),(4,8,False),(4,8,True))]}
+    if a.encoder:
+        from sense_encoder import run
+        report["encoderExperiment"]=run(train,dev,model)
     Path(a.report).write_text(json.dumps(report,ensure_ascii=False)+"\n",encoding="utf-8")
     print("CWN_SENSE_EVALUATION "+json.dumps(report,ensure_ascii=False))
 
