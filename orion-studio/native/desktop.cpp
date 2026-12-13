@@ -623,10 +623,17 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
      }
      paths.emplace(original,key);ref=key;
     });
+    size_t equipmentCopied=0,equipmentReused=0;std::map<std::string,std::string> equipmentPaths;
+    for(auto& node:saved.rack.generationHistory.nodes){auto& ref=node.equipmentPath;if(ref.empty())continue;auto found=equipmentPaths.find(ref);if(found!=equipmentPaths.end()){ref=found->second;continue;}
+     auto original=ref;juce::String path(ref);if(!juce::File::isAbsolutePath(path))throw std::runtime_error("Invalid equipment source path");auto bytes=orion::loadEquipmentAsset(fsPath(juce::File(path)));auto key=orion::equipmentAssetName(orion::fingerprintEquipment(bytes));auto target=assets.getChildFile(juce::String(key));
+     if(target.exists()){auto existing=orion::resolveManagedEquipment(assetDir,key);if(orion::loadEquipmentAsset(existing)!=bytes)throw std::runtime_error("Equipment fingerprint collision");++equipmentReused;}
+     else{auto free=assets.getBytesFreeOnVolume();if(free>=0&&uint64_t(free)<bytes.size()+4096)throw std::runtime_error("Insufficient disk space for equipment");juce::TemporaryFile temp(target);if(!temp.getFile().replaceWithData(bytes.data(),bytes.size())||orion::loadEquipmentAsset(fsPath(temp.getFile()))!=bytes||target.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize managed equipment");++equipmentCopied;}
+     equipmentPaths.emplace(original,key);ref=key;
+    }
     auto file=root.getChildFile("Session "+juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S")+"-"+juce::Uuid().toString().substring(0,8)+".orion-session");
     juce::TemporaryFile temp(file);{std::ofstream out(fsPath(temp.getFile()),std::ios::binary|std::ios::trunc);orion::writeFolderManifest(out,saved);out.close();if(!out)throw std::runtime_error("Cannot save session manifest");}
     if(file.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize session manifest");
-    safe->bridgeStatus("Session snapshot saved: "+file.getFileName()+" | "+juce::String(int(copied))+" new / "+juce::String(int(reused))+" reused WAVs");safe->setInfo("Directory project saved; previous snapshots retained.");
+    safe->bridgeStatus("Session snapshot saved: "+file.getFileName()+" | "+juce::String(int(copied))+" new / "+juce::String(int(reused))+" reused WAVs | "+juce::String(int(equipmentCopied))+" new / "+juce::String(int(equipmentReused))+" reused equipment files");safe->setInfo("Directory project saved; previous snapshots retained.");
    }catch(const std::exception& e){safe->bridgeStatus("Project save failed: "+juce::String(e.what()));}
   });
  }
@@ -634,6 +641,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   if(!loaded||loadingPlugin||captureActive.load())throw std::runtime_error("Send the composition to native and stop recording or plugin loading first.");
   auto snapshot=packageSnapshot(payload);auto json=packageComposition(payload);
   auto rack=captureRack();orion::verifyCompositionSnapshot(rack,snapshot.first,snapshot.second);
+  for(auto& n:rack.generationHistory.nodes)if(!n.equipmentPath.empty())throw std::runtime_error("Use Save session folder to include generation equipment; single-file package support is not yet available.");
   auto package=std::make_shared<orion::ProjectPackage>();package->composition=std::move(json);package->rack=std::move(rack);
   size_t used=0;std::vector<std::string> paths;
   orion::forEachAsset(package->rack,[&](std::string& ref){auto it=std::find(paths.begin(),paths.end(),ref);size_t index=size_t(it-paths.begin());if(it==paths.end()){
@@ -660,6 +668,7 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
    std::ifstream in(fsPath(file),std::ios::binary);auto package=std::make_unique<orion::ProjectPackage>();
    if(folder){auto manifest=orion::readFolderManifest(in);auto assets=fsPath(file.getParentDirectory().getChildFile("ORION Assets"));std::map<std::string,std::string> verified;
     orion::forEachAsset(manifest.rack,[&](std::string& ref){auto it=verified.find(ref);if(it==verified.end()){auto absolute=orion::resolveManagedAsset(assets,ref);it=verified.emplace(ref,absolute.u8string()).first;}ref=it->second;});
+    std::map<std::string,std::string> equipmentVerified;for(auto& n:manifest.rack.generationHistory.nodes){auto& ref=n.equipmentPath;if(ref.empty())continue;if(manifest.legacyEquipmentRefs&&!orion::validEquipmentAssetName(ref))continue;auto it=equipmentVerified.find(ref);if(it==equipmentVerified.end())it=equipmentVerified.emplace(ref,orion::resolveManagedEquipment(assets,ref).u8string()).first;ref=it->second;}
     package->composition=std::move(manifest.composition);package->rack=std::move(manifest.rack);
    }else if(recovery){auto state=orion::readRecovery(in);package->composition=std::move(state.composition);package->rack=std::move(state.rack);orion::forEachAsset(package->rack,[&](const std::string& ref){safe->openWave(juce::File(juce::String::fromUTF8(ref.c_str())));});}else *package=orion::readPackage(in);
    auto json=juce::String::fromUTF8(package->composition.data(),int(package->composition.size()));if(!juce::JSON::parse(json).isObject())throw std::runtime_error("Invalid composition JSON");
