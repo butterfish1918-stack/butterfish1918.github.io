@@ -291,7 +291,7 @@ if(teacherPath){
   const tokens=row.tokens.map(t=>{
    assert(typeof t.form==='string'&&t.form.length>0);
    assert.equal(t.start,at);at+=[...t.form].length;assert.equal(t.end,at);
-   return {form:t.form};
+   return {form:t.form,pos:tags.has(t.upos)?t.upos:null};
   });
   return {id:'teacher-'+row.sourceId,tokens,multiword:false};
  });
@@ -320,6 +320,42 @@ if(teacherPath){
   const student=trainBoundaries([...train,...train,...pseudo],counts,index.terms,frozenCfg);
   candidates.push({cap,pseudoSentences:pseudo.length,goldSentences:train.length,goldRepetitions:2,result:evaluateBoundaries(student,sets.dev,frozenDecoder)});
  }
+ // v39: learn UPOS observations separately from segmentation. Teacher tags are single-source hypotheses.
+ const fixedStudent=trainBoundaries([...train,...train,...nested.slice(0,16000)],counts,index.terms,frozenCfg);
+ const fixedCases=sets.dev.out.map(c=>({c,spans:decodeBoundaries(c.text,fixedStudent,counts,index.terms,frozenDecoder)}));
+ function learnTags(pseudo,goldWeight){
+  const f=Object.create(null),tr=Object.create(null),tot=Object.create(null);
+  function add(rows,w){
+   for(const s of rows){let previous=null;for(const t of s.tokens){
+    if(!tags.has(t.pos)||[...t.form].some(c=>punctuation.test(c))){previous=null;continue;}
+    const k=A.norm(t.form);if(!k){previous=null;continue;}
+    const row=f[k]??=Object.create(null);row[t.pos]=(row[t.pos]||0)+w;
+    if(previous){const r=tr[previous]??=Object.create(null);r[t.pos]=(r[t.pos]||0)+w;tot[previous]=(tot[previous]||0)+w;}
+    previous=t.pos;
+   }}
+  }
+  add(train,goldWeight);add(pseudo,1);
+  return {...uposModel,forms:f,transitions:tr,totals:tot,weight:.5};
+ }
+ function assessTags(model,goldBoundaries){
+  let gold=0,emitted=0,aligned=0,correct=0,ambiguous=0,ambiguousCorrect=0;
+  for(const {c,spans} of fixedCases){
+   const valid=c.gold.filter(t=>tags.has(t.pos)),wanted=new Map(valid.map(t=>[key(t),t]));gold+=valid.length;
+   const input=(goldBoundaries?c.gold.map(t=>({...t,text:t.form})):spans).map(t=>({...t,kind:'corpus'}));
+   const assignments=A.corpusTags(input,model).assignments;emitted+=assignments.length;
+   for(const t of assignments){const g=wanted.get(key(t));if(!g)continue;aligned++;correct+=Number(t.tag===g.pos);if(t.alternatives.length>1){ambiguous++;ambiguousCorrect+=Number(t.tag===g.pos);}}
+  }
+  return {goldBoundaries,gold,emitted,aligned,correct,coverage:aligned/gold,accuracyOnAligned:aligned?correct/aligned:null,jointRecall:correct/gold,jointF1:2*correct/(gold+emitted),ambiguous,ambiguousCorrect};
+ }
+ const grammatical=[];
+ for(const n of [0,4000,16000]){
+  if(n>nested.length)continue;
+  for(const weight of n?[4,8]:[1]){
+   const model=learnTags(nested.slice(0,n),weight);
+   grammatical.push({pseudoSentences:n,goldWeight:weight,vocabulary:Object.keys(model.forms).length,goldBoundaries:assessTags(model,true),predictedBoundaries:assessTags(model,false)});
+  }
+ }
+ report.bulkGrammarExperiment={scope:'development only; UPOS categories from one teacher, not verified dependencies or lexical senses; fixed segmentation across candidates',fixedSegmentation:evaluateBoundaries(fixedStudent,sets.dev,frozenDecoder),candidates:grammatical};
  const matchedControl=trainBoundaries([...train,...train],counts,index.terms,frozenCfg);
  // v38: independently validate news provenance and deduplicate against all conversational rows.
  const newsPath=process.env.ATHENAEUM_NEWS_LABELS;
@@ -342,7 +378,7 @@ if(teacherPath){
    let at=0;
    const tokens=row.tokens.map(t=>{
     assert(typeof t.form==='string'&&t.form.length>0);assert.equal(t.start,at);at+=[...t.form].length;assert.equal(t.end,at);
-    return {form:t.form};
+    return {form:t.form,pos:tags.has(t.upos)?t.upos:null};
    });
    return {id:'news-'+row.sourceId,article:row.articleId,tokens,multiword:false};
   });
