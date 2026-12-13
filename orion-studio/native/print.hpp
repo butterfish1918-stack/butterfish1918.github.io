@@ -14,6 +14,7 @@ struct StreamPrintProgress {
   written=end-skip;ready=written==total;
  }
 };
+inline double streamCaptureFraction(const StreamPrintProgress& p)noexcept{return p.total?std::min(1.,double(p.written)/double(p.total)):0.;}
 struct PrintProgress {
  uint64_t skip=0,written=0;bool ready=false,failed=false;
  void capture(AudioData& data,const float* l,const float* r,int n,uint64_t frame)noexcept{
