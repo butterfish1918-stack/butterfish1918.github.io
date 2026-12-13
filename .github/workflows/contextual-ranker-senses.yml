@@ -5,6 +5,8 @@ on:
     paths:
       - 'classical-preview/contextual-ranker-test/training/sense_learn.py'
       - 'classical-preview/contextual-ranker-test/training/sense_discriminative.py'
+      - 'classical-preview/contextual-ranker-test/training/sense_gloss.py'
+      - 'classical-preview/contextual-ranker-test/training/test_sense_gloss.py'
       - 'classical-preview/contextual-ranker-test/training/test_sense_learn.py'
       - '.github/workflows/contextual-ranker-senses.yml'
   workflow_dispatch:
@@ -21,7 +23,7 @@ jobs:
           python-version: '3.11'
       - name: Regression tests
         working-directory: classical-preview/contextual-ranker-test/training
-        run: python -m unittest -v test_sense_learn.py
+        run: python -m unittest -v test_sense_learn.py test_sense_gloss.py
       - name: Install parquet reader
         run: python -m pip install 'pyarrow==19.0.1' 'scikit-learn==1.6.1' 'numpy==1.26.4'
       - name: Acquire pinned CWN training partition only
@@ -32,7 +34,7 @@ jobs:
         env:
           OPENBLAS_NUM_THREADS: '1'
           OMP_NUM_THREADS: '1'
-        run: python classical-preview/contextual-ranker-test/training/sense_learn.py --train /tmp/cwn-train.parquet --report cwn-research-report.json --discriminative
+        run: python classical-preview/contextual-ranker-test/training/sense_learn.py --train /tmp/cwn-train.parquet --report cwn-research-report.json --gloss
       - uses: actions/upload-artifact@v4
         with:
           name: cwn-research-report
