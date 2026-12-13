@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {importTraining,mergeTraining,signature} from './corpus-import.mjs';
 import { trainBoundaries,characterBoundaries,decodeBoundaries,buildProductivity } from './character-boundaries.mjs';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
@@ -137,12 +138,12 @@ assert.deepEqual(characterBoundaries('研究历史。',fixtureModel,{'研究':3,
 const unicode=characterBoundaries('𠮷，龘。',fixtureModel,{},new Map());
 assert.deepEqual(unicode.map(t=>[t.start,t.end]),[[0,2],[3,4]]);
 assert(unicode.every(t=>t.ids.length===0));
-const evaluateBoundaries=(model,set,decoder=null)=>{
+const evaluateBoundaries=(model,set,decoder=null,trainingCounts=counts)=>{
  let correct=0,predicted=0,gold=0,exact=0,oov=0,oovCorrect=0;
  const breakdown=Object.create(null);
  const started=performance.now();
  for(const c of set.out){
-  const spans=decoder?decodeBoundaries(c.text,model,counts,index.terms,decoder):characterBoundaries(c.text,model,counts,index.terms),wanted=new Set(c.gold.map(key)),got=new Set(spans.map(key));
+  const spans=decoder?decodeBoundaries(c.text,model,trainingCounts,index.terms,decoder):characterBoundaries(c.text,model,trainingCounts,index.terms),wanted=new Set(c.gold.map(key)),got=new Set(spans.map(key));
   assert.equal(got.size,spans.length);
   assert(spans.every(t=>t.text===c.text.slice(t.start,t.end)&&!t.ids.length));
   const match=[...got].filter(k=>wanted.has(k)).length;
@@ -193,6 +194,31 @@ for(const epochs of [4,8]){
 }
 const productivityBest=[...productivityCandidates].sort((a,b)=>b.f1-a.f1||a.epochs-b.epochs)[0];
 report.productivityExperiment={scope:'development only; fixed dictionary and train-only lexical types; not a claim of morphological parsing',baseline:decoderBest,selected:productivityBest,candidates:productivityCandidates};
+// v29: freeze the selected v28 configuration before cross-source evaluation.
+const frozenCfg={epochs:8,productivity:true},frozenDecoder={bias:-2,lexicalWeight:2,maxSpan:24};
+const frozenModel=trainBoundaries(train,counts,index.terms,frozenCfg);
+const fixture=(...words)=>({tokens:words.map(form=>({form}))});
+const mergedFixture=mergeTraining([fixture('研究','历史')],[fixture('研究历史'),fixture('中国','历史'),fixture('中国历史'),fixture('学习','中文')],[fixture('学习中文')]);
+assert.deepEqual(mergedFixture.stats,{supplied:4,accepted:1,overlap:1,duplicate:2,empty:0});
+assert.equal(signature(fixture('研究','，','历史')),'研究历史');
+const cflFile=process.env.UD_CFL_FILE;
+if(cflFile){
+ const reserved=parse(fs.readFileSync(cflFile,'utf8'));
+ const primaryKeys=new Set([...train,...dev,...test].map(signature));
+ const independent=reserved.filter(s=>!primaryKeys.has(signature(s)));
+ report.crossSourceExperiment={scope:'frozen v28; learner essays, including potentially nonstandard forms; not a native Mandarin release test',source:'UD Chinese CFL r2.18 test',sourceSentences:reserved.length,excludedExactOverlap:reserved.length-independent.length,result:evaluateBoundaries(frozenModel,cases(independent),frozenDecoder)};
+}
+const extraManifest=process.env.ATHENAEUM_EXTRA_TRAINING_MANIFEST;
+if(extraManifest){
+ const imported=importTraining(extraManifest);
+ const reserved=[...dev,...test,...(cflFile?parse(fs.readFileSync(cflFile,'utf8')):[])];
+ const merged=mergeTraining(train,imported.rows,reserved);
+ assert(merged.stats.accepted>0,'No eligible supplemental sentences');
+ const augmentedCounts=Object.assign(Object.create(null),counts);
+ for(const s of merged.accepted)for(const t of s.tokens){if(!punctuation.test(t.form)){const k=A.norm(t.form);if(k)augmentedCounts[k]=(augmentedCounts[k]||0)+1;}}
+ const augmented=trainBoundaries(merged.rows,augmentedCounts,index.terms,frozenCfg);
+ report.expansionExperiment={scope:'research only; development split, differing segmentation conventions may reduce comparability; exact normalised overlap screen is not near-duplicate clearance',metadata:imported.metadata,screen:merged.stats,trainingSentences:merged.rows.length,baseline:evaluateBoundaries(frozenModel,sets.dev,frozenDecoder),expanded:evaluateBoundaries(augmented,sets.dev,frozenDecoder,augmentedCounts)};
+}else report.expansionExperiment={status:'not-run',reason:'No authorised supplemental training manifest supplied'};
 report.targets={segmentationF1:.95,contextualSensePrecision:.95,contextualSenseCoverageFloor:.9,independentEvaluationRequired:true};
 console.log('CORPUS_EVALUATION '+JSON.stringify(report));
 if(process.env.CORPUS_REPORT)fs.writeFileSync(process.env.CORPUS_REPORT,JSON.stringify(report,null,2)+'\n');
