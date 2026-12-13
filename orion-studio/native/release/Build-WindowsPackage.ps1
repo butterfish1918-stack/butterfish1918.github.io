@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference='Stop'
 $here=$PSScriptRoot
 $version=(Get-Content -LiteralPath (Join-Path $here 'VERSION') -Raw).Trim()
-if($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*
+if($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$'){throw 'Invalid candidate version'}
 function OneExe($root) {
  $files=@(Get-ChildItem -LiteralPath $root -Filter '*.exe' -File -Recurse)
  if($files.Count -ne 1){throw "Expected exactly one executable in $root"}
