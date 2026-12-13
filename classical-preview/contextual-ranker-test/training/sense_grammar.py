@@ -25,7 +25,17 @@ def target_run(word,text):
     a="".join(reversed(left));b="".join(right)
     return a+word+b,len(a),len(a)+len(word)
 
-def grammatical_features(boundary,pos,start,end,np):
+def constrained_path(boundary,start,end):
+    # BMES additive scores with legal transitions: the supplied target
+    # partitions the optimal constrained path into independent legal runs.
+    if not 0<=start<end<=len(boundary):raise ValueError("Invalid target span")
+    before=decode(boundary[:start])
+    after=decode(boundary[end:])
+    width=end-start
+    target=[3] if width==1 else [0]+[1]*(width-2)+[2]
+    return before+target+after
+
+def grammatical_features(boundary,pos,start,end,np,constrain=False):
     if not 0<=start<end<=len(boundary) or len(pos)!=len(boundary):raise ValueError("Invalid target span")
     path=sorted(spans(decode(boundary)))
     f={}
@@ -35,6 +45,12 @@ def grammatical_features(boundary,pos,start,end,np):
         for k,p in enumerate(probs):f[prefix+":"+TAGS[k]]=float(p)
     add("target",start,end)
     f["boundary:aligned" if (start,end) in path else "boundary:conflict"]=1.
+    if constrain:
+        constrained=constrained_path(boundary,start,end)
+        original=decode(boundary)
+        delta=sum(float(boundary[i][a])-float(boundary[i][b]) for i,(a,b) in enumerate(zip(original,constrained)))
+        f["boundary:constraint-cost"]=min(1.,max(0.,delta)/20.)
+        path=sorted(spans(constrained))
     left=[(l,r) for l,r in path if r<=start][-2:][::-1]
     right=[(l,r) for l,r in path if l>=end][:2]
     for name,neighbors in (("L",left),("R",right)):
@@ -81,7 +97,7 @@ def normalize_run(run,convert):
         mapped.append(x if isinstance(x,str) and len(x)==1 and not separator(x) else c)
     return "".join(mapped),start,end
 
-def predict_features(rows,model,ids,torch,np,convert=None):
+def predict_features(rows,model,ids,torch,np,convert=None,constrain=False):
     result=[{} for _ in rows];items=[]
     for i,r in enumerate(rows):
         run=target_run(r["word"],r["text"])
@@ -94,7 +110,7 @@ def predict_features(rows,model,ids,torch,np,convert=None):
             for k,(_,text,_,_) in enumerate(batch):x[k,:len(text)]=torch.tensor([ids.get(c,1) for c in text])
             b,p=model(x,lengths)
             for k,(i,text,start,end) in enumerate(batch):
-                result[i]=grammatical_features(b[k,:len(text)].numpy(),p[k,:len(text)].numpy(),start,end,np)
+                result[i]=grammatical_features(b[k,:len(text)].numpy(),p[k,:len(text)].numpy(),start,end,np,constrain=constrain)
     return result
 
 def experiment(train,dev,tf,df,np):
@@ -156,6 +172,7 @@ def main():
     p=argparse.ArgumentParser()
     for k in ("cwn","ud-train","model","report"):p.add_argument("--"+k,required=True)
     p.add_argument("--script-ablation",action="store_true")
+    p.add_argument("--constraint-ablation",action="store_true")
     a=p.parse_args();rows,_=read_groups(a.cwn);train,dev=split_rows(rows)
     denied=ud_signatures(a.ud_train)
     # Screen full normalized sentence overlap with the grammar training source.
@@ -186,6 +203,16 @@ def main():
             "alignedTarget":{"train":sum("boundary:aligned" in x for x in st),"development":sum("boundary:aligned" in x for x in sd)},
             "results":experiment(train2,dev2,st,sd,np),
             "limitations":["Single-character conversion can collapse distinct traditional forms and cannot resolve phrase-specific readings","Same source examples and lexical features in both conditions; original text and offsets unchanged"]}
+    if a.constraint_ablation:
+        if not a.script_ablation:raise ValueError("Constraint ablation requires script ablation")
+        ct=predict_features(train2,net,ids,torch,np,convert,constrain=True)
+        cd=predict_features(dev2,net,ids,torch,np,convert,constrain=True)
+        def audit_cost(features):
+            conflicts=[x for x in features if "boundary:conflict" in x]
+            return {"conflicts":len(conflicts),"meanClippedCost":sum(x["boundary:constraint-cost"] for x in conflicts)/max(1,len(conflicts))}
+        report["constraintAblation"]={"train":audit_cost(ct),"development":audit_cost(cd),
+            "results":experiment(train2,dev2,ct,cd,np),
+            "limitations":["Supplied selected target is fixed, not an independently discovered word boundary","Original unconstrained boundary conflict preserved; cost is an uncalibrated feature","Only surrounding segmentation changes; POS logits are not recomputed or gold-conditioned"]}
     Path(a.report).write_text(json.dumps(report,ensure_ascii=False)+"\n",encoding="utf-8")
     print("SENSE_GRAMMAR "+json.dumps(report,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()
