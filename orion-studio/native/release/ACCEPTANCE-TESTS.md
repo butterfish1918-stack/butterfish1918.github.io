@@ -29,3 +29,21 @@ Record build commit, Windows version, device/driver, plugin versions, pass/fail/
 | L01 | Long session and large archive operation | No unexpected crash, record CPU/RAM/dropouts |
 
 CI packaging does not execute these GUI/hardware tests. Do not mark them passed based solely on compilation. Record release blockers before distribution.
+
+## Windows usability slice 1 — RC4 test candidate (unpublished)
+
+| ID | Native entry point / action | Pass criterion |
+|---|---|---|
+| U01 | Session → Open project; open an existing disposable full session | Selected track, current device/channel names, transport and last-save status visible |
+| U02 | Sources → Track signal chain; select empty layer 2 then recording insert 3 | Exact target displayed; instrument/effect type filters correct; no cross-slot load |
+| U03 | Scan installed, then Add scan folder; use a multi-component VST3 bundle | Each component listed independently by vendor/name/UID; cancel retains prior cache |
+| U04 | Load wrong type, remove bundle or fail instantiation after a known plugin is loaded | Specific error; existing plugin and state retained |
+| U05 | Save full session, close, reopen saved snapshot | Arrangement, plugins and takes restored |
+| U06 | Close window or select Install update; choose Cancel | Studio remains open; installer not executed |
+| U07 | Choose Save and continue; cancel folder selection or cause write failure | Studio remains open; no installer launch |
+| U08 | Choose Discard then Cancel or explicitly confirm | Only confirmed discard continues |
+| U09 | Attempt close/update during capture, print, discovery or an archive dialog | Blocked until operation/dialog completed |
+| U10 | Use 125–150% Windows scaling, smaller display; navigate with keyboard | Controls readable, selected component/target retained across refresh |
+| U11 | Save a new project, then use New project or Open project | Explicit protection of previous work; no accidental export mistaken for full save |
+
+Automated fixtures cover stable slot mapping, transition-choice/failed-save gating and synthetic component cache identities. They do not execute the full GUI interactions above. Record real Windows results separately. Native-only mode cannot save a complete composition project; it must not represent a rack export as a full save. Scan runs in the native host one bundle at a time; cancel takes effect between probes, and native plugin crashes can still terminate the process. Bundle-level quarantine/favourites remain shared across components. No ASIO/device routing or audio rendering changes are in scope.

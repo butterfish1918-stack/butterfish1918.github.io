@@ -11,7 +11,7 @@ inline WorkspaceLayout workspaceLayout(int height,bool embedded,bool expanded){
  if(height<0)throw std::runtime_error("Invalid workspace height");
  if(!embedded)return {0,height};
  // Preserve an always-visible embedded editor and enough native control rows.
- int native=expanded?std::min(220,height):std::min(430,height);
+ int native=expanded?std::min(220,height):std::min(485,height);
  return {height-native,native};
 }
 }
