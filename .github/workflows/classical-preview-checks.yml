@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04"]
 permissions:
   contents: read
 jobs:
@@ -318,6 +318,60 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).libraryStudy['lin-1839-trade'].history.length",KEY)==2
                   assert not errors, errors
                   print('v0.3 dossier, evidence anchors, linked research notes, recall, register and export passed',size,flush=True)
+                  btn('Philological workbench').click()
+                  original='〈臣〉立即行司委員運穀前往各該縣按口賑恤俟来春一體咨送回籍'
+                  expect(page.get_by_text(original,exact=True)).to_be_visible()
+                  page.get_by_role('checkbox',name='Show alternate character display').check()
+                  expect(page.get_by_text(original.replace('来','來'),exact=True)).to_be_visible()
+                  expect(page.get_by_text(original,exact=True)).to_be_visible()
+                  btn('Contextual glossary').click()
+                  page.get_by_label('Search contextual glossary',exact=True).fill('無以')
+                  expect(page.get_by_text('1 entries',exact=True)).to_be_visible()
+                  expect(page.get_by_role('heading',name='無以',exact=True)).to_be_visible()
+                  expect(page.get_by_text('則無以為命',exact=True)).to_be_visible()
+                  btn('Alternative readings').click()
+                  page.get_by_label('Alternative punctuation',exact=True).fill(original.replace('来','來'))
+                  page.get_by_label('Alternative interpretation',exact=True).fill('Test reading')
+                  expect(btn('Save alternative reading')).to_be_disabled()
+                  expect(page.get_by_text('Source characters differ. Only punctuation and whitespace may change.',exact=True)).to_be_visible()
+                  alt=original.replace('運穀','運穀，').replace('賑恤','賑恤；')
+                  page.get_by_label('Alternative punctuation',exact=True).fill(alt)
+                  btn('Save alternative reading').click()
+                  expect(page.get_by_text('Alternative reading saved without altering the source.',exact=True)).to_be_visible()
+                  expect(page.get_by_text(original,exact=True)).to_be_visible()
+                  expect(page.get_by_text(alt,exact=True)).to_be_visible()
+                  btn('Source catalogue').click()
+                  page.get_by_label('Reference title',exact=True).fill('My test edition')
+                  page.get_by_label('Author / editor',exact=True).fill('Test editor')
+                  page.get_by_label('Page / folio / locator',exact=True).fill('Folio 17')
+                  page.get_by_label('Reference URL (optional)',exact=True).fill('javascript:alert(1)')
+                  btn('Save personal reference').click()
+                  expect(page.get_by_text('Enter a title and locator. Optional URLs must begin with http or https.',exact=True)).to_be_visible()
+                  page.get_by_label('Reference URL (optional)',exact=True).fill('https://example.org/edition')
+                  btn('Save personal reference').click()
+                  expect(page.get_by_role('heading',name='My test edition',exact=True)).to_be_visible()
+                  btn('Edit personal reference').click()
+                  page.get_by_label('Reference note',exact=True).fill('Compare alternate punctuation.')
+                  btn('Update personal reference').click()
+                  with page.expect_download() as dl:
+                      btn('Export philological workbench (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert original in exported and alt in exported and 'My test edition' in exported and 'Folio 17' in exported and 'Compare alternate punctuation.' in exported
+                  assert reserved not in exported
+                  check_width(page)
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Philological workbench').click()
+                  btn('Alternative readings').click()
+                  expect(page.get_by_text(alt,exact=True)).to_be_visible()
+                  btn('Source catalogue').click()
+                  expect(page.get_by_text('Compare alternate punctuation.',exact=True)).to_be_visible()
+                  btn('Reading dossiers').click()
+                  expect(page.get_by_text('2 evidence pins · 2 research notes · Recall reviewed',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.4 variants, glossary, punctuation validation, bibliography and persistence passed',size,flush=True)
                   context.close()
               browser.close()
           PY
