@@ -96,3 +96,22 @@ assert(!A.segmentation(oIndex,oText,oRange,{...oPack,corpusFrequency:{...oPack.c
 const gCorpus=A.grammarRelations([{use:{id:'example',name:'example'},spans:[{start:1,end:4}],confidence:'Contextual candidate'}],oResult.paths[0].tokens);
 assert.equal(gCorpus[0].status,'incomplete');
 console.log('CORPUS_ONLY_SPANS guardrails passed; no glosses, sense IDs or grammar assertions');
+
+ // Synthetic equal-cost competing splits: observed adjacency can break the tie.
+const bIndex=A.indexEntries(['甲','乙丙','甲乙','丙'].map(term=>({id:term,term,kind:'dictionary'})));
+const bText='甲乙丙。',bRange={start:0,end:1};
+const bBase={packId:'modern-mandarin-reference',corpusFrequency:{...fPack.corpusFrequency,counts:{'甲':100,'乙丙':100,'甲乙':100,'丙':100}}};
+const bPair={format:'athenaeum-adjacent-forms',schema:1,counts:{'甲乙\t丙':100},weight:.4};
+const bPack={...bBase,corpusFrequency:{...bBase.corpusFrequency,bigrams:bPair}};
+const bPaths=A.segmentation(bIndex,bText,bRange,bPack).paths;
+assert.equal(bPaths[0].tokens[0].text,'甲乙');
+assert.deepEqual(A.rank(bIndex,bPack,bText,bRange),A.rank(bIndex,bBase,bText,bRange));
+assert.deepEqual(A.segmentation(bIndex,bText,bRange,{...bPack,corpusFrequency:{...bPack.corpusFrequency,bigrams:{...bPair,weight:0}}}),A.segmentation(bIndex,bText,bRange,bBase));
+const punctText='甲乙，丙。';
+const punctPath=A.segmentation(bIndex,punctText,bRange,bPack).paths.find(p=>p.tokens[0].text==='甲乙');
+const punctBase=A.segmentation(bIndex,punctText,bRange,bBase).paths.find(p=>p.tokens[0].text==='甲乙');
+assert.equal(punctPath.cost,punctBase.cost,'pair evidence crosses punctuation');
+const malformed={...bBase,corpusFrequency:{...bBase.corpusFrequency,bigrams:{...bPair,counts:{'甲乙\t丙':101}}}};
+assert.equal(A.segmentation(bIndex,bText,bRange,malformed).paths[0].cost,A.segmentation(bIndex,bText,bRange,bBase).paths[0].cost);
+assert.deepEqual(A.segmentation(bIndex,bText,bRange,{...bPack,packId:'classical-chinese-reference'}),A.segmentation(bIndex,bText,bRange,{packId:'classical-chinese-reference'}));
+console.log('ADJACENT_FORM_PRIOR guardrails passed; no cross-punctuation, language or assertion leakage');
