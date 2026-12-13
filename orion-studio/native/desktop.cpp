@@ -66,6 +66,7 @@
 #include "project_save_target.hpp"
 #include "recent_projects.hpp"
 #include "session_change.hpp"
+#include "recall_policy.hpp"
 #include "hardware_preflight.hpp"
 #include "plugin_crash_journal.hpp"
 #include "archive_cd_panel.hpp"
@@ -168,7 +169,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  juce::TextButton open{"Open session"},play{"Play"},stop{"Stop"},settings{"Audio device"},loadPlugin{"Plugin library"},pluginUI{"Plugin editor"},unload{"Unload plugin"},record{"Record WAV"},recordAs{"Record as..."},inputDesk{"Input meters"},endRecord{"Stop recording"},saveRackButton{"Save rack"},openRackButton{"Open trusted rack"},paramSet{"Apply curve"},paramClear{"Clear curve"},importAudio{"Import WAV"},editAudio{"Audio clips"},printTake{"Commit to WAV"},toggleTake{"Source / take"},layerEdit{"Layer settings"},outputEdit{"Mic outputs"},performerEdit{"Performer"},sidechainEdit{"Sidechain"},masterEdit{"Control room"},groupEdit{"Group buses"},multiPrint{"Recording desk"},bleedEdit{"Bleed"},roomEdit{"Live room"},tapeEdit{"Tape machine"},micEdit{"Mic locker"},soundEdit{"Soundcheck"},takeEdit{"Takes / comp"},sessionEdit{"Session / studio"},hardwareEdit{"Hardware MIDI"},healthEdit{"Diagnostics"},salvageEdit{"Recover WAVs"},assetEdit{"Audio assets"},mixEdit{"Mix history"},pluginCompare{"Plugin A/B"},effectCompare{"Effect audition"},safeRackButton{"Safe rack"},pluginInventory{"Plugin inventory"},chainPreset{"Chain presets"},timelineEdit{"Audio timeline"},clickEdit{"Monitor click"},rehearse{"Rehearse / count-in"},punchEdit{"Punch passage"},compEdit{"Graphical comp"},patchEdit{"Studio patchbay"},insertEdit{"Insert chain"},transferEdit{"Copy / move insert"},batchReampEdit{"Reamp take batch"},batchReviewEdit{"Compare takes"},snapshotEdit{"Recording setups"},profileEdit{"Studio workflow"},eraDeskEdit{"Era desk"},methodEdit{"Production method"},historicalEdit{"Era equipment"};
 #if ORION_EMBEDDED
  std::unique_ptr<ComposerView> composer;
- std::unique_ptr<orion::ProjectPackage> pendingPackage;juce::File pendingRecordingDirectory,pendingSaveRoot,pendingOpenedFile,selectedProjectToOpen;bool selectedProjectSafe=false;juce::String pendingToken;bool pendingSafeOpen=false;double lastRecoveryAttempt=-300000;uint64_t lastRecoverySignature=0;bool recoverySignatureKnown=false;juce::InterProcessLock checkpointLock{"ORION-Studio-recovery-v1"};
+ std::unique_ptr<orion::ProjectPackage> pendingPackage;juce::File pendingRecordingDirectory,pendingSaveRoot,pendingOpenedFile,selectedProjectToOpen;bool selectedProjectSafe=false;juce::String pendingToken;double pendingOpenAt=0;bool pendingSafeOpen=false;double lastRecoveryAttempt=-300000;uint64_t lastRecoverySignature=0;bool recoverySignatureKnown=false;juce::InterProcessLock checkpointLock{"ORION-Studio-recovery-v1"};
  void bridgeStatus(const juce::String& message){if(composer)composer->emitEventIfBrowserIsVisible("orion-status",message);}
  void setupComposer(){
   using W=juce::WebBrowserComponent;
@@ -205,7 +206,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
     .withEventListener("orion-recovery-open",[this](juce::var){try{showRecoveryCheckpoints();}catch(const std::exception& e){bridgeStatus("Project open failed: "+juce::String(e.what()));}})
     .withEventListener("orion-open-safe",[this](juce::var){try{requestPackageOpen(false,true);}catch(const std::exception& e){bridgeStatus("Safe open failed: "+juce::String(e.what()));}})
     .withEventListener("orion-open-package",[this](juce::var){try{requestPackageOpen();}catch(const std::exception& e){bridgeStatus("Project open failed: "+juce::String(e.what()));}})
-    .withEventListener("orion-package-validated",[this](juce::var payload){try{completePackageOpen(payload);}catch(const std::exception& e){pendingPackage.reset();pendingToken.clear();bridgeStatus("Project open failed: "+juce::String(e.what()));}})
+    .withEventListener("orion-package-validated",[this](juce::var payload){try{completePackageOpen(payload);}catch(const std::exception& e){pendingPackage.reset();pendingToken.clear();setEnabled(true);bridgeStatus("Project open failed: "+juce::String(e.what()));}})
     .withEventListener("orion-play-current",[this](juce::var payload){try{auto snapshot=packageSnapshot(payload);const juce::ScopedLock l(lock);if(!loaded)throw std::runtime_error("No native session");if(orion::sessionText(snapshot.first)!=orion::sessionText(session)||snapshot.second!=trackIds)throw std::runtime_error("Native arrangement changed; use Send to native");bridgeStatus(startLocked()?"Native saved mix playing.":"Native playback could not start.");}catch(const std::exception& e){bridgeStatus(juce::String(e.what()));}})
     .withEventListener("orion-stop",[this](juce::var){const juce::ScopedLock l(lock);resetLocked();bridgeStatus("Native playback stopped.");});
   composer=std::make_unique<ComposerView>(opts);addAndMakeVisible(*composer);composer->goToURL(W::getResourceProviderRoot());
@@ -746,6 +747,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
    juce::String error;auto instance=formats.createPluginInstance(d,rate,block,error);
    if(!instance)throw std::runtime_error("Cannot restore "+d.name.toStdString()+": "+error.toStdString());
    juce::PluginDescription actual;instance->fillInPluginDescription(actual);if(actual.isInstrument!=d.isInstrument||actual.name!=d.name||(d.uniqueId!=0&&actual.uniqueId!=d.uniqueId)||(!d.manufacturerName.isEmpty()&&actual.manufacturerName!=d.manufacturerName))throw std::runtime_error("Restored plugin identity differs: "+d.name.toStdString());
+   if(orion::recallVersionDiffers(d.version.toStdString(),actual.version.toStdString())&&!requireAllPlugins){target->description=d;target->deferred=p;target->deferReason="Saved VST version "+d.version+" differs from installed "+actual.version+"; saved state retained";finishLibraryLoad(key,orion::PluginResult::Ready,"Version differs; project state deferred");continue;}
    juce::MemoryBlock state;if(!state.fromBase64Encoding(juce::String::fromUTF8(p.state.data(),int(p.state.size())))||state.getSize()>6*1024*1024)throw std::runtime_error("Invalid plugin state");
    if(!configurePlugin(*instance,p.track>=0&&(p.slot==0||p.slot>=7)))throw std::runtime_error("Unsupported plugin bus layout: "+d.name.toStdString());
    if(state.getSize())instance->setStateInformation(state.getData(),int(state.getSize()));for(auto& lane:p.automation)if(!parameterMatches(*instance,lane))throw std::runtime_error("Plugin parameter layout changed: "+d.name.toStdString());
@@ -880,7 +882,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  void sendProjectOpen(std::unique_ptr<orion::ProjectPackage> package,juce::File recordDir={},juce::File saveRoot={},juce::File openedFile={}){
   if(loadingPlugin||captureActive.load()||printing)throw std::runtime_error("Finish recording or plugin loading first");
   auto json=juce::String::fromUTF8(package->composition.data(),int(package->composition.size()));if(!juce::JSON::parse(json).isObject())throw std::runtime_error("Invalid composition JSON");
-  pendingToken=juce::Uuid().toString();pendingRecordingDirectory=recordDir;pendingSaveRoot=saveRoot;pendingOpenedFile=openedFile;pendingPackage=std::move(package);juce::var msg(new juce::DynamicObject());auto* o=msg.getDynamicObject();o->setProperty("token",pendingToken);o->setProperty("composition",json);
+  if(pendingPackage||saveHold())throw std::runtime_error("Finish current project transition first");pendingToken=juce::Uuid().toString();pendingOpenAt=juce::Time::getMillisecondCounterHiRes();pendingRecordingDirectory=recordDir;pendingSaveRoot=saveRoot;pendingOpenedFile=openedFile;pendingPackage=std::move(package);setEnabled(false);juce::var msg(new juce::DynamicObject());auto* o=msg.getDynamicObject();o->setProperty("token",pendingToken);o->setProperty("composition",json);
   if(composer)composer->emitEventIfBrowserIsVisible("orion-package-check",msg);
  }
  struct DependencyCandidate {size_t index=0;std::string path;juce::String label;};
@@ -985,7 +987,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   auto safe=juce::Component::SafePointer<Player>(this);juce::DialogWindow::LaunchOptions o;o.content.setOwned(new Panel([safe](int intent,juce::File file,bool safeMode){if(!safe)return;safe->selectedProjectToOpen=file;safe->selectedProjectSafe=safeMode;safe->requestTransition(intent);}));o.dialogTitle="ORION project browser";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();
  }
  void requestPackageOpen(bool recovery=false,bool safeOpen=false,juce::File selected={}){
-  if(loadingPlugin||captureActive.load()||printing)throw std::runtime_error("Stop recording or plugin loading first.");pendingPackage.reset();pendingToken.clear();pendingSafeOpen=safeOpen;
+  if(loadingPlugin||captureActive.load()||printing||pendingPackage||saveHold())throw std::runtime_error("Finish current project transition or active work first.");pendingSafeOpen=safeOpen;
   auto safe=juce::Component::SafePointer<Player>(this);auto openFile=[safe](juce::File file){if(!safe)return;try{
    if(!file.existsAsFile()||(!orion::projectFileType(file)&&!file.hasFileExtension("orion-recovery")))throw std::runtime_error("Selected project missing or unsupported");bool folder=file.hasFileExtension("orion-session"),recovery=file.hasFileExtension("orion-recovery");if(file.getSize()<8||uint64_t(file.getSize())>(recovery?orion::folderManifestLimit+256:folder?orion::folderManifestLimit:orion::packageLimit))throw std::runtime_error("Invalid project file size");
    std::ifstream in(fsPath(file),std::ios::binary);auto package=std::make_unique<orion::ProjectPackage>();
@@ -1019,7 +1021,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   }
    restoreRackData(std::move(package->rack),pendingSafeOpen);
   }catch(...){if(folder.isDirectory())folder.deleteRecursively();throw;}
-  if(composer)composer->emitEventIfBrowserIsVisible("orion-package-loaded",token);
+  setEnabled(true);if(composer)composer->emitEventIfBrowserIsVisible("orion-package-loaded",token);
   setProjectRecordingDirectory(recordDir);confirmedSaveRoot=saveRoot;if(openedFile!=juce::File())rememberProject(openedFile);lastFullSave=recordDir==juce::File()?"No confirmed folder save — new or recovered project":"Project opened — current changes not checked";
   setInfo(deferredCount()?"Project restored with "+juce::String(deferredCount())+" deferred plugins. Preview only; recording blocked.":"Complete project restored. Native Play retains saved mixer settings.");
  }
@@ -3201,6 +3203,9 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  }
  void timerCallback() override {
   if(saveRequestToken.isNotEmpty()&&juce::Time::getMillisecondCounterHiRes()-saveRequestAt>15000)cancelTransition("No response from composition editor; save not completed.");
+#if ORION_EMBEDDED
+  if(pendingPackage&&orion::recallTimedOut(juce::Time::getMillisecondCounterHiRes(),pendingOpenAt)){pendingPackage.reset();pendingToken.clear();pendingRecordingDirectory=juce::File();pendingSaveRoot=juce::File();pendingOpenedFile=juce::File();setEnabled(true);setInfo("Project open timed out; previous rack retained.");bridgeStatus("Project open failed: editor validation timed out; previous rack retained.");}
+#endif
   refreshMidiPresence();refreshDeviceApproval();refreshRecordInputs();refreshSessionChanges();refreshStudioState();
   if(updateTransfer&&!updateTransfer->cancel.load())updateDesk.setButtonText("Cancel "+juce::String(int(100*updateTransfer->received.load()/std::max<uint64_t>(1,updateTransfer->total)))+"%");
   if(deviceWatch.poll(orion::deviceMillis())){if(captureActive.load())recordingFault=true;if(printActive.load())printDropout=true;}

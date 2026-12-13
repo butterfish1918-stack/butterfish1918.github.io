@@ -118,3 +118,8 @@ Recent history is machine-local, bounded to 24 projects and 200 visible snapshot
 | P20 | Cancel or fail save; open new or restored project | Prior saved baseline never replaced by failed save; new/open clears comparison until confirmed save |
 
 Change detection compares browser composition JSON, serialized native rack metadata and plugin state at explicit or existing idle recovery checks. Routine idle structural comparison does not query plugin state or reset transport. Hash comparisons are informational, not a permission to skip close confirmation; external sample content, unsent transient edits and state not exposed by plugins are outside this check. A matching status is explicitly point-in-time. Existing project opens start without a comparison baseline until a new full save.
+
+| P21 | Interrupt editor validation before native replacement | Timeout preserves previous rack and re-enables studio; late validation response ignored |
+| P22 | Restore known different installed VST version | Original state deferred with explicit version reason; no application of old state to different known version |
+
+Version checks require both descriptors to expose a version. Explicit preset application retains its previous behavior. Post-restore acknowledgement and recalled comparison baseline are not yet implemented.
