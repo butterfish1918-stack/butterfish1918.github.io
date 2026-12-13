@@ -98,6 +98,28 @@ inline BounceArchiveHeader readBounceArchiveHeader(const std::string& bytes){
  auto third=read();third.imbue(std::locale::classic());std::string hz,frames; if(!(third>>h.rate>>hz>>slash>>h.frames>>frames)||hz!="Hz"||slash!="/"||frames!="frames"||third>>extra||!std::isfinite(h.rate)||h.rate<8000||h.rate>192000||!h.frames||double(h.frames)>h.rate*600)throw std::runtime_error("Invalid reduction audio format");
  return h;
 }
+struct BounceArchiveSource {int channel=0,tape=0;std::string path;};
+inline std::vector<BounceArchiveSource> readBounceArchiveSources(const std::string& bytes){
+ auto header=readBounceArchiveHeader(bytes);std::istringstream in(bytes);std::string line;std::vector<BounceArchiveSource> out;std::set<int> channels;
+ while(std::getline(in,line)){if(line.rfind("Source channel ",0)!=0)continue;std::istringstream row(line);std::string a,b,slash,tape,slash2;BounceArchiveSource s;
+  if(!(row>>a>>b>>s.channel>>slash>>tape>>s.tape>>slash2>>std::quoted(s.path))||a!="Source"||b!="channel"||slash!="/"||tape!="tape"||slash2!="/"||s.channel<1||s.channel>16||s.tape<1||s.tape>header.capacity||s.tape==header.destination||s.path.empty()||s.path.size()>4096||!channels.insert(s.channel).second)throw std::runtime_error("Invalid archive source lineage");
+  --s.channel;out.push_back(std::move(s));
+ }
+ if(out.size()<2)throw std::runtime_error("Archive source lineage incomplete");return out;
+}
+inline TapeSheet planGenerationImport(const TapeSheet& sheet,size_t channels,int target,int destination,const std::vector<BounceArchiveSource>& sources,const std::vector<ClipSpec>& clips,bool reclaim){
+ auto counts=tapeOccupancy(sheet,channels);if(target<0||size_t(target)>=channels||destination<1||destination>sheet.capacity||sheet.allocation[size_t(target)]!=0||counts[size_t(destination)])throw std::runtime_error("Choose an unassigned channel and a free destination tape position");
+ auto next=sheet;next.allocation[size_t(target)]=destination;
+ if(reclaim){if(sources.size()<2)throw std::runtime_error("Source lineage unavailable");
+  std::set<int> seen;for(auto& source:sources){
+   if(source.channel<0||size_t(source.channel)>=channels||source.channel==target||source.tape<1||source.tape>sheet.capacity||sheet.allocation[size_t(source.channel)]!=source.tape||!seen.insert(source.channel).second)throw std::runtime_error("Current source allocation differs from archive");
+   size_t matches=0;for(auto& c:clips)if(c.take&&c.active&&c.track==source.channel&&c.path==source.path)++matches;
+   if(matches!=1)throw std::runtime_error("Archived source no longer matches the active project take");
+   next.allocation[size_t(source.channel)]=0;
+  }
+ }
+ validateTapeSheet(next,channels);return next;
+}
 inline std::string bounceArchiveWaveName(const BounceArchiveHeader& h){return "Tape "+std::to_string(h.destination)+" - reduction.wav";}
 inline std::string bounceManifest(const std::vector<AudioClip>& clips,const std::vector<size_t>& indices,const TapeSheet& sheet,int dest,double rate,uint64_t frames,bool mono){
  std::ostringstream s;s.imbue(std::locale::classic());
