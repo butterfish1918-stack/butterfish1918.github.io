@@ -4,6 +4,8 @@ on:
     branches: ["feature/contextual-ranker-pilot"]
     paths:
       - 'classical-preview/contextual-ranker-test/training/**'
+      - 'classical-preview/contextual-ranker-test/tests/character-boundaries.mjs'
+      - 'classical-preview/contextual-ranker-test/tests/corpus-evaluate.mjs'
       - '.github/workflows/contextual-ranker-bulk.yml'
   workflow_dispatch:
 permissions:
@@ -14,6 +16,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -36,16 +41,31 @@ jobs:
           test "$(git hash-object /tmp/bulk-input/cfl.conllu)" = 029ae40a23928c11d09a8745ef92acea1b494d5b
           curl --fail --location --retry 3 --max-time 180 --max-filesize 25000000 'https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2' -o /tmp/bulk-input/cmn.tsv.bz2
           sha256sum /tmp/bulk-input/cmn.tsv.bz2
+          for split in train dev test; do
+            ln -s "/tmp/bulk-input/$split.conllu" "/tmp/bulk-input/zh_gsdsimp-ud-$split.conllu"
+          done
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/alexamies/chinesenotes.com/165b261a2a42540b7b4aaec60859e75e6a9e72de/data/cnotes_zh_en_dict.tsv' -o /tmp/bulk-input/dictionary.tsv
+          test "$(git hash-object /tmp/bulk-input/dictionary.tsv)" = 1960bb42d707939f42c0fc6e8bc96270cead4340
       - name: Learn aggregate character statistics
         shell: bash
         run: |
           set -euo pipefail
           root=classical-preview/contextual-ranker-test
           python "$root/training/bulk_learn.py" --source /tmp/bulk-input/cmn.tsv.bz2 --database /tmp/bulk-statistics.sqlite --report bulk-report.json --reserved /tmp/bulk-input/train.conllu --reserved /tmp/bulk-input/dev.conllu --reserved /tmp/bulk-input/test.conllu --reserved /tmp/bulk-input/cfl.conllu --benchmark "$root/tests/benchmark.json" --benchmark "$root/tests/cue-guardrails.json"
+      - name: Evaluate raw-corpus feature integration
+        env:
+          UD_CORPUS_DIR: /tmp/bulk-input
+          UD_CFL_FILE: /tmp/bulk-input/cfl.conllu
+          CLASSICAL_DICTIONARY_TSV: /tmp/bulk-input/dictionary.tsv
+          ATHENAEUM_RAW_STATISTICS: bulk-report.json
+          CORPUS_REPORT: bulk-evaluation.json
+        run: node classical-preview/contextual-ranker-test/tests/corpus-evaluate.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: bulk-research-report
-          path: bulk-report.json
+          path: |
+            bulk-report.json
+            bulk-evaluation.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
