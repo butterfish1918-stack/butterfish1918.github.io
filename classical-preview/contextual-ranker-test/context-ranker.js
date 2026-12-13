@@ -104,6 +104,10 @@
   if(end<text.length&&hard.test(text[end]))end++;
   const pos=offsets.filter(n=>n>=start&&n<=end);
   if(pos.length>161)return {status:'unavailable',reason:'sentence exceeds 160 Unicode characters',paths:[]};
+  // Experimental Mandarin-only word-form prior. Never supplies senses or new entries.
+  const freq=pack.packId==='modern-mandarin-reference'?pack.corpusFrequency:null;
+  const usable=freq?.format==='athenaeum-word-frequency'&&freq.schema===1&&freq.language==='zh-Hans'&&Number.isFinite(freq.maxCount)&&freq.maxCount>0&&Number.isFinite(freq.weight)&&freq.weight>=0&&freq.weight<=0.8&&freq.counts&&typeof freq.counts==='object';
+  const wordCost=term=>{if(!usable)return 1;const n=Object.hasOwn(freq.counts,term)?freq.counts[term]:0;return 1-freq.weight*Math.log1p(Number.isFinite(n)?Math.max(0,Math.min(n,freq.maxCount)):0)/Math.log1p(freq.maxCount);};
   const last=pos.length-1,states=Array.from({length:pos.length},()=>new Map());
   const order=(a,b)=>a.cost-b.cost||a.unknown-b.unknown||a.key.localeCompare(b.key);
   const insert=(i,flags,path)=>{const list=states[i].get(flags)||[];list.push(path);list.sort(order);if(list.length>6)list.pop();states[i].set(flags,list);};
@@ -115,7 +119,7 @@
     for(let j=i+1;j<=last&&pos[j]-a<=12;j++){
      const unit=text.slice(pos[j-1],pos[j]);if(separator.test(unit))break;
      const term=norm(text.slice(a,pos[j])),entries=index.terms.get(term);
-     if(entries?.length)edges.push({j,kind:'dictionary',cost:1,ids:entries.slice(0,8).map(e=>e.id),candidateCount:entries.length});
+     if(entries?.length)edges.push({j,kind:'dictionary',cost:wordCost(term),ids:entries.slice(0,8).map(e=>e.id),candidateCount:entries.length});
      if(!index.prefix.has(term))break;
     }
     if(!edges.some(e=>e.j===i+1))edges.push({j:i+1,kind:'unknown',cost:6,ids:[]});
@@ -147,7 +151,7 @@
   const chosen=[];const add=x=>{if(x&&!chosen.some(y=>y.key===x.key))chosen.push(x);};
   add(all[0]);for(const kind of ['exact','overlapping','split'])add(all.find(x=>x.selection===kind));
   for(const x of all){if(chosen.length>=6)break;add(x);}
-  return {status:'candidate-paths',range:{start,end},method:'dictionary coverage and token count; boundary-aligned grammar and editorial cues break ties; no probability or verified parse',
+  return {status:'candidate-paths',range:{start,end},method:usable?'dictionary lattice with bounded Mandarin corpus-frequency discount; diagnostic only':'dictionary coverage and token count; boundary-aligned grammar and editorial cues break ties; no probability or verified parse',
    paths:chosen.map(({cost,unknown,tokens,selection,compatible,relations,grammarAligned})=>({cost,unknown,tokens,selection,compatible,relations,grammarAligned,joint:jointHypotheses(index,tokens,relations,evidence,pack.joint)}))};
  }
  function rank(index,pack,text,r,opts={}){
