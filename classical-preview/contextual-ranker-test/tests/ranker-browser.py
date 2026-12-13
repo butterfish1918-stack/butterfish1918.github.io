@@ -38,11 +38,16 @@ with sync_playwright() as p:
             if size['width']<500:loc.tap()
             else:loc.press('Enter')
             expect(card()).to_be_visible()
+            expect(card()).to_have_attribute('data-lookup-document','pilot-fixture:pilot-line-'+str(line))
+            expect(card()).to_have_attribute('data-lookup-start',str(offset))
+            expect(card()).to_have_attribute('data-lookup-end',str(offset+1))
             return loc
         def ready():
             expect(card().get_by_text(re.compile(r'^Offline analysis ready'))).to_be_visible(timeout=30000)
             return float(re.search(r'([\d.]+) ms',card().get_by_text(re.compile(r'^Offline analysis ready')).inner_text()).group(1))
-        def close():cb('Close lookup card').click()
+        def close():
+            cb('Close lookup card').click()
+            expect(card()).to_have_count(0)
         def feedback(layer):
             if not fb().is_visible():cb('Right / Wrong · feedback').click()
             fb().get_by_label('Feedback layer').select_option(layer)
