@@ -24,7 +24,7 @@ jobs:
           python-version: '3.12'
       - name: Streaming regression tests
         working-directory: classical-preview/contextual-ranker-test/training
-        run: python -m unittest -v test_bulk_learn.py
+        run: python -m unittest -v test_bulk_learn.py test_wiki_ingest.py
       - name: Download official research inputs
         shell: bash
         run: |
@@ -60,6 +60,25 @@ jobs:
           ATHENAEUM_RAW_STATISTICS: bulk-report.json
           CORPUS_REPORT: bulk-evaluation.json
         run: node classical-preview/contextual-ranker-test/tests/corpus-evaluate.mjs
+      - name: Download and process source-separated news pilot
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=classical-preview/contextual-ranker-test
+          base='https://openbsd.c3sl.ufpr.br/wikipedia/zhwikinews/20261201'
+          file='zhwikinews-20261201-pages-articles.xml.bz2'
+          curl --fail --location --retry 3 --max-time 240 --max-filesize 60000000 "$base/$file" -o "/tmp/bulk-input/$file"
+          sha256sum "/tmp/bulk-input/$file"
+          python "$root/training/wiki_ingest.py" --source "/tmp/bulk-input/$file" --output /tmp/bulk-input/news.tsv.bz2 --metadata news-source.json --provenance news-provenance.jsonl
+          python "$root/training/bulk_learn.py" --source /tmp/bulk-input/news.tsv.bz2 --database /tmp/news-statistics.sqlite --report news-report.json --source-metadata news-source.json --reserved /tmp/bulk-input/train.conllu --reserved /tmp/bulk-input/dev.conllu --reserved /tmp/bulk-input/test.conllu --reserved /tmp/bulk-input/cfl.conllu --benchmark "$root/tests/benchmark.json" --benchmark "$root/tests/cue-guardrails.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wikinews-research-report
+          path: |
+            news-report.json
+            news-source.json
+            news-provenance.jsonl
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: bulk-research-report
