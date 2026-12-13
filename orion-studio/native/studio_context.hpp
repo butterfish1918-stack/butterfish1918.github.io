@@ -12,7 +12,7 @@ inline std::vector<StudioAction> studioActions(const StudioContext& c){
  using A=StudioAction;std::vector<A> out;
  auto add=[&](A a){if(std::find(out.begin(),out.end(),a)==out.end())out.push_back(a);};
  if(c.busy)return {A::Diagnostics};
- if(!c.loaded)return {A::OpenSession,A::Diagnostics};
+ if(!c.loaded)return {A::OpenSession,A::Library,A::Diagnostics};
  bool synth=c.slot==1||(c.slot>=10&&c.slot<=12),mix=c.slot==2||c.slot==3,rec=c.slot>=6&&c.slot<=9,master=c.slot==4||c.slot==5,group=c.slot>=20&&c.slot<28,effect=mix||rec||master||group;
  switch(c.workspace){
  case Workspace::Session:add(A::Preflight);add(A::Patchbay);add(A::Diagnostics);break;

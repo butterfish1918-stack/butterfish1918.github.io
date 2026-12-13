@@ -289,3 +289,15 @@ Generation history and long-file review have been inspected, but generation reca
 | B19 | Apply spectral restoration to invalid/nonfinite input | Refuse processing before FFT |
 
 Two matching CD reader passes are not AccurateRip, offset-corrected or secure-rip certification. Physical CD drive testing remains outstanding. FLAC exports retain their existing decoded PCM verification; tag replacement uses a same-directory rename and fails closed if unsupported. Archive fingerprints are noncryptographic; do not substitute these for independent backups. Restoration quality requires listening tests.
+
+## Stabilization: library access and conflicting operations
+
+| ID | Action | Expected |
+|---|---|---|
+| B20 | Launch clean test profile with no arrangement; open Context tools | Plugin library and Diagnostics accessible; discovery-only mode cannot load a component into an unselected insert |
+| B21 | Recovery pending or library read-only | Explicit reason; scan/load buttons disabled; recovery acknowledgement accessible where writable |
+| B22 | Attempt another scan or archive operation during active scan, save or recording chooser | Conflicting operation refused |
+| B23 | Select Open arrangement in empty context | Full-project transition guard in integrated build; native fallback in native-only build |
+| B24 | Recovery acknowledgement reports long error | Scrollable persistent diagnostics message |
+
+Native modal/window layout and third-party scanning remain subject to Windows desktop acceptance. No recovery gate bypass or production changes.
