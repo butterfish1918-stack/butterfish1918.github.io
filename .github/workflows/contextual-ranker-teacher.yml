@@ -14,7 +14,7 @@ permissions:
 jobs:
   annotation:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,6 +59,17 @@ jobs:
           set -euo pipefail
           root=classical-preview/contextual-ranker-test
           python "$root/training/annotate_bulk.py" --source /tmp/teacher-input/cmn.tsv.bz2 --output teacher-annotations.jsonl --report teacher-report.json --modulus 2 --limit 50000 --reserved /tmp/teacher-input/train.conllu --reserved /tmp/teacher-input/dev.conllu --reserved /tmp/teacher-input/test.conllu --reserved /tmp/teacher-input/cfl.conllu --benchmark "$root/tests/benchmark.json" --benchmark "$root/tests/cue-guardrails.json"
+      - name: Annotate source-separated news pilot
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=classical-preview/contextual-ranker-test
+          base='https://openbsd.c3sl.ufpr.br/wikipedia/zhwikinews/20261201'
+          file='zhwikinews-20261201-pages-articles.xml.bz2'
+          curl --fail --location --retry 3 --max-time 240 --max-filesize 60000000 "$base/$file" -o "/tmp/teacher-input/$file"
+          echo "70ce7a0b130f78fa81ce996c7189b6a3a923d4c7977a2cee24e565239468ba59  /tmp/teacher-input/$file" | sha256sum -c -
+          python "$root/training/wiki_ingest.py" --source "/tmp/teacher-input/$file" --output /tmp/teacher-input/news.tsv.bz2 --metadata news-source.json --provenance news-provenance.jsonl
+          python "$root/training/annotate_bulk.py" --source /tmp/teacher-input/news.tsv.bz2 --output news-annotations.jsonl --report news-teacher-report.json --news-metadata news-source.json --news-provenance news-provenance.jsonl --modulus 2 --limit 50000 --reserved /tmp/teacher-input/train.conllu --reserved /tmp/teacher-input/dev.conllu --reserved /tmp/teacher-input/test.conllu --reserved /tmp/teacher-input/cfl.conllu --benchmark "$root/tests/benchmark.json" --benchmark "$root/tests/cue-guardrails.json"
       - name: Evaluate student training
         env:
           UD_CORPUS_DIR: /tmp/teacher-input
@@ -67,6 +78,8 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
           ATHENAEUM_TEACHER_LABELS: teacher-annotations.jsonl
           ATHENAEUM_TEACHER_REPORT: teacher-report.json
+          ATHENAEUM_NEWS_LABELS: news-annotations.jsonl
+          ATHENAEUM_NEWS_REPORT: news-teacher-report.json
           CORPUS_REPORT: teacher-student-evaluation.json
         run: node classical-preview/contextual-ranker-test/tests/corpus-evaluate.mjs
       - uses: actions/upload-artifact@v4
@@ -76,6 +89,9 @@ jobs:
             teacher-report.json
             teacher-environment.txt
             teacher-student-evaluation.json
+            news-teacher-report.json
+            news-source.json
+            news-provenance.jsonl
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
