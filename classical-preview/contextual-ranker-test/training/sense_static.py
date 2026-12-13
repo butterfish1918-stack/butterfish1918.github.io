@@ -47,16 +47,33 @@ def dense_features(word,text,table,np):
             result.append(len(vectors)/max(len(context),1))
     return np.array(result,dtype=np.float32)
 
-def experiment(train,dev,table,np):
+def mixed_labels(rows,targets,mix):
+    classes=sorted({r["gold"] for r in rows})
+    src=[];ys=[];weights=[]
+    for i,r in enumerate(rows):
+        t=targets.get((r["word"],r["text"]),{})
+        if not t or mix==0:
+            src.append(i);ys.append(r["gold"]);weights.append(1.)
+            continue
+        if not set(t)<=set(classes) or abs(sum(t.values())-1)>1e-6 or any(w<0 for w in t.values()):
+            raise ValueError("Invalid cross-fitted targets")
+        for sid in classes:
+            w=mix*t.get(sid,0)+(1-mix)*int(sid==r["gold"])
+            if w>1e-8:src.append(i);ys.append(sid);weights.append(w)
+    return src,ys,weights
+
+def experiment(train,dev,table,np,targets=None):
     from scipy.sparse import csr_matrix,hstack
     from sklearn.feature_extraction import DictVectorizer
     from sklearn.linear_model import LogisticRegression
     by=collections.defaultdict(list);ev=collections.defaultdict(list)
     for r in train:by[r["word"]].append(r)
     for r in dev:ev[r["word"]].append(r)
-    variants=[("lexical",0.),("static-only",1.),("hybrid",.25),("hybrid",1.)]
-    results=[{"method":name,"denseScale":scale,"correct":0,"covered":0,"parameterBytes":0,
-              "gates":{str(m):{"asserted":0,"correct":0} for m in (0,.2,.4,.6,.8,.9)}} for name,scale in variants]
+    variants=[("lexical",0.,0.),("static-only",1.,0.),("hybrid",.25,0.),("hybrid",1.,0.)]
+    if targets is not None:
+        variants=[("lexical",0.,0.),("lexical",0.,.5),("hybrid",1.,0.),("hybrid",1.,.25),("hybrid",1.,.5)]
+    results=[{"method":name,"denseScale":scale,"teacherMix":mix,"correct":0,"covered":0,"parameterBytes":0,
+              "gates":{str(m):{"asserted":0,"correct":0} for m in (0,.2,.4,.6,.8,.9)}} for name,scale,mix in variants]
     for word,rows in by.items():
         examples=ev.get(word,[])
         if not examples:continue
@@ -76,7 +93,10 @@ def experiment(train,dev,table,np):
             elif name=="static-only":xx,zz=csr_matrix(a),csr_matrix(b)
             else:xx,zz=hstack([x,csr_matrix(a*scale)],format="csr"),hstack([z,csr_matrix(b*scale)],format="csr")
             clf=LogisticRegression(C=4.,max_iter=400,solver="lbfgs",random_state=0)
-            clf.fit(xx,labels)
+            if out["teacherMix"]:
+                src,ys,weights=mixed_labels(rows,targets,out["teacherMix"])
+                clf.fit(xx[src],ys,sample_weight=weights)
+            else:clf.fit(xx,labels)
             probs=clf.predict_proba(zz)
             out["parameterBytes"]+=4*(clf.coef_.size+clf.intercept_.size)
             for i,r in enumerate(examples):
@@ -102,6 +122,7 @@ def main():
     from transformers import AutoTokenizer,AutoModel
     p=argparse.ArgumentParser()
     for k in ("train","report"):p.add_argument("--"+k,required=True)
+    p.add_argument("--distill",action="store_true")
     a=p.parse_args()
     rows,_=read_groups(a.train);train,dev=split_rows(rows)
     torch.set_num_threads(4);torch.manual_seed(0)
@@ -110,12 +131,22 @@ def main():
     encoder=AutoModel.from_pretrained(path,local_files_only=True,trust_remote_code=False,use_safetensors=True).eval()
     chars=vocabulary(train,tokenizer)
     table,q,scale=build_table(chars,tokenizer,encoder.get_input_embeddings().weight.detach().numpy(),np)
+    targets=None;teacher_report=None
+    if a.distill:
+        from sense_encoder import encode
+        from sense_distill import crossfit
+        tv,skips=encode(train,tokenizer,encoder,torch,np)
+        soft,correct=crossfit(train,tv,np)
+        if not soft:raise ValueError("No cross-fitted supervision")
+        targets={(train[i]["word"],train[i]["text"]):p for i,p in soft.items()}
+        teacher_report={"encodedTrain":len(tv),"crossFittedTargets":len(soft),"crossFittedAccuracy":correct/len(soft),"skips":skips}
+        del tv
     del encoder
     # Count actual table storage including the character index; not the full student size.
     index=json.dumps(chars,ensure_ascii=False,separators=(",",":")).encode()
     report={"format":"athenaeum-static-character-research","schema":1,"sourceSha256":hashlib.sha256(Path(a.train).read_bytes()).hexdigest(),"model":MODEL,"revision":REVISION,
             "train":len(train),"development":len(dev),"dimensions":DIM,"characterCount":len(chars),"tableWeightBytes":q.nbytes,"characterIndexBytes":len(index),"quantizationScale":scale,
-            "results":experiment(train,dev,table,np),"limitations":["Static input embeddings, not context-sensitive BERT hidden states","PCA and character inventory fitted only on training contexts; pretrained overlap not ruled out","No BERT inference for student, but classifier and table not yet exported","Development only; no dictionary mappings or production deployment"]}
+            "teacher":teacher_report,"results":experiment(train,dev,table,np,targets=targets),"limitations":["Static input embeddings, not context-sensitive BERT hidden states","PCA and character inventory fitted only on training contexts; pretrained overlap not ruled out","No BERT inference for student, but classifier and table not yet exported","Development only; no dictionary mappings or production deployment"]}
     Path(a.report).write_text(json.dumps(report,ensure_ascii=False)+"\n",encoding="utf-8")
     print("CWN_STATIC "+json.dumps(report,ensure_ascii=False))
 if __name__=="__main__":main()
