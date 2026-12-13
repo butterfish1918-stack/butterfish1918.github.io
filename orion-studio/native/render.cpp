@@ -33,6 +33,7 @@
 #include "archive_original.hpp"
 #include "archive_cd.hpp"
 #include "archive_vinyl.hpp"
+#include "archive_inspection.hpp"
 #include "recovery.hpp"
 #include "recording_recovery.hpp"
 #include "print.hpp"
@@ -67,7 +68,13 @@ static void testVinyl(){
  rejected=false;try{vinylReport(96000,1000,1001,{},"Interface");}catch(...){rejected=true;}check(rejected,"Vinyl invalid clipped count rejected");
  std::cout<<"Vinyl capture validation and metering tests passed\\n";
 }
-static void selfTest(){testCd();testVinyl();auto e=std::make_unique<Engine>();std::array<float,256> l{},r{};for(int mode=0;mode<engineCount;mode++){Session s;s.bars=1;s.bpm=120;Sound t;t.mode=mode;s.tracks.push_back(t);s.notes.push_back({0,0,4,60,100,25});e->load(s,48000);e->start();double energy=0;for(int block=0;block<120;block++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){check(std::isfinite(l[j])&&std::isfinite(r[j]),"Nonfinite sample");energy+=l[j]*l[j]+r[j]*r[j];}}check(energy>1e-8,"Silent mode");e->stop();e->process(l.data(),r.data(),256);check(std::all_of(l.begin(),l.end(),[](float v){return v==0;}),"Stop not silent");std::cout<<"mode "<<mode<<" energy "<<energy<<"\n";}
+static void testArchiveInspection(){
+ ArchiveInspection a(4,44100);float l[]={0,1,0,0},r[]={.1f,.1f,.1f,.1f};a.add(l,r,2);a.add(l+2,r+2,2);check(a.seen==4&&a.clipped[0]==1&&a.impulses[0]==1&&std::abs(a.dc(0)-.25)<1e-9&&std::abs(a.rms(0)-.5)<1e-9,"Archive analysis exact stats and cross-block impulse");
+ bool bad=false;try{a.add(l,r,1);}catch(...){bad=true;}check(bad,"Analysis rejects excess frames");
+ ArchiveInspection tone(8192,8192);std::array<float,8192> signal{};for(size_t i=0;i<signal.size();++i)signal[i]=.5f*float(std::sin(2*3.141592653589793*50*i/8192));tone.spectrum(signal.data(),signal.data(),8192);check(tone.spectrumDb(2)>tone.spectrumDb(3)+30,"50 Hz frequency probe distinguishes 60 Hz");
+ std::cout<<"Archive waveform, metrics and frequency probes passed\\n";
+}
+static void selfTest(){testCd();testVinyl();testArchiveInspection();auto e=std::make_unique<Engine>();std::array<float,256> l{},r{};for(int mode=0;mode<engineCount;mode++){Session s;s.bars=1;s.bpm=120;Sound t;t.mode=mode;s.tracks.push_back(t);s.notes.push_back({0,0,4,60,100,25});e->load(s,48000);e->start();double energy=0;for(int block=0;block<120;block++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){check(std::isfinite(l[j])&&std::isfinite(r[j]),"Nonfinite sample");energy+=l[j]*l[j]+r[j]*r[j];}}check(energy>1e-8,"Silent mode");e->stop();e->process(l.data(),r.data(),256);check(std::all_of(l.begin(),l.end(),[](float v){return v==0;}),"Stop not silent");std::cout<<"mode "<<mode<<" energy "<<energy<<"\n";}
  std::istringstream input("ORION_RENDER 1 120 2 .7 1 1\n0 .55 0 3200 .015 .12 .18 1 1 .2 .35 .2 .4 .3 4 0 1 0 1 0\n0 16 4 69 100 25\n");auto s=readSession(input);e->load(s,48000);e->start();for(int k=0;k<700;k++){e->process(l.data(),r.data(),256);if(k<375)check(std::all_of(l.begin(),l.end(),[](float x){return x==0;}),"Early trigger");}bool rejected=false;try{std::istringstream bad("ORION_RENDER 1 0 1 1 1 0");readSession(bad);}catch(...){rejected=true;}check(rejected,"Bad input accepted");
  // Verify fractional tuning by counting positive crossings after the attack.
  Session tone;tone.bars=1;tone.bpm=120;Sound pure;pure.mode=Sine;pure.cutoff=16000;tone.tracks.push_back(pure);tone.notes.push_back({0,0,16,69,100,25});e->load(tone,48000);e->start();int crossings=0;float prev=0;for(int k=0;k<375;k++){e->process(l.data(),r.data(),256);for(int j=0;j<256;j++){int i=k*256+j;if(i>=24000&&i<72000&&prev<=0&&l[j]>0)crossings++;prev=l[j];}}check(std::abs(crossings-440*std::pow(2.,25./1200))<2,"Microtonal pitch inaccurate");std::cout<<"Microtonal 440 Hz +25 cents: "<<crossings<<" crossings per second\n";
