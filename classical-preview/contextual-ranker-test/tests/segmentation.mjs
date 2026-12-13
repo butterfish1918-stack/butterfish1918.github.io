@@ -115,3 +115,22 @@ const malformed={...bBase,corpusFrequency:{...bBase.corpusFrequency,bigrams:{...
 assert.equal(A.segmentation(bIndex,bText,bRange,malformed).paths[0].cost,A.segmentation(bIndex,bText,bRange,bBase).paths[0].cost);
 assert.deepEqual(A.segmentation(bIndex,bText,bRange,{...bPack,packId:'classical-chinese-reference'}),A.segmentation(bIndex,bText,bRange,{packId:'classical-chinese-reference'}));
 console.log('ADJACENT_FORM_PRIOR guardrails passed; no cross-punctuation, language or assertion leakage');
+
+ // Synthetic UPOS ambiguity: contextual tags are hypotheses, not new dictionary senses.
+const pModel={format:'athenaeum-upos-model',schema:1,language:'zh-Hans',weight:1,forms:{'研究':{NOUN:5,VERB:5},'历史':{NOUN:20},'罕':{ADJ:1}},transitions:{NOUN:{NOUN:1,VERB:99},VERB:{NOUN:99,VERB:1}},totals:{NOUN:100,VERB:100}};
+const pTokens=[{start:0,end:2,text:'研究',kind:'dictionary'},{start:2,end:4,text:'历史',kind:'dictionary'}];
+assert.equal(A.corpusTags(pTokens,{...pModel,weight:0}).assignments[0].tag,'NOUN');
+assert.equal(A.corpusTags(pTokens,pModel).assignments[0].tag,'VERB');
+assert.equal(A.corpusTags(pTokens,pModel).assignments[0].alternatives.length,2);
+const pGap=[pTokens[0],{start:2,end:3,text:'，',kind:'literal'},{...pTokens[1],start:3,end:5}];
+assert.equal(A.corpusTags(pGap,pModel).assignments[0].tag,'NOUN');
+assert.equal(A.corpusTags([{start:0,end:1,text:'罕',kind:'dictionary'},{start:1,end:2,text:'龘',kind:'unknown'}],pModel).assignments.length,0);
+assert.equal(A.corpusTags(pTokens,{...pModel,language:'lzh'}),undefined);
+const pIndex=A.indexEntries(['研究','历史'].map(term=>({id:term,term,kind:'dictionary'})));
+const pText='研究历史。',pRange={start:0,end:2};
+const pBase={packId:'modern-mandarin-reference',corpusFrequency:{...fPack.corpusFrequency,counts:{'研究':10,'历史':20}}};
+const pPack={...pBase,corpusFrequency:{...pBase.corpusFrequency,upos:pModel}};
+assert.equal(A.segmentation(pIndex,pText,pRange,pPack).paths[0].corpusTags.assignments[0].tag,'VERB');
+assert.deepEqual(A.rank(pIndex,pPack,pText,pRange),A.rank(pIndex,pBase,pText,pRange));
+assert(!A.segmentation(pIndex,pText,pRange,{...pPack,packId:'classical-chinese-reference'}).paths.some(p=>p.corpusTags));
+console.log('CORPUS_UPOS guardrails passed; contextual diagnostic, abstention and language isolation');
