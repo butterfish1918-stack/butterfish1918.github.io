@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import {importTraining,mergeTraining,signature} from './corpus-import.mjs';
-import { trainBoundaries,characterBoundaries,decodeBoundaries,buildProductivity,decodeJoint } from './character-boundaries.mjs';
+import { trainBoundaries,characterBoundaries,decodeBoundaries,buildProductivity,decodeJoint,validateRawStatistics } from './character-boundaries.mjs';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 await import('../context-ranker.js');
@@ -252,6 +252,21 @@ const jointCandidates=[0,.25,.5,1,2].map(evaluateJoint);
 assert.equal(jointCandidates[0].correct,jointBaseline.correct,'zero weight changed correct spans');
 assert.equal(jointCandidates[0].predicted,jointBaseline.predicted,'zero weight changed span count');
 report.jointSegmentationExperiment={scope:'development only; observed UPOS categories, not sense or dependency accuracy',baseline:jointBaseline,candidates:jointCandidates};
+// v33: compare raw-corpus features at frozen settings; do not tune on reserved test data.
+const rawPath=process.env.ATHENAEUM_RAW_STATISTICS;
+if(rawPath){
+ const raw=JSON.parse(fs.readFileSync(rawPath,'utf8'));
+ const checked=validateRawStatistics(raw);
+ assert.equal(checked.source,raw.source.sha256);
+ assert.throws(()=>validateRawStatistics({...raw,language:'lzh'}));
+ assert.throws(()=>validateRawStatistics({...raw,features:{...raw.features,2:{'字':3}}}));
+ const rawModel=trainBoundaries(train,counts,index.terms,{...frozenCfg,rawStatistics:raw});
+ assert.equal(rawModel.trainingGaps,frozenModel.trainingGaps);
+ assert(Object.keys(rawModel.weights).some(k=>k.startsWith('raw:')));
+ const base=evaluateBoundaries(frozenModel,sets.dev,frozenDecoder);
+ const augmented=evaluateBoundaries(rawModel,sets.dev,frozenDecoder);
+ report.rawCorpusExperiment={scope:'development only; unlabeled character evidence, not additional annotated examples; exact overlap exclusions only',source:raw.source,sourceStats:raw.stats,baseline:base,augmented,deltaF1:augmented.f1-base.f1};
+}else report.rawCorpusExperiment={status:'not-run',reason:'No bulk statistics report supplied'};
 report.targets={segmentationF1:.95,contextualSensePrecision:.95,contextualSenseCoverageFloor:.9,independentEvaluationRequired:true};
 console.log('CORPUS_EVALUATION '+JSON.stringify(report));
 if(process.env.CORPUS_REPORT)fs.writeFileSync(process.env.CORPUS_REPORT,JSON.stringify(report,null,2)+'\n');
