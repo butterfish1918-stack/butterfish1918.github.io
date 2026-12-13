@@ -8,8 +8,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Classical Preview" />
-    <link rel="icon" href="../icons/pain-icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="../icons/pain-icon.svg" />
+    <link rel="icon" href="./icons/pain-icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icons/pain-icon.svg" />
     <script>
       // Deliberately never read the production Firebase configuration.
       const savedFirebaseConfig = {};
@@ -17,10 +17,10 @@
       window.__app_id = 'classical-preview-local';
       window.__initial_auth_token = '';
     </script>
-    <script src="../vendor/react.development.js"></script>
-    <script src="../vendor/react-dom.development.js"></script>
-    <script src="../vendor/babel.min.js"></script>
-    <script src="../vendor/lucide.js"></script>
+    <script src="./vendor/react.development.js"></script>
+    <script src="./vendor/react-dom.development.js"></script>
+    <script src="./vendor/babel.min.js"></script>
+    <script src="./vendor/lucide.js"></script>
     <style>
       * { box-sizing: border-box; }
       html, body, #root { margin: 0; min-height: 100%; background: #09090b; color: #d6d3d1; }
@@ -588,7 +588,7 @@
   </head>
   <body>
     <div id="root">
-      <main class="runner-status">Loading pasted React app...</main>
+      <main class="runner-status">Loading Classical Desk…</main>
     </div>
     <script>
       const root = document.getElementById('root');
@@ -707,7 +707,8 @@ const onSnapshot = window.__firebaseApi.onSnapshot;
 
       const boot = async () => {
         if (!window.React || !window.ReactDOM || !window.Babel) {
-          throw new Error('Local React/Babel runtime did not load.');
+          const missing = [['React','react.development.js'],['ReactDOM','react-dom.development.js'],['Babel','babel.min.js']].filter(([global]) => !window[global]);
+          throw new Error('Local runtime missing: ' + missing.map(([global,file])=>global+' ('+new URL('./vendor/'+file,location.href).href+')').join(', ') + '. Reload the preview while connected. Existing study data has not been changed.');
         }
         const cloudReady = false; // Preview always uses local mocks.
 
