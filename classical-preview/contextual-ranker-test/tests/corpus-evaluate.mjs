@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {learnAssociations,rankContext,evaluateAssociations} from './context-associations.mjs';
 import {importTraining,mergeTraining,signature} from './corpus-import.mjs';
 import { trainBoundaries,characterBoundaries,decodeBoundaries,buildProductivity,decodeJoint,validateRawStatistics } from './character-boundaries.mjs';
 import assert from 'node:assert/strict';
@@ -356,6 +357,14 @@ if(teacherPath){
   }
  }
  report.bulkGrammarExperiment={scope:'development only; UPOS categories from one teacher, not verified dependencies or lexical senses; fixed segmentation across candidates',fixedSegmentation:evaluateBoundaries(fixedStudent,sets.dev,frozenDecoder),candidates:grammatical};
+ // v40: fixed gold-boundary cloze diagnostic, separate from sense selection.
+ const associationFixture=learnAssociations(Array.from({length:8},()=>({tokens:[{form:'研究'},{form:'历史'}]})).concat(Array.from({length:8},()=>({tokens:[{form:'购买'},{form:'食品'}]}))));
+ assert.equal(rankContext(associationFixture,[{form:'研究'},{form:'遮蔽'}],1,['食品','历史'])[0].word,'历史');
+ assert.deepEqual(rankContext(associationFixture,[{form:'研究'},{form:'。'},{form:'遮蔽'}],2,['食品','历史']).map(t=>t.score),[0,0]);
+ const associationBase=learnAssociations(train);
+ const associationConversation=learnAssociations([...train,...nested]);
+ const clozeRows=dev.filter(s=>!s.multiword);
+ report.contextAssociationExperiment={scope:'development-only artificial word recovery; gold boundaries and gold POS restrict candidates; not word-sense disambiguation',baseline:{vocabulary:associationBase.forms.size,...evaluateAssociations(associationBase,clozeRows)},conversation:{vocabulary:associationConversation.forms.size,...evaluateAssociations(associationConversation,clozeRows)}};
  const matchedControl=trainBoundaries([...train,...train],counts,index.terms,frozenCfg);
  // v38: independently validate news provenance and deduplicate against all conversational rows.
  const newsPath=process.env.ATHENAEUM_NEWS_LABELS;
@@ -387,6 +396,8 @@ if(teacherPath){
   // Cap each article's influence; avoid one long story supplying most supervision.
   const articleCounts=new Map();
   const diverse=newsOrdered.filter(s=>{const n=articleCounts.get(s.article)||0;if(n>=8)return false;articleCounts.set(s.article,n+1);return true;});
+  const associationMixed=learnAssociations([...train,...nested,...diverse]);
+  report.contextAssociationExperiment.mixed={vocabulary:associationMixed.forms.size,...evaluateAssociations(associationMixed,clozeRows)};
   const comparisons=[];
   for(const size of [2000,4000]){
    if(diverse.length<size||nested.length<2*size)continue;
