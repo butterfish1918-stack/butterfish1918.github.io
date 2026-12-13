@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041"]
 permissions:
   contents: read
 jobs:
@@ -372,6 +372,64 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
                   assert not errors, errors
                   print('v0.4 variants, glossary, punctuation validation, bibliography and persistence passed',size,flush=True)
+                  btn('Reference study').click()
+                  page.get_by_label('Reference work',exact=True).select_option('0')
+                  page.get_by_label('Consulted page or section',exact=True).fill('Test chapter 2')
+                  page.get_by_label('Your reference paraphrase',exact=True).fill('Test note about grammatical structure.')
+                  page.get_by_label('Private reference URL',exact=True).fill('https://example.org/private-copy')
+                  btn('Save reference study note').click()
+                  expect(page.get_by_text('Reference study note added to the personal bibliography.',exact=True)).to_be_visible()
+                  btn('Personal dossiers').click()
+                  page.get_by_label('Dossier title',exact=True).fill('My comparative dossier')
+                  page.get_by_label('Dossier research question',exact=True).fill('How do the passages differ?')
+                  btn('Create personal dossier').click()
+                  for title,source,loc,text in [('First personal text','Source A','Folio 1','臣聞國有常法。'),('Second personal text','Source B','Folio 2','  古之人有言。  ')]:
+                      if not page.get_by_label('Imported passage title',exact=True).is_visible():
+                          page.get_by_text('Import a passage',exact=True).click()
+                      page.get_by_label('Imported passage title',exact=True).fill(title)
+                      page.get_by_label('Imported source title',exact=True).fill(source)
+                      page.get_by_label('Imported source locator',exact=True).fill(loc)
+                      page.get_by_label('Imported transcription',exact=True).fill(text)
+                      btn('Add imported passage').click()
+                  expect(page.get_by_text('2 passages · 0 pins · 0 notes · 0 references',exact=True)).to_be_visible()
+                  page.get_by_label('Personal exact quotation',exact=True).fill('不存在')
+                  page.get_by_label('Personal evidence annotation',exact=True).fill('Test interpretation')
+                  expect(btn('Pin personal evidence')).to_be_disabled()
+                  page.get_by_label('Personal exact quotation',exact=True).fill('古之人')
+                  btn('Pin personal evidence').click()
+                  expect(page.get_by_text('Evidence pinned with exact source offset.',exact=True)).to_be_visible()
+                  btn('Compare personal passages').click()
+                  expect(page.get_by_role('heading',name='First personal text',exact=True)).to_be_visible()
+                  expect(page.get_by_role('heading',name='Second personal text',exact=True)).to_be_visible()
+                  check_width(page)
+                  btn('Personal research notes').click()
+                  page.get_by_label('Personal research note',exact=True).fill('A comparative hypothesis.')
+                  expect(btn('Save personal research note')).to_be_disabled()
+                  page.get_by_role('checkbox',name='古之人',exact=True).check()
+                  btn('Save personal research note').click()
+                  btn('Dossier references').click()
+                  page.get_by_label('Attach reference',exact=True).select_option(label='Introduction to Classical Chinese — Test chapter 2')
+                  btn('Attach reference snapshot').click()
+                  expect(page.get_by_role('heading',name='Introduction to Classical Chinese',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export personal dossier (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert '  古之人有言。  ' in exported and 'A comparative hypothesis.' in exported and 'Test chapter 2' in exported and 'UTF-16 offsets 2–5' in exported
+                  saved=page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).personalDossiers[0]",KEY)
+                  assert len(saved['passages'])==2 and saved['pins'][0]['quote']=='古之人' and saved['notes'][0]['pinIds']==[saved['pins'][0]['id']]
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Personal dossiers').click()
+                  page.get_by_label('Open personal dossier',exact=True).select_option(label='My comparative dossier')
+                  expect(page.get_by_text('2 passages · 1 pins · 1 notes · 1 references',exact=True)).to_be_visible()
+                  btn('Dossier references').click()
+                  expect(page.get_by_text('Kai Vogelsang · Test chapter 2',exact=True)).to_be_visible()
+                  btn('Reading dossiers').click()
+                  expect(page.get_by_text('2 evidence pins · 2 research notes · Recall reviewed',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.4.1 personal dossiers, exact imported transcription, cited notes, local references and persistence passed',size,flush=True)
                   context.close()
               browser.close()
           PY
