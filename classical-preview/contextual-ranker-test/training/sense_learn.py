@@ -120,12 +120,15 @@ def evaluate(model,rows,weight):
     return {"weight":weight,"n":len(rows),"covered":covered,"correct":correct,"unseenGold":unseen,"accuracy":correct/len(rows),"macroWordAccuracy":sum(c/n for c,n in perword.values())/len(perword),"gates":gates}
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);p.add_argument("--discriminative",action="store_true");a=p.parse_args()
     rows,counts=read_groups(a.train)
     train,dev=split_rows(rows)
     if not train or not dev:raise ValueError("Empty split")
     model=fit(train)
     report={"format":"athenaeum-cwn-research","schema":1,"inventory":"CWN 2.0","language":"zh-TW","source":{"name":"lopentu/Chinese-Wordnet-SemCor","revision":"65d08163152c87d707feefaade195d71f751d9b1","license":"MIT as published; underlying source-text review pending","sha256":hashlib.sha256(Path(a.train).read_bytes()).hexdigest()},"counts":counts,"train":len(train),"development":len(dev),"words":len(model),"learnedSenses":sum(len(v) for v in model.values()),"experiments":[evaluate(model,dev,w) for w in (0,.25,.5,1)],"limitations":["Official test partition never loaded","Exact normalized sentence grouping only; near-duplicate and source-family screening remain incomplete","No gold POS or definition inputs; candidates learned from training only","CWN IDs are not installed dictionary IDs; no automatic mapping or release"]}
+    if a.discriminative:
+        from sense_discriminative import experiment
+        report["discriminative"]=[experiment(train,dev,c,extended) for c,extended in ((.1,False),(1.,False),(4.,False),(1.,True))]
     Path(a.report).write_text(json.dumps(report,ensure_ascii=False)+"\n",encoding="utf-8")
     print("CWN_SENSE_EVALUATION "+json.dumps(report,ensure_ascii=False))
 
