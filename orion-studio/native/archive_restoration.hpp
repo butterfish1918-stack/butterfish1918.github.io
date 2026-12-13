@@ -1,9 +1,10 @@
 #pragma once
 #include "archive_original.hpp"
+#include "archive_spectral.hpp"
 namespace orion {
-struct RestorationRecipe {bool dc=false;int rumble=0,hum=0;double click=0,trim=0;int harmonics=1;double crackle=0;};
+struct RestorationRecipe {bool dc=false;int rumble=0,hum=0;double click=0,trim=0;int harmonics=1;double crackle=0;double noiseDb=0;uint64_t profileFirst=0,profileFrames=0;};
 inline void validateRestoration(RestorationRecipe r){
- if((r.rumble!=0&&r.rumble!=15&&r.rumble!=20&&r.rumble!=30)||(r.hum!=0&&r.hum!=50&&r.hum!=60)||!std::isfinite(r.click)||r.click<0||r.click>1||!std::isfinite(r.trim)||r.trim<-12||r.trim>0||r.harmonics<1||r.harmonics>6||!std::isfinite(r.crackle)||r.crackle<0||r.crackle>1||(!r.dc&&!r.rumble&&!r.hum&&!r.click&&!r.trim&&!r.crackle))throw std::runtime_error("Select valid restoration operations");
+ if((r.rumble!=0&&r.rumble!=15&&r.rumble!=20&&r.rumble!=30)||(r.hum!=0&&r.hum!=50&&r.hum!=60)||!std::isfinite(r.click)||r.click<0||r.click>1||!std::isfinite(r.trim)||r.trim<-12||r.trim>0||r.harmonics<1||r.harmonics>6||!std::isfinite(r.crackle)||r.crackle<0||r.crackle>1||!std::isfinite(r.noiseDb)||r.noiseDb<0||r.noiseDb>18||(r.noiseDb>0&&(r.profileFrames<noiseFFT||r.profileFrames>3840000||r.dc||r.rumble||r.hum||r.click||r.crackle))||(!r.dc&&!r.rumble&&!r.hum&&!r.click&&!r.trim&&!r.crackle&&!r.noiseDb))throw std::runtime_error("Select valid restoration operations");
 }
 struct RestoreBiquad{
  double b0=1,b1=0,b2=0,a1=0,a2=0,z1=0,z2=0;
@@ -28,10 +29,10 @@ inline std::array<float,2> restorationMatch(double a,double b){if(!std::isfinite
 inline std::string writeRestoration(const RestorationVersion& v){
  validateRestoration(v.recipe);if(!validAssetName(v.original)||!validAssetName(v.restored)||!validAssetName(v.residual)||v.date.empty()||v.date.size()>128||std::any_of(v.date.begin(),v.date.end(),[](unsigned char c){return c<32||c==127;}))throw std::runtime_error("Invalid restoration version");
  auto validRms=[](double x){return x==-1||(std::isfinite(x)&&x>=0&&x<=1);};if(!validRms(v.originalRms)||!validRms(v.restoredRms))throw std::runtime_error("Invalid version RMS");
- std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(17)<<"ORION_RESTORATION 2\n"<<std::quoted(v.original)<<" "<<std::quoted(v.restored)<<" "<<std::quoted(v.residual)<<" "<<std::quoted(v.date)<<"\n"<<int(v.recipe.dc)<<" "<<v.recipe.rumble<<" "<<v.recipe.hum<<" "<<v.recipe.click<<" "<<v.recipe.trim<<" "<<v.clicks<<" "<<v.recipe.harmonics<<" "<<v.recipe.crackle<<" "<<v.crackles<<" "<<v.originalRms<<" "<<v.restoredRms<<"\n";return o.str();
+ std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(17)<<"ORION_RESTORATION 3\n"<<std::quoted(v.original)<<" "<<std::quoted(v.restored)<<" "<<std::quoted(v.residual)<<" "<<std::quoted(v.date)<<"\n"<<int(v.recipe.dc)<<" "<<v.recipe.rumble<<" "<<v.recipe.hum<<" "<<v.recipe.click<<" "<<v.recipe.trim<<" "<<v.clicks<<" "<<v.recipe.harmonics<<" "<<v.recipe.crackle<<" "<<v.crackles<<" "<<v.originalRms<<" "<<v.restoredRms<<" "<<v.recipe.noiseDb<<" "<<v.recipe.profileFirst<<" "<<v.recipe.profileFrames<<"\n";return o.str();
 }
 inline RestorationVersion readRestoration(const std::string& bytes){
  if(bytes.size()>8192)throw std::runtime_error("Restoration manifest too large");std::istringstream in(bytes);in.imbue(std::locale::classic());RestorationVersion v;std::string magic,extra;int version,dc;
- if(!(in>>magic>>version)||magic!="ORION_RESTORATION"||(version!=1&&version!=2)||!(in>>std::quoted(v.original)>>std::quoted(v.restored)>>std::quoted(v.residual)>>std::quoted(v.date)>>dc>>v.recipe.rumble>>v.recipe.hum>>v.recipe.click>>v.recipe.trim>>v.clicks)||(dc!=0&&dc!=1))throw std::runtime_error("Invalid restoration manifest");if(version==2&&!(in>>v.recipe.harmonics>>v.recipe.crackle>>v.crackles>>v.originalRms>>v.restoredRms))throw std::runtime_error("Incomplete restoration metrics");if(in>>extra)throw std::runtime_error("Trailing restoration data");v.recipe.dc=dc!=0;writeRestoration(v);return v;
+ if(!(in>>magic>>version)||magic!="ORION_RESTORATION"||(version!=1&&version!=2&&version!=3)||!(in>>std::quoted(v.original)>>std::quoted(v.restored)>>std::quoted(v.residual)>>std::quoted(v.date)>>dc>>v.recipe.rumble>>v.recipe.hum>>v.recipe.click>>v.recipe.trim>>v.clicks)||(dc!=0&&dc!=1))throw std::runtime_error("Invalid restoration manifest");if(version>=2&&!(in>>v.recipe.harmonics>>v.recipe.crackle>>v.crackles>>v.originalRms>>v.restoredRms))throw std::runtime_error("Incomplete restoration metrics");if(version==3&&!(in>>v.recipe.noiseDb>>v.recipe.profileFirst>>v.recipe.profileFrames))throw std::runtime_error("Incomplete spectral recipe");if(in>>extra)throw std::runtime_error("Trailing restoration data");v.recipe.dc=dc!=0;writeRestoration(v);return v;
 }
 }
