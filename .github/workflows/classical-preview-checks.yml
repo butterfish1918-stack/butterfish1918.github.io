@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08", "deploy/classical-preview-v081"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08", "deploy/classical-preview-v081", "deploy/classical-preview-v09"]
 permissions:
   contents: read
 jobs:
@@ -892,6 +892,59 @@ jobs:
                   assert page.evaluate("localStorage.getItem('athenaeum-classical-desk-v1')")=='original-classical-sentinel'
                   assert not errors, errors
                   print('v0.8.1 full archive roundtrip, invalid backup rejection, confirmed replacement, rollback, preferences and isolation passed',size,flush=True)
+                  btn('User guide').click()
+                  expect(page.get_by_role('heading',name='Classical Desk user guide',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Download user guide (.txt)').click()
+                  guide=pathlib.Path(dl.value.path()).read_text()
+                  assert 'no automatic Classical cloud synchronization' in guide and 'not proof of mastery' in guide
+                  btn('Archive and preferences').click()
+                  second=context.new_page()
+                  second.goto('http://127.0.0.1:8765/classical-preview/')
+                  second.get_by_role('button',name='Classical Desk',exact=True).click(timeout=30000)
+                  second.get_by_role('button',name='Archive and preferences',exact=True).click()
+                  second.get_by_label('Chinese reading size',exact=True).select_option('small')
+                  expect(page.get_by_role('alert').filter(has_text='Classical archive changed in another tab')).to_be_visible()
+                  page.get_by_label('Chinese reading size',exact=True).select_option('standard')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).readingPreferences.font",KEY)=='small'
+                  with page.expect_download() as dl:
+                      btn('Download on-screen archive').click()
+                  unsaved=json.loads(pathlib.Path(dl.value.path()).read_text())
+                  assert unsaved['archive']['readingPreferences']['font']=='standard'
+                  second.close()
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Archive and preferences').click()
+                  expect(page.get_by_label('Chinese reading size',exact=True)).to_have_value('small')
+                  valid_saved=page.evaluate("(key)=>localStorage.getItem(key)",KEY)
+                  damaged=json.loads(valid_saved)
+                  damaged['researchApparatus']['analects-217']['alignments']={}
+                  damaged_raw=json.dumps(damaged,ensure_ascii=False)
+                  page.evaluate("([key,raw])=>localStorage.setItem(key,raw)",[KEY,damaged_raw])
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  expect(page.get_by_role('alert').filter(has_text='Classical archive failed validation')).to_be_visible()
+                  btn('Archive and preferences').click()
+                  page.get_by_label('Chinese reading size',exact=True).select_option('large')
+                  assert page.evaluate("(key)=>localStorage.getItem(key)",KEY)==damaged_raw
+                  with page.expect_download() as dl:
+                      btn('Download raw saved archive').click()
+                  assert pathlib.Path(dl.value.path()).read_text()==damaged_raw
+                  page.get_by_label('Backup JSON',exact=True).fill(valid_saved)
+                  btn('Validate backup').click()
+                  expect(page.get_by_text('Backup validated. No changes have been made.',exact=True)).to_be_visible()
+                  page.get_by_role('checkbox',name='Replace the current Classical archive with this backup.').check()
+                  btn('Restore validated archive').click()
+                  expect(page.get_by_role('alert').filter(has_text='Classical archive failed validation')).to_have_count(0)
+                  assert page.evaluate("(key)=>localStorage.getItem(key+'-pre-restore')",KEY)==damaged_raw
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",KEY)==json.loads(valid_saved)
+                  page.get_by_label('Chinese reading size',exact=True).select_option('standard')
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).readingPreferences.font",KEY)=='standard'
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.9 startup validation, damaged-archive preservation, stale-tab save protection, recovery and user guide passed',size,flush=True)
                   context.close()
               browser.close()
           PY
