@@ -35,6 +35,7 @@
 #include "method_assistant.hpp"
 #include "historical_equipment.hpp"
 #include "recording_preflight.hpp"
+#include "tape_bounce.hpp"
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -1454,10 +1455,10 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   auto safe=juce::Component::SafePointer<Player>(this);auto rev=clipRevision;auto profile=studioProfile;
   struct TrackState {juce::String name;bool committed=false,hasDry=false;int takes=0;};
   struct Panel final:juce::Component,private juce::Timer{
-   orion::EraDesk desk;std::vector<TrackState> tracks;juce::ComboBox track,capacity;juce::TextButton sheet{"Tape track sheet"};juce::Label header,guide,status,advice;std::array<juce::Label,3> stageTitle;std::array<juce::TextButton,9> tools;juce::TextEditor overview;
+   orion::EraDesk desk;std::vector<TrackState> tracks;juce::ComboBox track,capacity;juce::TextButton sheet{"Tape track sheet"},bounce{"Tape reduction"};juce::Label header,guide,status,advice;std::array<juce::Label,3> stageTitle;std::array<juce::TextButton,9> tools;juce::TextEditor overview;
    std::function<std::vector<TrackState>()> read;std::function<void(orion::DeskTool,int)> action;
-   Panel(orion::StudioProfile p,int selected,std::function<std::vector<TrackState>()> r,std::function<void(orion::DeskTool,int)> fn,std::function<void()> openSheet):desk(orion::eraDesk(p)),read(std::move(r)),action(std::move(fn)){
-    addAndMakeVisible(sheet);sheet.onClick=std::move(openSheet);
+   Panel(orion::StudioProfile p,int selected,std::function<std::vector<TrackState>()> r,std::function<void(orion::DeskTool,int)> fn,std::function<void()> openSheet,std::function<void()> openBounce):desk(orion::eraDesk(p)),read(std::move(r)),action(std::move(fn)){
+    addAndMakeVisible(sheet);sheet.onClick=std::move(openSheet);addAndMakeVisible(bounce);bounce.onClick=std::move(openBounce);
     tracks=read();for(auto* c:std::array<juce::Component*,7>{&track,&capacity,&header,&guide,&status,&overview,&advice})addAndMakeVisible(*c);
     header.setFont(juce::FontOptions(18.f));header.setText(juce::String(desk.name)+" | "+orion::productionTechnique(p).name,juce::dontSendNotification);
     advice.setText(orion::studioEra(p).advice,juce::dontSendNotification);
@@ -1474,14 +1475,14 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
     guide.setText(juce::String(int(tracks.size()))+" channels / "+juce::String(committed)+" committed"+(limit?(int(tracks.size())>limit?" | Above advisory guide":" | Within advisory guide"):" | No capacity guide")+". No audio restrictions applied.",juce::dontSendNotification);if(overview.getText()!=text)overview.setText(text,false);
    }
    void paint(juce::Graphics& g)override{g.fillAll(juce::Colour(0xff181e1c));g.setColour(juce::Colour(desk.accent));g.fillRect(0,0,getWidth(),4);}
-   void resized()override{auto r=getLocalBounds().reduced(14);header.setBounds(r.removeFromTop(38));advice.setBounds(r.removeFromTop(30));auto row=r.removeFromTop(36);track.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(2));sheet.setBounds(row.removeFromRight(160).reduced(2));capacity.setBounds(row.reduced(2));guide.setBounds(r.removeFromTop(32));status.setBounds(r.removeFromBottom(32));for(int i=0;i<3;i++){stageTitle[i].setBounds(r.removeFromTop(26));auto a=r.removeFromTop(38);for(int j=0;j<3;j++)tools[i*3+j].setBounds(a.removeFromLeft(a.getWidth()/(3-j)).reduced(2));}overview.setBounds(r.reduced(2));}
+   void resized()override{auto r=getLocalBounds().reduced(14);header.setBounds(r.removeFromTop(38));advice.setBounds(r.removeFromTop(30));auto row=r.removeFromTop(36);track.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(2));bounce.setBounds(row.removeFromRight(140).reduced(2));sheet.setBounds(row.removeFromRight(160).reduced(2));capacity.setBounds(row.reduced(2));guide.setBounds(r.removeFromTop(32));status.setBounds(r.removeFromBottom(32));for(int i=0;i<3;i++){stageTitle[i].setBounds(r.removeFromTop(26));auto a=r.removeFromTop(38);for(int j=0;j<3;j++)tools[i*3+j].setBounds(a.removeFromLeft(a.getWidth()/(3-j)).reduced(2));}overview.setBounds(r.reduced(2));}
   };
   auto valid=[safe,rev,profile]{if(!safe||safe->clipRevision!=rev||safe->studioProfile.era!=profile.era||safe->studioProfile.technique!=profile.technique)throw std::runtime_error("Session, takes or profile changed; reopen era desk");};
   auto panel=std::make_unique<Panel>(profile,chosenTrack,[safe,valid](){
    valid();const juce::ScopedLock l(safe->lock);std::vector<TrackState> result;for(size_t i=0;i<safe->session.tracks.size();i++){TrackState t;t.name="Track "+juce::String(int(i+1))+(i<safe->trackNames.size()?" / "+juce::String(safe->trackNames[i]):"");t.committed=safe->channels[i].committed;for(auto& c:safe->audioClips)if(c.spec.take&&c.spec.track==int(i)){++t.takes;t.hasDry|=!c.spec.dryPath.empty();}result.push_back(std::move(t));}return result;
   },[safe,valid](orion::DeskTool tool,int track){
    valid();safe->openDeskTool(tool,track);
-  },[safe,valid]{try{valid();safe->showTapeSheet();}catch(const std::exception& e){if(safe)safe->setInfo(juce::String(e.what()));}});
+  },[safe,valid]{try{valid();safe->showTapeSheet();}catch(const std::exception& e){if(safe)safe->setInfo(juce::String(e.what()));}},[safe,valid]{try{valid();safe->showTapeBounce();}catch(const std::exception& e){if(safe)safe->setInfo(juce::String(e.what()));}});
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle=juce::String(orion::eraDesk(profile).name);o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
  }
  void showStudioProfile(){
@@ -1667,6 +1668,55 @@ class Player final : public juce::AudioAppComponent, private juce::Timer, privat
   const juce::ScopedLock l(lock);if(!mixEditable()||sampleRate!=p.rate)throw std::runtime_error("Audio device or session changed");
   resetLocked();reviewReaders=std::move(staged);reviewFirst=reviewFrame=p.window.first;reviewEnd=p.window.last;reviewGain=gain;reviewPlaying=true;
   setInfo("Direct synchronized take review; equal channel weights, no mix effects.");
+ }
+ void renderTapeBounce(const std::vector<int>& positions,int destination,bool mono,const juce::File& parent,bool audition){
+  if(!mixEditable()||transport||countIn.active||reviewPlaying||!parent.isDirectory())throw std::runtime_error("Stop transport and choose an existing output folder");
+  double rate=sampleRate;auto frames=uint64_t(std::floor(session.bars*16*15./session.bpm*rate));
+  auto indices=orion::bounceTakeIndices(tapeSheet,session.tracks.size(),positions,destination,audioClips,rate,frames);
+  std::vector<std::unique_ptr<juce::AudioFormatReader>> readers;
+  for(auto i:indices){auto reader=openWave(juce::File(juce::String(audioClips[i].spec.path)));if(reader->numChannels!=2||reader->sampleRate!=rate||uint64_t(reader->lengthInSamples)!=frames)throw std::runtime_error("Bounce source WAV format changed");readers.push_back(std::move(reader));}
+  auto free=parent.getBytesFreeOnVolume();if(free>=0&&uint64_t(free)<frames*6+65536)throw std::runtime_error("Insufficient disk space");
+  auto folder=parent.getChildFile("ORION Bounce "+juce::Uuid().toString().substring(0,12));if(folder.exists()||!folder.createDirectory().wasOk())throw std::runtime_error("Cannot create bounce archive");
+  auto file=folder.getChildFile("Tape "+juce::String(destination)+" - reduction.wav");juce::TemporaryFile temp(file);
+  std::unique_ptr<juce::OutputStream> stream=temp.getFile().createOutputStream();if(!stream)throw std::runtime_error("Cannot open bounce output");
+  juce::WavAudioFormat format;auto writer=format.createWriterFor(stream,juce::AudioFormatWriterOptions{}.withSampleRate(rate).withNumChannels(2).withBitsPerSample(24));if(!writer)throw std::runtime_error("Cannot create bounce writer");
+  juce::AudioBuffer<float> sum(2,8192),scratch(2,8192);
+  for(uint64_t pos=0;pos<frames;){int n=int(std::min<uint64_t>(8192,frames-pos));sum.clear();for(auto& reader:readers){if(!reader->read(&scratch,0,n,juce::int64(pos),true,true))throw std::runtime_error("Bounce source read failed");orion::addBounceBlock(sum.getWritePointer(0),sum.getWritePointer(1),scratch.getReadPointer(0),scratch.getReadPointer(1),n,readers.size(),mono);}
+   if(!writer->writeFromAudioSampleBuffer(sum,0,n))throw std::runtime_error("Bounce WAV write failed");pos+=uint64_t(n);}
+  writer.reset();auto verifyStream=temp.getFile().createInputStream();if(!verifyStream)throw std::runtime_error("Cannot verify bounce WAV");
+  std::unique_ptr<juce::AudioFormatReader> verify(format.createReaderFor(verifyStream.release(),true));if(!verify||verify->numChannels!=2||verify->sampleRate!=rate||uint64_t(verify->lengthInSamples)!=frames)throw std::runtime_error("Bounce verification failed");verify.reset();
+  auto manifest=orion::bounceManifest(audioClips,indices,tapeSheet,destination,rate,frames,mono);auto recipe=folder.getChildFile("Source provenance.orion-bounce");if(!recipe.replaceWithData(manifest.data(),manifest.size()))throw std::runtime_error("Cannot write bounce provenance");
+  if(file.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize bounce WAV");
+  appendSessionEvent("Tape reduction archived: "+folder.getFileName().toStdString()+" / destination "+std::to_string(destination));
+  setInfo("Bounce archived; original recordings and tape assignments unchanged. "+file.getFullPathName());
+  if(audition){try{ReviewPlan p;p.rate=rate;p.frames=frames;p.paths.push_back(file.getFullPathName().toStdString());p.window.first=0;p.window.last=frames;startBatchReview(p,1.f);setInfo("Auditioning archived bounce: "+file.getFullPathName());}catch(const std::exception& e){setInfo("Bounce saved; audition unavailable: "+juce::String(e.what()));}}
+ }
+ void showTapeBounce(){
+  if(!mixEditable()){setInfo("Open a session and finish recording first.");return;}
+  auto safe=juce::Component::SafePointer<Player>(this);auto rev=clipRevision;auto baseline=tapeSheet;auto counts=orion::tapeOccupancy(baseline,session.tracks.size());
+  if(!baseline.capacity){setInfo("Save a tape track sheet before planning a reduction.");return;}
+  struct Panel final:juce::Component{
+   juce::Label notice,status;juce::ComboBox destination;juce::ToggleButton mono{"Dual mono reduction"},audition{"Audition saved WAV"};juce::TextButton render{"Render to new archive folder"};
+   std::array<juce::ToggleButton,24> sources;int capacity;std::function<void(std::vector<int>,int,bool,bool)> action;
+   Panel(int c,std::array<int,25> counts,std::function<void(std::vector<int>,int,bool,bool)> fn):capacity(c),action(std::move(fn)){
+    for(auto* x:std::array<juce::Component*,6>{&notice,&status,&destination,&mono,&audition,&render})addAndMakeVisible(*x);
+    notice.setText("Select occupied tape positions and a free destination. Equal-weight reduction of active recorded WAV takes only.",juce::dontSendNotification);
+    audition.setToggleState(true,juce::dontSendNotification);
+    for(int i=1;i<=capacity;i++){auto& b=sources[size_t(i-1)];addAndMakeVisible(b);b.setButtonText("Tape "+juce::String(i)+" / "+juce::String(counts[i])+" channel(s)");b.setEnabled(counts[i]>0);if(!counts[i])destination.addItem("Free tape "+juce::String(i),i);}
+    if(destination.getNumItems())destination.setSelectedItemIndex(0);else render.setEnabled(false);
+    render.onClick=[this]{try{std::vector<int> selected;for(int i=1;i<=capacity;i++)if(sources[size_t(i-1)].getToggleState())selected.push_back(i);action(selected,destination.getSelectedId(),mono.getToggleState(),audition.getToggleState());status.setText("Choose archive parent folder. No source changes.",juce::dontSendNotification);}catch(const std::exception& e){status.setText(juce::String(e.what()),juce::dontSendNotification);}};
+    setSize(920,490);
+   }
+   void resized()override{auto r=getLocalBounds().reduced(14);notice.setBounds(r.removeFromTop(36));auto row=r.removeFromTop(36);destination.setBounds(row.removeFromLeft(240).reduced(2));mono.setBounds(row.removeFromLeft(220));audition.setBounds(row);status.setBounds(r.removeFromBottom(36));render.setBounds(r.removeFromBottom(42).removeFromLeft(320).reduced(2));int w=r.getWidth()/3;for(int i=0;i<capacity;i++)sources[size_t(i)].setBounds(r.getX()+(i%3)*w,r.getY()+(i/3)*34,w,34);}
+  };
+  auto panel=std::make_unique<Panel>(baseline.capacity,counts,[safe,rev,baseline](std::vector<int> positions,int dest,bool mono,bool audition){
+   if(!safe||safe->clipRevision!=rev||!orion::sameTapeSheet(baseline,safe->tapeSheet))throw std::runtime_error("Session or tape sheet changed; reopen reduction panel");
+   if(!safe->mixEditable()||safe->transport||safe->countIn.active||safe->reviewPlaying)throw std::runtime_error("Stop transport before bouncing");
+   auto rate=safe->sampleRate;auto frames=uint64_t(std::floor(safe->session.bars*16*15./safe->session.bpm*rate));orion::bounceTakeIndices(baseline,safe->session.tracks.size(),positions,dest,safe->audioClips,rate,frames);
+   safe->chooser=std::make_unique<juce::FileChooser>("Choose bounce archive parent",juce::File::getSpecialLocation(juce::File::userMusicDirectory),"");
+   safe->chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectDirectories,[safe,rev,baseline,positions,dest,mono,audition](const juce::FileChooser& f){if(!safe||f.getResult()==juce::File())return;try{if(safe->clipRevision!=rev||!orion::sameTapeSheet(baseline,safe->tapeSheet))throw std::runtime_error("Session changed; reopen reduction panel");safe->renderTapeBounce(positions,dest,mono,f.getResult(),audition);}catch(const std::exception& e){safe->setInfo("Bounce failed; original sources unchanged. "+juce::String(e.what()));}});
+  });
+  juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION tape reduction";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
  }
  void showBatchReview(){
   if(!mixEditable()){setInfo("Finish recording or plugin loading first.");return;}

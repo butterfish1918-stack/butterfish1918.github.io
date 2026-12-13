@@ -19,6 +19,7 @@
 #include "method_assistant.hpp"
 #include "historical_equipment.hpp"
 #include "recording_preflight.hpp"
+#include "tape_bounce.hpp"
 #include "midi_timeline.hpp"
 #include "mixer.hpp"
 #include "rack.hpp"
@@ -215,6 +216,13 @@ static void selfTest(){auto e=std::make_unique<Engine>();std::array<float,256> l
  {auto state=rack;state.tapeSheet.capacity=4;state.tapeSheet.allocation[0]=1;state.tapeSheet.allocation[1]=2;auto saved=readRack(writeRack(state));check(sameTapeSheet(state.tapeSheet,saved.tapeSheet)&&oldRack.tapeSheet.capacity==0,"Tape sheet roundtrip and legacy default");
  auto sources=tapeBounceSources(saved.tapeSheet,2,{1,2},3);check(sources==std::vector<size_t>({0,1}),"Bounce source expansion");bool rejected=false;try{tapeBounceSources(saved.tapeSheet,2,{1,2},2);}catch(const std::runtime_error&){rejected=true;}check(rejected,"Occupied bounce destination rejected");
  saved.tapeSheet.allocation[1]=1;auto report=tapeSheetReport(saved.tapeSheet,{"Drums","Bass"});check(report.find("planned reduction; not rendered")!=std::string::npos,"Shared position is planning only");saved.tapeSheet.allocation[2]=4;rejectRack(saved);check(studioTemplate(state).tapeSheet.capacity==0,"Template excludes track allocation");std::cout<<"Tape track sheet persistence and bounce plan validation passed\n";}
+ {TapeSheet s;s.capacity=4;s.allocation[0]=1;s.allocation[1]=2;AudioClip a,b;a.spec.take=b.spec.take=true;a.spec.path="a.wav";b.spec.path="b.wav";b.spec.track=1;a.diskRate=b.diskRate=48000;a.diskFrames=b.diskFrames=48000;
+ std::vector<AudioClip> clips{a,b};auto indices=bounceTakeIndices(s,2,{1,2},3,clips,48000,48000);check(indices==std::vector<size_t>({0,1}),"Bounce selects active aligned sources");
+ float l[2]{},r[2]{},x[]={.8f,.2f},y[]={-.2f,.6f};addBounceBlock(l,r,x,y,2,2,false);addBounceBlock(l,r,x,y,2,2,false);check(std::abs(l[0]-.8f)<1e-6&&std::abs(r[0]+.2f)<1e-6,"Equal weight stereo reduction");
+ l[0]=r[0]=0;addBounceBlock(l,r,x,y,1,2,true);check(std::abs(l[0]-.15f)<1e-6&&l[0]==r[0],"Dual mono reduction");
+ check(bounceManifest(clips,indices,s,3,48000,48000,false).find("a.wav")!=std::string::npos,"Bounce provenance contains original WAV");
+ clips[1].spec.active=false;bool rejected=false;try{bounceTakeIndices(s,2,{1,2},3,clips,48000,48000);}catch(const std::runtime_error&){rejected=true;}check(rejected,"Missing active take rejected");std::cout<<"Tape bounce source selection, reduction and provenance passed\n";}
+
 
 
 
