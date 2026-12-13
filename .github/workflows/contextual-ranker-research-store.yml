@@ -1,0 +1,31 @@
+name: Contextual ranker persistent research models
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - '.github/workflows/contextual-ranker-research-store.yml'
+      - 'classical-preview/contextual-ranker-test/training/research-model-store.mjs'
+      - 'classical-preview/contextual-ranker-test/training/test-research-model-store.mjs'
+      - 'classical-preview/contextual-ranker-test/training/test_research_store.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research-store:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install 'playwright==1.51.0'
+          python -m playwright install --with-deps chromium firefox webkit
+      - name: Persistent offline model lifecycle
+        run: python classical-preview/contextual-ranker-test/training/test_research_store.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: research-store-report
+          path: research-store-report.json
+          if-no-files-found: error
