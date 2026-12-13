@@ -39,7 +39,7 @@
   }
   return [...groups.values()].map(group=>{
    const m=group[0],aligned=m.spans.every(s=>bounds.has(s.start)&&bounds.has(s.end));
-   const unknown=m.spans.some(s=>tokens.some(t=>t.kind==='unknown'&&t.start<s.end&&t.end>s.start));
+   const unknown=m.spans.some(s=>tokens.some(t=>(t.kind==='unknown'||t.kind==='corpus')&&t.start<s.end&&t.end>s.start));
    const ambiguous=group.length>1||group.some(g=>g.confidence.startsWith('Ambiguous'));
    const inferred=group.some(g=>g.use.id==='cl-actor-inferred');
    const status=!aligned?'boundary-conflict':unknown?'incomplete':ambiguous?'ambiguous':inferred?'editorial-inference':'aligned';
@@ -108,6 +108,9 @@
   const freq=pack.packId==='modern-mandarin-reference'?pack.corpusFrequency:null;
   const usable=freq?.format==='athenaeum-word-frequency'&&freq.schema===1&&freq.language==='zh-Hans'&&Number.isFinite(freq.maxCount)&&freq.maxCount>0&&Number.isFinite(freq.weight)&&freq.weight>=0&&freq.weight<=0.8&&freq.counts&&typeof freq.counts==='object';
   const wordCost=term=>{if(!usable)return 1;const n=Object.hasOwn(freq.counts,term)?freq.counts[term]:0;return 1-freq.weight*Math.log1p(Number.isFinite(n)?Math.max(0,Math.min(n,freq.maxCount)):0)/Math.log1p(freq.maxCount);};
+  // Corpus-only spans are unglossed hypotheses, never dictionary entries.
+  const minCount=usable&&Number.isInteger(freq.minCorpusCount)&&freq.minCorpusCount>=2&&freq.minCorpusCount<=100?freq.minCorpusCount:0;
+  const corpusCount=term=>Object.hasOwn(freq.counts,term)&&Number.isSafeInteger(freq.counts[term])&&freq.counts[term]<=freq.maxCount?freq.counts[term]:0;
   const last=pos.length-1,states=Array.from({length:pos.length},()=>new Map());
   const order=(a,b)=>a.cost-b.cost||a.unknown-b.unknown||a.key.localeCompare(b.key);
   const insert=(i,flags,path)=>{const list=states[i].get(flags)||[];list.push(path);list.sort(order);if(list.length>6)list.pop();states[i].set(flags,list);};
@@ -120,7 +123,8 @@
      const unit=text.slice(pos[j-1],pos[j]);if(separator.test(unit))break;
      const term=norm(text.slice(a,pos[j])),entries=index.terms.get(term);
      if(entries?.length)edges.push({j,kind:'dictionary',cost:wordCost(term),ids:entries.slice(0,8).map(e=>e.id),candidateCount:entries.length});
-     if(!index.prefix.has(term))break;
+     else if(minCount&&corpusCount(term)>=minCount)edges.push({j,kind:'corpus',cost:wordCost(term)+0.75,ids:[]});
+     if(!minCount&&!index.prefix.has(term))break;
     }
     if(!edges.some(e=>e.j===i+1))edges.push({j:i+1,kind:'unknown',cost:6,ids:[]});
    }
@@ -151,7 +155,7 @@
   const chosen=[];const add=x=>{if(x&&!chosen.some(y=>y.key===x.key))chosen.push(x);};
   add(all[0]);for(const kind of ['exact','overlapping','split'])add(all.find(x=>x.selection===kind));
   for(const x of all){if(chosen.length>=6)break;add(x);}
-  return {status:'candidate-paths',range:{start,end},method:usable?'dictionary lattice with bounded Mandarin corpus-frequency discount; diagnostic only':'dictionary coverage and token count; boundary-aligned grammar and editorial cues break ties; no probability or verified parse',
+  return {status:'candidate-paths',range:{start,end},method:minCount?'dictionary and unglossed corpus-only spans; diagnostic only':usable?'dictionary lattice with bounded Mandarin corpus-frequency discount; diagnostic only':'dictionary coverage and token count; boundary-aligned grammar and editorial cues break ties; no probability or verified parse',
    paths:chosen.map(({cost,unknown,tokens,selection,compatible,relations,grammarAligned})=>({cost,unknown,tokens,selection,compatible,relations,grammarAligned,joint:jointHypotheses(index,tokens,relations,evidence,pack.joint)}))};
  }
  function rank(index,pack,text,r,opts={}){
