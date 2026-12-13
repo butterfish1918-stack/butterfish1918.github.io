@@ -1,5 +1,5 @@
 /* Classical preview only. The cached shell is versioned as a unit. */
-const CACHE='classical-preview-shell-v091';
+const CACHE='classical-preview-shell-v092';
 const scope=new URL(self.registration.scope);
 const url=p=>new URL(p,scope).href;
 const shell=['./index.html','./src/App.jsx','../vendor/react.development.js','../vendor/react-dom.development.js','../vendor/babel.min.js','../vendor/lucide.js','../icons/pain-icon.svg'].map(url);
