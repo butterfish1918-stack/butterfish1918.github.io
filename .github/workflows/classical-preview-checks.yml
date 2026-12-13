@@ -1,7 +1,7 @@
 name: Isolated Classical preview checks
 on:
   push:
-    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071"]
+    branches: ["deploy/classical-preview-v01", "deploy/classical-preview-v02", "deploy/classical-preview-v02-library", "deploy/classical-preview-v03", "deploy/classical-preview-v04", "deploy/classical-preview-v041", "deploy/classical-preview-v042", "deploy/classical-preview-v05", "deploy/classical-preview-v051", "deploy/classical-preview-v06", "deploy/classical-preview-v061", "deploy/classical-preview-v07", "deploy/classical-preview-v071", "deploy/classical-preview-v08"]
 permissions:
   contents: read
 jobs:
@@ -786,6 +786,60 @@ jobs:
                   assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
                   assert not errors, errors
                   print('v0.7.1 historical reference search, exact terminology index, nominal reign-year bounds, export and persistence passed',size,flush=True)
+                  btn('Scholarly reader').click()
+                  page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+                  page.get_by_role('button',name=re.compile(r'Look up 盤費 at ')).click()
+                  expect(page.get_by_text('1 exact occurrence in this transcription',exact=True)).to_be_visible()
+                  expect(page.get_by_text('Travel expenses.',exact=True)).to_be_visible()
+                  page.get_by_label('Exact phrase lookup',exact=True).fill('不存在')
+                  expect(page.get_by_text('0 exact occurrences in this transcription',exact=True)).to_be_visible()
+                  expect(page.get_by_text('No curated contextual entry for this phrase. Exact occurrence counts are not dictionary definitions.',exact=True)).to_be_visible()
+                  page.get_by_label('Exact phrase lookup',exact=True).fill('署布政司')
+                  expect(page.get_by_role('heading',name='署布政司 · Office',exact=True)).to_be_visible()
+                  btn('Grammar and translation').click()
+                  page.get_by_text('Clause analysis (7)',exact=True).click()
+                  expect(page.get_by_text('每口日給米一升小口五合',exact=True)).to_be_visible()
+                  page.get_by_role('checkbox',name='Show editorial punctuation').check()
+                  page.get_by_role('checkbox',name='Show editorial punctuation').uncheck()
+                  btn('Reader annotations').click()
+                  page.get_by_label('Exact reader quotation',exact=True).fill('不存在')
+                  page.get_by_label('Reader annotation',exact=True).fill('Research note on relief allocation.')
+                  expect(btn('Save reader note')).to_be_disabled()
+                  page.get_by_label('Exact reader quotation',exact=True).fill('每口日給米一升小口五合')
+                  btn('Save reader note').click()
+                  expect(page.get_by_text('Source-anchored reader note saved.',exact=True)).to_be_visible()
+                  btn('Corpus concordance').click()
+                  page.get_by_label('Corpus search phrase',exact=True).fill('無以')
+                  expect(page.get_by_text('3 matching corpus documents · 4 occurrences',exact=True)).to_be_visible()
+                  btn('Read result: Learning through accumulation').click()
+                  expect(page.get_by_label('Reader document',exact=True)).to_have_value('xunzi-learning')
+                  expect(page.get_by_text('2 exact occurrences in this transcription',exact=True)).to_be_visible()
+                  btn('Reference navigation').click()
+                  expect(page.get_by_text('Kai Vogelsang — Introduction to Classical Chinese',exact=True)).to_be_visible()
+                  page.get_by_label('Reader document',exact=True).select_option('analects-217')
+                  btn('Reader annotations').click()
+                  expect(page.get_by_text('Shall I teach you what knowing is?',exact=True)).to_be_visible()
+                  page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+                  expect(page.get_by_text('Research note on relief allocation.',exact=True)).to_be_visible()
+                  with page.expect_download() as dl:
+                      btn('Export scholarly reading (.txt)').click()
+                  exported=pathlib.Path(dl.value.path()).read_text()
+                  assert 'Research note on relief allocation.' in exported and '每口日給米一升小口五合' in exported and 'UNCHANGED TRANSCRIPTION' in exported
+                  check_width(page)
+                  btn('Open learning workspace').click()
+                  expect(page.get_by_role('heading',name='Famine relief and repatriation',exact=True)).to_be_visible()
+                  expect(page.get_by_label('Independent reading attempt',exact=True)).to_have_value('The official reports refugees and relief provisions.')
+                  page.reload()
+                  expect(btn('Classical Desk')).to_be_visible(timeout=30000)
+                  btn('Classical Desk').click()
+                  btn('Scholarly reader').click()
+                  page.get_by_label('Reader document',exact=True).select_option('maizhu-1730-extended')
+                  btn('Reader annotations').click()
+                  expect(page.get_by_text('Research note on relief allocation.',exact=True)).to_be_visible()
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).researchApparatus['analects-217'].alignments.length",KEY)==1
+                  assert page.evaluate("(key)=>JSON.parse(localStorage.getItem(key)).cards",OLD)==before
+                  assert not errors, errors
+                  print('v0.8 scholarly reader, phrase lookup, concordance, shared annotations, export and learning navigation passed',size,flush=True)
                   context.close()
               browser.close()
           PY
