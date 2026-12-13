@@ -40,7 +40,45 @@ function productivityFeatures(chars,i,model){
  }
  return out;
 }
-function features(chars,i,counts,terms,productivity){
+// v33: raw corpus substrings are features, not word entries or pseudo-labels.
+// Missing truncated-table counts are unobserved, not evidence of absence.
+export function validateRawStatistics(raw){
+ if(raw?.format!=='athenaeum-raw-ngram-research'||raw.schema!==1||raw.language!=='cmn'||raw.script!=='unconverted-mixed'||raw.purpose!=='research-only'||!raw.features||!raw.ngrams||!/^[a-f0-9]{64}$/.test(raw.source?.sha256||''))throw Error('Invalid raw corpus statistics');
+ const features=Object.create(null);
+ for(let n=1;n<=4;n++){
+  const row=raw.features[n],summary=raw.ngrams[n];
+  if(!row||typeof row!=='object'||Array.isArray(row)||!Number.isSafeInteger(summary?.occurrences)||summary.occurrences<1||Object.keys(row).length>50000)throw Error('Invalid raw count table');
+  features[n]=Object.create(null);
+  for(const [gram,count] of Object.entries(row)){
+   if([...gram].length!==n||!han.test(gram)||!Number.isSafeInteger(count)||count<3||count>summary.occurrences)throw Error('Invalid raw ngram');
+   features[n][gram]=count;
+  }
+ }
+ return {features,source:raw.source.sha256,unigrams:raw.ngrams[1].occurrences};
+}
+const rawCount=(raw,n,k)=>Object.hasOwn(raw.features[n],k)?raw.features[n][k]:0;
+const assocBucket=v=>v<0?'negative':v<2?'weak':v<5?'medium':v<8?'strong':'very-strong';
+function rawFeatures(chars,i,raw){
+ const out=[];
+ for(let n=2;n<=4;n++)for(let left=0;left<=n;left++){
+  const start=i-left,end=start+n;if(start<0||end>chars.length)continue;
+  const gram=normalize(chars.slice(start,end).join('')),count=rawCount(raw,n,gram);
+  if(!count)continue;
+  out.push('raw:'+n+':'+left+':'+bucket(count));
+  if(n===2){
+   const [a,b]=[...gram],ca=rawCount(raw,1,a),cb=rawCount(raw,1,b);
+   if(ca>=count&&cb>=count)out.push('rawassoc:'+left+':'+assocBucket(Math.log2(count*raw.unigrams/(ca*cb))));
+  }
+ }
+ // Compare overlapping pairs on either side of a candidate gap only when both are observed.
+ const pair=k=>k>=0&&k+2<=chars.length?rawCount(raw,2,normalize(chars.slice(k,k+2).join(''))):0;
+ const middle=pair(i-1);
+ if(middle)for(const [side,value] of [['left',pair(i-2)],['right',pair(i)]]){
+  if(value)out.push('rawcontrast:'+side+':'+(middle>2*value?'higher':value>2*middle?'lower':'similar'));
+ }
+ return out;
+}
+function features(chars,i,counts,terms,productivity,raw){
  const c=k=>chars[i+k]??'\u0000',f=['bias'];
  for(let k=-3;k<=2;k++){f.push('c'+k+':'+c(k));f.push('t'+k+':'+category(chars[i+k]));}
  for(let k=-3;k<=1;k++)f.push('b'+k+':'+c(k)+c(k+1));
@@ -55,6 +93,7 @@ function features(chars,i,counts,terms,productivity){
   if(terms.has(word))f.push('dict:'+len+':'+left);
  }
  if(productivity)f.push(...productivityFeatures(chars,i,productivity));
+ if(raw)f.push(...rawFeatures(chars,i,raw));
  return f;
 }
 function runs(text){
@@ -62,8 +101,9 @@ function runs(text){
  const flush=()=>{if(chars.length)out.push({chars,offsets:[...offsets,at]});chars=[];offsets=[];};
  for(const c of text){if(sep.test(c)){flush();at+=c.length;continue;}offsets.push(at);chars.push(c);at+=c.length;}flush();return out;
 }
-export function trainBoundaries(sentences,counts,terms,{epochs=8,productivity=false}={}){
+export function trainBoundaries(sentences,counts,terms,{epochs=8,productivity=false,rawStatistics=null}={}){
  const roleStats=productivity?buildProductivity(counts,terms):undefined;
+ const raw=rawStatistics?validateRawStatistics(rawStatistics):undefined;
  const vocab=new Map(),samples=[];
  for(const sentence of sentences){
   if(sentence.multiword)continue;
@@ -72,7 +112,7 @@ export function trainBoundaries(sentences,counts,terms,{epochs=8,productivity=fa
   // Match evaluation policy; punctuation within a token is outside this pilot.
   if(sentence.tokens.some(t=>[...t.form].some(c=>sep.test(c))&&!([...t.form].every(c=>sep.test(c)))))continue;
   for(const {chars,offsets} of runs(text))for(let i=1;i<chars.length;i++){
-   const ids=features(chars,i,counts,terms,roleStats).map(k=>{if(!vocab.has(k))vocab.set(k,vocab.size);return vocab.get(k);});
+   const ids=features(chars,i,counts,terms,roleStats,raw).map(k=>{if(!vocab.has(k))vocab.set(k,vocab.size);return vocab.get(k);});
    samples.push({ids:Int32Array.from(ids),y:ends.has(offsets[i])?1:-1});
   }
  }
@@ -89,7 +129,7 @@ export function trainBoundaries(sentences,counts,terms,{epochs=8,productivity=fa
  }
  const weights=Object.create(null);
  for(const [key,id] of vocab){const value=(total[id]+(step+1-last[id])*w[id])/(step+1);if(value!==0)weights[key]=value;}
- return {format:'athenaeum-character-boundary-research',schema:1,language:'zh-Hans',epochs,trainingGaps:samples.length,weights,...(roleStats?{productivity:roleStats}:{})};
+ return {format:'athenaeum-character-boundary-research',schema:1,language:'zh-Hans',epochs,trainingGaps:samples.length,weights,...(roleStats?{productivity:roleStats}:{}),...(raw?{rawStatistics:raw}:{})};
 }
 export function characterBoundaries(text,model,counts,terms){
  if(model?.format!=='athenaeum-character-boundary-research'||model.schema!==1||model.language!=='zh-Hans'||!model.weights)throw Error('Invalid boundary model');
@@ -98,7 +138,7 @@ export function characterBoundaries(text,model,counts,terms){
   let start=0;
   for(let i=1;i<=chars.length;i++){
    let boundary=i===chars.length;
-   if(!boundary){let score=0;for(const f of features(chars,i,counts,terms,model.productivity)){const n=Object.hasOwn(model.weights,f)?model.weights[f]:0;if(Number.isFinite(n))score+=n;}boundary=score>=0;}
+   if(!boundary){let score=0;for(const f of features(chars,i,counts,terms,model.productivity,model.rawStatistics)){const n=Object.hasOwn(model.weights,f)?model.weights[f]:0;if(Number.isFinite(n))score+=n;}boundary=score>=0;}
    if(boundary){spans.push({start:offsets[start],end:offsets[i],text:text.slice(offsets[start],offsets[i]),kind:'boundary-hypothesis',ids:[]});start=i;}
   }
  }
@@ -114,7 +154,7 @@ export function decodeBoundaries(text,model,counts,terms,{bias=0,lexicalWeight=0
  for(const {chars,offsets} of runs(text)){
   const n=chars.length,margins=new Float64Array(n+1);
   for(let i=1;i<n;i++){
-   let score=0;for(const f of features(chars,i,counts,terms,model.productivity)){const v=Object.hasOwn(model.weights,f)?model.weights[f]:0;if(Number.isFinite(v))score+=v;}
+   let score=0;for(const f of features(chars,i,counts,terms,model.productivity,model.rawStatistics)){const v=Object.hasOwn(model.weights,f)?model.weights[f]:0;if(Number.isFinite(v))score+=v;}
    margins[i]=score+bias;
   }
   const best=new Float64Array(n+1).fill(-Infinity),back=new Int32Array(n+1).fill(-1);
@@ -168,7 +208,7 @@ export function decodeJoint(text,model,counts,terms,posModel,{bias=-2,lexicalWei
  for(const {chars,offsets} of runs(text)){
   const n=chars.length,margins=new Float64Array(n+1);
   for(let i=1;i<n;i++){
-   let score=0;for(const f of features(chars,i,counts,terms,model.productivity)){const v=Object.hasOwn(model.weights,f)?model.weights[f]:0;if(Number.isFinite(v))score+=v;}
+   let score=0;for(const f of features(chars,i,counts,terms,model.productivity,model.rawStatistics)){const v=Object.hasOwn(model.weights,f)?model.weights[f]:0;if(Number.isFinite(v))score+=v;}
    margins[i]=score+bias;
   }
   const states=Array.from({length:n+1},()=>new Map());
