@@ -68,3 +68,17 @@ for(const h of [...meeting,...drive,...jLe])for(const a of h.assignments){assert
 assert.deepEqual(joint('他会开车。','会'),drive);
 assert(!A.segmentation(jIndex,'开会。',{start:0,end:1},modern).paths.some(p=>p.joint));
 console.log('JOINT_HYPOTHESES 10 targeted checks passed; constructed fixture; no assertion change');
+
+ // Frequency priors affect candidate boundaries only, with a strict language gate.
+const fIndex=A.indexEntries(['开','会','开会'].map(term=>({id:term,term,kind:'dictionary'})));
+const fPack={packId:'modern-mandarin-reference',corpusFrequency:{format:'athenaeum-word-frequency',schema:1,language:'zh-Hans',maxCount:100,weight:.8,counts:{'开':100,'会':100}}};
+const fText='开会。',fRange={start:0,end:1};
+const fBase=A.segmentation(fIndex,fText,fRange,{packId:fPack.packId});
+const fOn=A.segmentation(fIndex,fText,fRange,fPack);
+assert.equal(fBase.paths[0].tokens[0].text,'开会');
+assert.equal(fOn.paths[0].tokens[0].text,'开');
+assert.deepEqual(A.rank(fIndex,fPack,fText,fRange),A.rank(fIndex,{packId:fPack.packId},fText,fRange));
+assert.deepEqual(A.segmentation(fIndex,fText,fRange,{...fPack,packId:'classical-chinese-reference'}),fBase);
+assert.deepEqual(A.segmentation(fIndex,fText,fRange,{...fPack,corpusFrequency:{...fPack.corpusFrequency,weight:2}}),fBase);
+assert.deepEqual(A.segmentation(fIndex,fText,fRange,{...fPack,corpusFrequency:{...fPack.corpusFrequency,weight:0}}).paths,fBase.paths);
+console.log('CORPUS_PRIOR 6 synthetic guardrail checks passed');
