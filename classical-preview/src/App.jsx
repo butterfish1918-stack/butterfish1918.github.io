@@ -709,6 +709,7 @@ const ClassicalLibrary = ({data,persist,mode,initialSelected=''}) => {
             <ReadingExposureNotice value={round.priorExposure||previousExposure(data,active.id)}/>
             {mode==='library'&&<><p>{active.context}</p><ClassicalLibrarySource entry={active}/><p>The source link may reveal answers.</p></>}
             <ClassicalChinese>{active.text}</ClassicalChinese>
+            <OfflineStudyControl kind={mode} id={active.id}/>
             <label>Historical reading attempt<textarea aria-label="Historical reading attempt" style={classicalField} rows={4} readOnly={round.submitted} value={round.attempt} onChange={e=>updateRound({attempt:e.target.value})}/></label>
             {!round.submitted?<ClassicalButton disabled={!round.attempt.trim()} onClick={()=>updateRound({submitted:true,priorExposure:previousExposure(data,active.id)})}>Record historical reading</ClassicalButton>:<>
                 {mode==='schedule'&&<><p>{active.context}</p><ClassicalLibrarySource entry={active}/></>}
@@ -847,6 +848,7 @@ const ClassicalDossier=({data,persist})=>{
     return <section style={classicalCard}>
         <h2>Reading dossier · {CLASSICAL_DOSSIER.title}</h2>
         <p><strong>Research question:</strong> {CLASSICAL_DOSSIER.question}</p>
+        <OfflineStudyControl kind="dossier" id={CLASSICAL_DOSSIER.id}/>
         <p style={{color:'#a8a29e'}}>{store.pins.length} evidence pins · {store.notes.length} research notes · {recall.feedback?'Recall reviewed':'Recall pending'}</p>
         <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}} aria-label="Dossier sections">
             {[['read','Read documents'],['compare','Compare passages'],['evidence','Evidence and research notes'],['recall','Dossier recall'],['register','Register bridge']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setNotice('');}}>{label}</ClassicalButton>)}
@@ -1049,8 +1051,8 @@ const REFERENCE_GUIDES=[
  {title:'Classical Chinese: A Basic Reader',author:'Naiying Yuan, Haitao Tang, James Geiss',year:'',focus:'Texts, glossaries and analyses for reading practice.'},
  {title:'Literary Chinese by the Inductive Method',author:'Herlee Glessner Creel',year:'1960',focus:'Inductive practice from readings.'}
 ];
-const PersonalDossierDesk=({data,persist})=>{
- const [selected,setSelected]=useState('');
+const PersonalDossierDesk=({data,persist,initialSelected=''})=>{
+ const [selected,setSelected]=useState(initialSelected);
  const [draft,setDraft]=useState(personalDossierDraft);
  const [passage,setPassage]=useState(personalPassageDraft);
  const [active,setActive]=useState('');
@@ -1078,7 +1080,7 @@ const PersonalDossierDesk=({data,persist})=>{
  return <section style={classicalCard}><h2>Personal reading dossiers</h2><p>Create your own documentary collection. Everything stays in the local preview archive; personal sources are not independently verified.</p>
  <label>Open personal dossier<select aria-label="Open personal dossier" style={classicalField} value={selected} onChange={e=>select(e.target.value)}><option value="">Choose a dossier</option>{dossiers.map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
  <details open={!d}><summary>Create a dossier</summary><form onSubmit={create}><label>Dossier title<input required aria-label="Dossier title" style={classicalField} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label><label>Dossier research question<textarea required aria-label="Dossier research question" style={classicalField} value={draft.question} onChange={e=>setDraft({...draft,question:e.target.value})}/></label><button type="submit" style={classicalBtn}>Create personal dossier</button></form></details>
- {d&&<><h3>{d.title}</h3><p>{d.question}</p><p>{d.passages.length} passages · {d.pins.length} pins · {d.notes.length} notes · {d.references.length} references</p>
+ {d&&<><h3>{d.title}</h3><p>{d.question}</p><p>{d.passages.length} passages · {d.pins.length} pins · {d.notes.length} notes · {d.references.length} references</p><OfflineStudyControl kind="personal" id={d.id}/>
  <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:14}}>{[['read','Read personal passages'],['compare','Compare personal passages'],['notes','Personal research notes'],['refs','Dossier references']].map(([id,label])=><ClassicalButton key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setStatus('');}}>{label}</ClassicalButton>)}</div>
  {tab==='read'&&<><details><summary>Import a passage</summary><form onSubmit={addPassage}>{[['title','Imported passage title'],['source','Imported source title'],['locator','Imported source locator'],['url','Imported source URL'],['context','Imported context'],['text','Imported transcription']].map(([key,label])=><label key={key}>{label}{key==='text'||key==='context'?<textarea required={key==='text'} aria-label={label} rows={key==='text'?5:3} style={classicalField} value={passage[key]} onChange={e=>setPassage({...passage,[key]:e.target.value})}/>:<input required={['title','source','locator'].includes(key)} aria-label={label} style={classicalField} value={passage[key]} onChange={e=>setPassage({...passage,[key]:e.target.value})}/>}</label>)}<button type="submit" disabled={!!passage.url.trim()&&!philoSafeURL(passage.url.trim())} style={classicalBtn}>Add imported passage</button></form></details>
  <label>Read imported passage<select aria-label="Read imported passage" style={classicalField} value={active} onChange={e=>{setActive(e.target.value);setQuote('');setAnnotation('');}}><option value="">Choose a passage</option>{d.passages.map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
@@ -1453,6 +1455,7 @@ const ExtendedReading=({data,persist,initialSelected=''})=>{
  <div style={{display:'grid',gap:8}}>{entries.map(x=><ClassicalButton key={x.id} aria-pressed={selected===x.id} onClick={()=>setSelected(x.id)}>{x.title} · Level {x.level}{store[x.id]?.rating?' · Assessed':''}</ClassicalButton>)}</div>
  {p&&<><h3>{p.title}</h3><p>{p.period} · {p.genre}</p><p>{p.context}</p><ClassicalLibrarySource entry={p}/><p>Source links and context may assist your interpretation. No novelty is guaranteed; mark earlier familiarity below.</p>
  <ClassicalChinese>{p.text}</ClassicalChinese>
+ <OfflineStudyControl kind="corpus" id={p.id}/>
  <ReadingExposureNotice value={r.priorExposure||previousExposure(data,p.id)}/>
  <label><input type="checkbox" disabled={r.submitted} checked={r.familiar} onChange={e=>update({familiar:e.target.checked})}/> I have encountered this text before.</label>
  <label>Independent reading attempt<textarea aria-label="Independent reading attempt" style={classicalField} rows={5} readOnly={r.submitted} value={r.attempt} onChange={e=>update({attempt:e.target.value})}/></label>
@@ -1588,8 +1591,8 @@ const ScholarText=({entry,active,onLookup,fontSize})=>{
  while(i<entry.text.length){const term=terms.find(t=>entry.text.startsWith(t,i));if(term){spans.push({text:term,interactive:true,start:i});i+=term.length;}else{const cp=String.fromCodePoint(entry.text.codePointAt(i));const last=spans[spans.length-1];if(last&&!last.interactive)last.text+=cp;else spans.push({text:cp,interactive:false,start:i});i+=cp.length;}}
  return <div lang="zh-Hant" className="font-cn" style={{...classicalText,fontSize}}>{spans.map(x=>x.interactive?<button type="button" key={x.start} aria-label={'Look up '+x.text+' at '+x.start} onClick={()=>onLookup(x.text)} style={{font:'inherit',color:active===x.text?'#fde68a':'#fda4af',borderBottom:'1px dotted currentColor',padding:0,background:'transparent',maxWidth:'100%',overflowWrap:'anywhere'}}>{x.text}</button>:<React.Fragment key={x.start}>{x.text}</React.Fragment>)}</div>;
 };
-const ScholarReader=({data,persist,onNavigate})=>{
- const [selected,setSelected]=useState(SCHOLAR_DOCUMENTS[0].id),[tab,setTab]=useState('lookup'),[lookup,setLookup]=useState(''),[search,setSearch]=useState(''),[quote,setQuote]=useState(''),[note,setNote]=useState(''),[punct,setPunct]=useState(false),[status,setStatus]=useState('');
+const ScholarReader=({data,persist,onNavigate,initialSelected=''})=>{
+ const [selected,setSelected]=useState(SCHOLAR_DOCUMENTS.some(x=>x.id===initialSelected)?initialSelected:SCHOLAR_DOCUMENTS[0].id),[tab,setTab]=useState('lookup'),[lookup,setLookup]=useState(''),[search,setSearch]=useState(''),[quote,setQuote]=useState(''),[note,setNote]=useState(''),[punct,setPunct]=useState(false),[status,setStatus]=useState('');
  const p=SCHOLAR_DOCUMENTS.find(x=>x.id===selected);
  useEffect(()=>{const map=exposureMap(data);if(!map[selected])persist({readingExposure:{...map,[selected]:new Date().toISOString()}});},[selected]);
  const fontSize=({small:'clamp(19px,3vw,24px)',standard:classicalText.fontSize,large:'clamp(28px,5vw,40px)'})[readingPrefs(data).font]||classicalText.fontSize;
@@ -1613,6 +1616,7 @@ const ScholarReader=({data,persist,onNavigate})=>{
  <article style={{...classicalCard,padding:12}}><h3>{p.title}</h3><p>{p.period} · {p.genre}</p><ClassicalLibrarySource entry={p}/><p>{p.context}</p>
  <label><input type="checkbox" checked={punct} onChange={e=>setPunct(e.target.checked)}/> Show editorial punctuation</label>
  {punct?<p lang="zh-Hant" className="font-cn" style={{...classicalText,fontSize}}>{p.punctuation}</p>:<ScholarText entry={p} active={lookup} onLookup={selectLookup} fontSize={fontSize}/>}
+ <OfflineStudyControl kind="scholar" id={p.id}/>
  <p style={{fontSize:13}}>Select an indexed phrase, or enter any exact character or phrase in the lookup panel. The punctuation view is editorial and does not alter the source.</p>
  <ClassicalButton onClick={()=>onNavigate(p.id==='cangue-reform'?'transfer':EXTENDED_CORPUS.some(x=>x.id===p.id)?'corpus':CLASSICAL_LIBRARY.some(x=>x.id===p.id)?'library':'main',p.id)}>Open learning workspace</ClassicalButton>
  </article>
@@ -1677,6 +1681,7 @@ const archiveValidate=data=>{
   historicalReference:v=>archiveShape(v,{terms:archiveList(t=>archiveShape(t,{id:archiveText,doc:archiveText,term:archiveText,type:archiveText,meaning:archiveText}))}),
   scholarNotes:archiveMap(archiveList(archiveScholarNote)),
   readingExposure:archiveMap(archiveText),
+  offlineStudyPins: v=>archiveList(p=>archiveShape(p,{kind:k=>['guided','custom','library','schedule','corpus','dossier','personal','scholar'].includes(k),id:archiveText})&&!!p.id)(v)&&new Set(v.map(p=>p.kind+':'+p.id)).size===v.length,
   readingPreferences:archivePrefs
  };
  for(const [k,test] of Object.entries(checks))if(data[k]!==undefined&&!test(data[k]))throw Error('Invalid archive section: '+k+'.');
@@ -1732,24 +1737,85 @@ const ArchiveDesk=({data,persist,onRestore})=>{
 
 /* Offline installation is opt-in and scoped to the preview. Static resources
    only; the research archive remains in localStorage, never in Cache Storage. */
-const OFFLINE_CACHE='classical-preview-shell-v10';
+const OFFLINE_CACHE='classical-preview-shell-v10-study';
 const offlineScope=()=>new URL('./',window.location.href).href;
 const offlineAssets=()=>['./index.html','./src/App.jsx','./vendor/react.development.js','./vendor/react-dom.development.js','./vendor/babel.min.js','./vendor/lucide.js','./icons/pain-icon.svg'].map(p=>new URL(p,offlineScope()).href);
 const offlineSupported=()=>window.isSecureContext&&'serviceWorker' in navigator&&'caches' in window;
+// Read-only inspection of the existing shell. No external requests or cache writes.
+const inspectOfflineShell=async()=>{
+ if(!offlineSupported())return {state:'unknown',installed:false,message:'Offline installation unavailable in this browser or insecure context.'};
+ try{
+  const reg=await navigator.serviceWorker.getRegistration(offlineScope());
+  const own=reg?.scope===offlineScope()&&reg.active?.scriptURL===new URL('./offline-worker.js',offlineScope()).href;
+  const cache=await caches.has(OFFLINE_CACHE)?await caches.open(OFFLINE_CACHE):null;
+  const complete=!!cache&&(await Promise.all(offlineAssets().map(async u=>{const response=await cache.match(u);return !!response&&response.ok;}))).every(Boolean);
+  if(reg?.scope===offlineScope()&&reg.waiting)return {state:'unknown',installed:!!own,message:'Update cached. Close all Classical preview tabs and reopen to activate the new release.'};
+  if(!own||!complete)return {state:'missing',installed:!!own,message:'Offline shell not ready. Install while connected.'};
+  if(navigator.serviceWorker.controller!==reg.active)return {state:'missing',installed:true,message:'Offline shell cached; reload this preview to activate it.'};
+  return {state:'ready',installed:true,message:'Offline shell ready.'};
+ }catch{return {state:'unknown',installed:false,message:'Could not check offline availability.'};}
+};
+const OfflineStudyContext=React.createContext(null);
+const offlinePinKey=p=>p.kind+':'+p.id;
+const offlineTarget=(data,kind,id)=>{
+ const match=entries=>entries.find(x=>x.id===id);
+ let item,title,urls=[],exercises=false,speech=false,localText=true;
+ if(kind==='guided'&&id==='guided'){item=classicalGuided;urls=[classicalSourceURL(item)];exercises=true;speech=true;}
+ else if(kind==='custom'&&id==='custom'&&data.custom){item=data.custom;urls=[philoSafeURL(item.source)].filter(Boolean);exercises=true;}
+ else if(kind==='library'||kind==='schedule'){item=match(CLASSICAL_LIBRARY);exercises=true;if(kind==='schedule'&&!data.libraryStudy?.[id]?.round?.submitted)title='Scheduled historical reading';}
+ else if(kind==='corpus'){item=match(EXTENDED_CORPUS);exercises=true;}
+ else if(kind==='scholar'){item=match(SCHOLAR_DOCUMENTS);exercises=EXTENDED_CORPUS.some(x=>x.id===id)||CLASSICAL_LIBRARY.some(x=>x.id===id)||id==='justice-1907';speech=id==='justice-1907';}
+ else if(kind==='dossier'&&id===CLASSICAL_DOSSIER.id){item=CLASSICAL_DOSSIER;urls=[...item.passages.map(x=>x.url),item.recall.url];exercises=true;}
+ else if(kind==='personal'){item=match(personalDossiers(data));if(item){localText=item.passages.some(x=>!!x.text.trim());urls=[...item.passages,...item.references].map(x=>x.url);}}
+ if(!item)return null;
+ if(item.url)urls.push(item.url);
+ const remoteAudio=urls.some(u=>typeof u==='string'&&/\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|webm)(?:[?#]|$)/i.test(u));
+ return {kind,id,title:title||item.title,localText,exercises,speech,remoteAudio,external:urls.some(Boolean)};
+};
+const useOfflineShellCheck=()=>{
+ const [shell,setShell]=useState({state:'unknown',message:'Checking offline availability…'});
+ const sequence=useRef(0);
+ const refresh=useCallback(async()=>{const n=++sequence.current;setShell({state:'unknown',message:'Checking offline availability…'});const result=await inspectOfflineShell();if(n===sequence.current)setShell(result);},[]);
+ useEffect(()=>{
+  refresh();
+  for(const name of ['focus','online','offline'])window.addEventListener(name,refresh);
+  navigator.serviceWorker?.addEventListener('controllerchange',refresh);
+  return()=>{++sequence.current;for(const name of ['focus','online','offline'])window.removeEventListener(name,refresh);navigator.serviceWorker?.removeEventListener('controllerchange',refresh);};
+ },[refresh]);
+ return {shell,refresh};
+};
+const OfflineStudyControl=({kind,id})=>{
+ const ctx=React.useContext(OfflineStudyContext);
+ const [open,setOpen]=useState(false);
+ const target=offlineTarget(ctx.data,kind,id);
+ if(!target)return null;
+ const key=offlinePinKey(target),pinned=ctx.pins.some(p=>offlinePinKey(p)===key);
+ const local=ctx.shell.state==='ready'&&ctx.saved?'Available offline':ctx.shell.state==='missing'?'Needs connection':'Not verified';
+ const status=[['Text',target.localText?local:'Not available'],['Notes',local],['Exercises',target.exercises?local:'Not available'],['Audio',target.remoteAudio?'Needs connection':target.speech?'Not verified':'Not available'],['External scans and sources',target.external?'Needs connection':'Not available']];
+ const ready=target.localText&&local==='Available offline';
+ return <aside aria-label="Offline study availability" style={{borderTop:'1px solid #44403c',margin:'10px 0',padding:'8px 0',fontSize:14}}>
+  <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+   <ClassicalButton aria-pressed={pinned} disabled={!ctx.saved} onClick={()=>{ctx.toggle({kind,id});setOpen(true);ctx.refresh();}}>{pinned?'Unpin offline study':'Pin for offline study'}</ClassicalButton>
+   <ClassicalButton aria-expanded={open} onClick={()=>{setOpen(!open);if(!open)ctx.refresh();}}>Offline availability</ClassicalButton>
+  </div>
+  {open&&<div style={{padding:'8px 0',color:'#d6d3d1'}}>
+   <p role="status" style={{color:'#fda4af'}}>{ctx.shell.state!=='ready'?ctx.shell.message:!ctx.saved?'Local archive not verified; save or recover before relying on offline study.':ready?'Ready for offline study — local material only.':'No local passage text available.'}</p>
+   <dl style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr)',gap:'4px 12px'}}>{status.map(([label,value])=><React.Fragment key={label}><dt>{label}</dt><dd style={{margin:0}}>{value}</dd></React.Fragment>)}</dl>
+   <p>Pinning saves a shortcut, not a download. Notes and exercises refer to this device’s saved archive and built-in material; existing answer-reveal rules apply. External files and dictionaries are not cached. Browser speech has not been verified offline.</p>
+   <ClassicalButton onClick={ctx.refresh}>Recheck offline availability</ClassicalButton>
+  </div>}
+ </aside>;
+};
+const OfflineStudyShortcuts=()=>{
+ const ctx=React.useContext(OfflineStudyContext);
+ if(!ctx.pins.length)return null;
+ return <details style={{margin:'0 0 12px',borderBottom:'1px solid #44403c',padding:'6px 0'}}><summary>Pinned offline study ({ctx.pins.length})</summary>
+ <div style={{display:'flex',gap:6,flexWrap:'wrap',padding:'8px 0'}}>{ctx.pins.map(pin=>{const target=offlineTarget(ctx.data,pin.kind,pin.id);return <div key={offlinePinKey(pin)} style={{display:'flex',gap:4,flexWrap:'wrap'}}><ClassicalButton disabled={!target} onClick={()=>ctx.open(pin)}>Open pin: {target?.title||'Unavailable study item'}</ClassicalButton>{!target&&<ClassicalButton disabled={!ctx.saved} onClick={()=>ctx.toggle(pin)}>Remove unavailable pin</ClassicalButton>}</div>;})}</div>
+ </details>;
+};
 const OfflineControls=()=>{
  const [status,setStatus]=useState('Checking offline availability…'),[busy,setBusy]=useState(false),[installed,setInstalled]=useState(false);
- const refresh=async()=>{
-  if(!offlineSupported()){setStatus('Offline installation unavailable in this browser or insecure context.');return;}
-  try{
-   const reg=await navigator.serviceWorker.getRegistration(offlineScope());
-   const own=reg?.scope===offlineScope()&&reg.active?.scriptURL===new URL('./offline-worker.js',offlineScope()).href;
-   const cache=await caches.has(OFFLINE_CACHE)?await caches.open(OFFLINE_CACHE):null;
-   const complete=cache&&(await Promise.all(offlineAssets().map(u=>cache.match(u)))).every(Boolean);
-   setInstalled(!!own);
-   if(reg?.scope===offlineScope()&&reg.waiting){setStatus('Update cached. Close all Classical preview tabs and reopen to activate the new release.');return;}
-   setStatus(own&&complete?(navigator.serviceWorker.controller?.scriptURL===reg.active.scriptURL?'Offline shell ready.':'Offline shell cached; reload this preview to activate it.'):'Offline shell not ready. Install while connected.');
-  }catch{setStatus('Could not check offline availability.');}
- };
+ const refresh=async()=>{const result=await inspectOfflineShell();setInstalled(result.installed);setStatus(result.message);};
  useEffect(()=>{refresh();const listener=()=>refresh();navigator.serviceWorker?.addEventListener('controllerchange',listener);window.addEventListener('focus',listener);return()=>{navigator.serviceWorker?.removeEventListener('controllerchange',listener);window.removeEventListener('focus',listener);};},[]);
  const enable=async()=>{
   if(!offlineSupported()||busy)return;setBusy(true);setStatus('Installing local application shell…');
@@ -1901,7 +1967,12 @@ const ClassicalDesk = ({view,navigate}) => {
     const exportCustom=()=>classicalDownload([custom.title,'Source: '+custom.source,'Status: learner-supplied; not independently verified.','','TRANSCRIPTION (as entered)',custom.text,'','MANUAL ANNOTATIONS','Hint 1: '+custom.hint1,'Hint 2: '+custom.hint2,'','INITIAL READING',custom.attempt||'(not yet attempted)'].join('\n'),'classical-passage.txt');
     const toggleHint=i=>persist({hints:data.hints.includes(i)?data.hints.filter(x=>x!==i):[...data.hints,i]});
     const review=view==='classical-review';
-    return <main className="classical-workspace" aria-label={review?'Classical review':'Classical Desk'} style={{width:'100%',maxWidth:panel==='scholar'?1320:850,margin:'0 auto',padding:'clamp(12px, 4vw, 32px)',overflowWrap:'anywhere',lineHeight:1.6}}>
+    const offlineCheck=useOfflineShellCheck();
+    const pins=data.offlineStudyPins||[];
+    const saved=!error&&!conflict;
+    const toggleOfflinePin=pin=>{if(!saved)return;const items=current.current.offlineStudyPins||[];persist({offlineStudyPins:items.some(p=>offlinePinKey(p)===offlinePinKey(pin))?items.filter(p=>offlinePinKey(p)!==offlinePinKey(pin)):[...items,pin]});};
+    const openOfflinePin=pin=>{setLibraryTarget(pin.id);if(['guided','custom'].includes(pin.kind)){setPanel('main');if(review)navigate('classical-reader');}else{setPanel(pin.kind);}};
+    return <OfflineStudyContext.Provider value={{data,pins,saved,toggle:toggleOfflinePin,open:openOfflinePin,...offlineCheck}}><main className="classical-workspace" aria-label={review?'Classical review':'Classical Desk'} style={{width:'100%',maxWidth:panel==='scholar'?1320:850,margin:'0 auto',padding:'clamp(12px, 4vw, 32px)',overflowWrap:'anywhere',lineHeight:1.6}}>
         <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:16}}>
             <ClassicalButton onClick={()=>navigate(review?'pain':'reader')}>{review?'Back to Mandarin PAIN':'Back to Mandarin reader'}</ClassicalButton>
             <ClassicalButton onClick={()=>navigate(review?'classical-reader':'classical-review')}>{review?'Open Classical Desk':'Open Classical review in PAIN'}</ClassicalButton>
@@ -1912,9 +1983,10 @@ const ClassicalDesk = ({view,navigate}) => {
         {conflict&&<div style={{...classicalCard,padding:12}}><ClassicalButton onClick={()=>classicalDownload(JSON.stringify(archiveEnvelope(current.current),null,2),'athenaeum-classical-unsaved.json')}>Download on-screen archive</ClassicalButton> <ClassicalButton onClick={()=>{if(window.confirm('Reload the saved archive? On-screen changes not backed up will be lost.'))window.location.reload();}}>Reload saved archive</ClassicalButton></div>}
         <button type="button" className="classical-skip" onClick={focusWorkspace}>Skip to workspace content</button>
         <ClassicalNav review={review} panel={panel} compact={readingPrefs(data).compact} onSelect={id=>{setLibraryTarget('');setPanel(id);}}/>
+        <OfflineStudyShortcuts/>
         <div ref={workspaceContent} tabIndex={-1} role="region" aria-label="Selected workspace content" className="classical-content">
 
-        {panel==='release'?<ClassicalRelease/>:panel==='languages'?<LanguageRoadmap/>:panel==='help'?<ClassicalHelp/>:panel==='archive'?<ArchiveDesk data={data} persist={persist} onRestore={restoreArchive}/>:panel==='scholar'?<ScholarReader data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
+        {panel==='release'?<ClassicalRelease/>:panel==='languages'?<LanguageRoadmap/>:panel==='help'?<ClassicalHelp/>:panel==='archive'?<ArchiveDesk data={data} persist={persist} onRestore={restoreArchive}/>:panel==='scholar'?<ScholarReader key={libraryTarget} initialSelected={libraryTarget} data={data} persist={persist} onNavigate={(id,target='')=>{if(id==='transfer'){setLibraryTarget('');setPanel('main');navigate('classical-review');}else{setLibraryTarget(target);setPanel(id);}}}/>:panel==='historicalReference'?<HistoricalReferenceDesk data={data} persist={persist}/>:panel==='research'?<ResearchApparatus data={data} persist={persist}/>:panel==='vocabReview'?<HistoricalVocabReview data={data} persist={persist}/>:panel==='corpus'?<ExtendedReading key={libraryTarget} data={data} persist={persist} initialSelected={libraryTarget}/>:panel==='adaptive'?<AdaptiveStudy data={data} persist={persist} onNavigate={(id,target='')=>{setLibraryTarget(target);setPanel(id);}}/>:panel==='curriculum'?<CurriculumDesk data={data} persist={persist}/>:panel==='personal'?<PersonalDossierDesk key={libraryTarget} initialSelected={libraryTarget} data={data} persist={persist}/>:panel==='references'?<ReferenceStudyDesk data={data} persist={persist}/>:panel==='philology'?<PhilologicalWorkbench data={data} persist={persist}/>:panel==='dossier'?<ClassicalDossier data={data} persist={persist}/>: (panel==='library'||panel==='schedule')?<ClassicalLibrary key={panel+libraryTarget} data={data} persist={persist} mode={panel} initialSelected={libraryTarget}/>:panel!=='main'?<ClassicalFoundations key={panel} data={data} persist={persist} mode={panel}/>:review?(!data.saved?<section style={classicalCard}><p>No construction saved yet. Read the guided passage and select “Save this for another text”.</p></section>:
             <section style={classicalCard}>
                 <h2>{data.saved.feedback?'Review feedback':'Unseen passage · cold reading'}</h2>
                 <p>Interpret the passage in your own words. Explain the relation between its clauses and who is acting. No hints are shown before your attempt.</p>
@@ -1935,6 +2007,7 @@ const ClassicalDesk = ({view,navigate}) => {
             <section style={classicalCard}>
                 <h2>{classicalGuided.title}</h2><p>{classicalGuided.context}</p>
                 <ClassicalChinese>{classicalGuided.text}</ClassicalChinese>
+                <OfflineStudyControl kind="guided" id="guided"/>
                 <p style={{fontSize:14}}>Excerpt ends mid-argument; editorial punctuation withheld. The source link contains the full text and may reveal answers.</p>
                 <ClassicalSource passage={classicalGuided}/>
                 <label>Your initial reading<textarea aria-label="Your initial reading" rows={4} style={classicalField} value={data.attempt} readOnly={data.submitted} onChange={e=>persist({attempt:e.target.value})}/></label>
@@ -1974,6 +2047,7 @@ const ClassicalDesk = ({view,navigate}) => {
                 {custom && !authoring && <>
                     <h3>{custom.title}</h3><p>Source: {custom.source} · Learner-supplied, not independently verified</p>
                     <ClassicalChinese>{custom.text}</ClassicalChinese>
+                     <OfflineStudyControl kind="custom" id="custom"/>
                     <label>Your passage reading<textarea aria-label="Your passage reading" style={classicalField} rows={3} readOnly={custom.submitted} value={custom.attempt} onChange={e=>persist({custom:{...custom,attempt:e.target.value}})}/></label>
                     {!custom.submitted?<ClassicalButton disabled={!custom.attempt.trim()} onClick={()=>persist({custom:{...custom,submitted:true}})}>Record passage reading</ClassicalButton>:
                     [1,2].map(i=><div key={i} style={{marginTop:8}}><ClassicalButton aria-expanded={custom.hints.includes(i)} onClick={()=>persist({custom:{...custom,hints:custom.hints.includes(i)?custom.hints.filter(x=>x!==i):[...custom.hints,i]}})}>{custom.hints.includes(i)?'Hide':'Reveal'} manual hint {i}</ClassicalButton>{custom.hints.includes(i) && <p style={{whiteSpace:'pre-wrap'}}>{custom['hint'+i]}</p>}</div>)}
@@ -1983,7 +2057,7 @@ const ClassicalDesk = ({view,navigate}) => {
         </>}
         {error && <ClassicalButton onClick={()=>classicalDownload(JSON.stringify(data,null,2),'classical-recovery.json')}>Export Classical recovery notes</ClassicalButton>}
     </div>
-        </main>;
+        </main></OfflineStudyContext.Provider>;
 };
 
 const App = () => {
