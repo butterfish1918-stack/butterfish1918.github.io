@@ -26,7 +26,7 @@ inline void validateCompRecipe(const std::vector<CompPassage>& recipe,const std:
  if(recipe.empty()||recipe.size()>compPassageLimit)throw std::runtime_error("Select 1-32 replacement passages");
  auto members=takeMembers(clips,base);uint64_t end=0;
  for(auto& r:recipe){validateCompRange(r.range,steps,bpm);auto donor=takeMembers(clips,r.donor);if(!sameTakeTracks(members,donor)||donor==members)throw std::runtime_error("Donor must be a different take with the same channel membership");
-  auto f=punchFrames(r.range,steps,bpm,rate,frames);if(f.first<end)throw std::runtime_error("Passages must be sorted and non-overlapping");end=f.last;}
+  auto f=punchFrames(r.range,steps,bpm,rate,frames);auto requestedEnd=uint64_t(std::llround(r.range.lastStep*15./bpm*rate));if(requestedEnd>frames&&!(r.range.lastStep==steps&&requestedEnd-frames==1))throw std::runtime_error("Comp passage exceeds source duration");if(f.first<end)throw std::runtime_error("Passages must be sorted and non-overlapping");end=f.last;}
 }
 inline const std::string& compSourcePath(const ClipSpec& c,bool dry){
  if(!c.take)throw std::runtime_error("Not a performance take");
@@ -57,7 +57,7 @@ inline CompDocument readCompDocument(const std::string& bytes,const std::vector<
  if(in>>extra)throw std::runtime_error("Unexpected recipe data");writeCompDocument(doc,clips,steps,bpm);return doc;
 }
 inline bool fullCompTake(const AudioClip& c,double rate,uint64_t frames){
- return c.spec.take&&c.spec.step==0&&c.spec.offset==0&&c.spec.fadeIn==0&&c.spec.fadeOut==0&&c.spec.gain==1&&c.diskRate==rate&&c.diskFrames==frames&&std::abs(c.spec.length-frames/rate)<1e-8;
+ return std::isfinite(rate)&&rate>=8000&&rate<=192000&&frames>0&&c.spec.take&&c.spec.step==0&&c.spec.offset==0&&c.spec.fadeIn==0&&c.spec.fadeOut==0&&c.spec.gain==1&&c.diskRate==rate&&c.diskFrames==frames&&std::abs(c.spec.length-frames/rate)<1e-8;
 }
 inline void validateCompRange(PunchRange range,int steps,double bpm){
  if(range.firstStep<0||range.lastStep<=range.firstStep||range.lastStep>steps||!std::isfinite(bpm)||bpm<30||bpm>300||!std::isfinite(range.fade)||range.fade<0||range.fade>.5||2*range.fade>(range.lastStep-range.firstStep)*15./bpm+1e-8)throw std::runtime_error("Invalid passage or crossfade too long");
