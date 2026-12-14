@@ -315,4 +315,11 @@ Native modal/window layout and third-party scanning remain subject to Windows de
 | B33 | Change the audio device or session/slot revision while asynchronous plugin creation is pending | Reject stale installation, leave previous insert intact and retain the prior library classification |
 | B34 | Existing processor throws during reset before a new component is probed | Report reset failure, retain prior classification and do not start component discovery |
 
-The B01–B34 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI.
+| B35 | Discover a trusted multi-component VST3 bundle | A separate scanner process returns exact component identities; the parent window remains responsive and each completed bundle is checkpointed |
+| B36 | Scan a controlled crash or hang fixture | Parent survives; a hang times out after 60 seconds; interrupted bundle requires explicit retry; earlier results remain |
+| B37 | Cancel during an active worker probe or close the discovery dialog | Terminate the worker and mark the interrupted bundle for explicit retry; no partial result is imported |
+| B38 | Feed malformed, duplicate or wrong-bundle scanner XML | Reject entire result without replacing the existing discovery cache |
+| B39 | Simulate failure to launch the scanner process | Stop discovery with a launch error; retain the prior plugin classification |
+| B40 | Invoke scanner worker with invalid arguments | Exit nonzero without constructing Player or opening the studio |
+
+The B01–B40 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Worker isolation applies to library discovery only; live VST3 probing/instantiation and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
