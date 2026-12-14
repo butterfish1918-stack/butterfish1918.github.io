@@ -38,6 +38,10 @@ inline RecoveryManifest readRecovery(std::istream& in){
  char magic[8];if(!in.read(magic,8)||(std::string(magic,8)!="ORIONRC1"&&std::string(magic,8)!="ORIONRC2"))throw std::runtime_error("Unknown recovery format");
  RecoveryManifest p;p.date=getBlob(in,128);if(std::string(magic,8)=="ORIONRC2"){p.projectKey=getBlob(in,recoveryIdentityLimit);p.sourceFile=getBlob(in,recoveryIdentityLimit);}p.composition=getBlob(in,compositionLimit);p.rack=readRack(getBlob(in,rackMaxBytes));if(in.peek()!=std::char_traits<char>::eof())throw std::runtime_error("Unexpected recovery data");validateRecovery(p);return p;
 }
+inline void verifyRecoveryReadback(std::istream& in,const RecoveryManifest& expected){
+ auto actual=readRecovery(in);
+ if(actual.date!=expected.date||actual.projectKey!=expected.projectKey||actual.sourceFile!=expected.sourceFile||actual.composition!=expected.composition||writeRack(actual.rack)!=writeRack(expected.rack))throw std::runtime_error("Recovery verification failed");
+}
 // Unsafe or damaged slots must never be selected for rotation.
 inline std::optional<size_t> chooseProtectedRecoverySlot(const std::array<uint64_t,recoverySlots>& stamps,const std::array<bool,recoverySlots>& eligible){
  std::optional<size_t> best;for(size_t i=0;i<stamps.size();++i)if(eligible[i]&&(!best||stamps[i]<stamps[*best]))best=i;return best;
