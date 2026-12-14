@@ -3480,7 +3480,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
      source->cache.consumeBefore(automationFrame+uint64_t(n));channels[i].inputAlign.process(ls[i],rs[i],n);
     }
    }
-    if(renderFault||!latencyUnchanged()){if(printing)printing->failed=true;if(writer)recordingFault=true;transport=false;latencyFault=true;b.clearActiveBufferRegion();return;}
+    if(renderFault||(printing&&!latencyUnchanged())){if(printing)printing->failed=true;if(writer)recordingFault=true;transport=false;latencyFault=true;b.clearActiveBufferRegion();return;}
     for(size_t i=0;i<session.tracks.size();i++)captureDry(int(i),ls[i],rs[i],n);
     profile.mark(orion::AudioStage::Instruments);
     // Acoustic spill uses immutable direct signals at the aligned instrument boundary, never other microphone sums.
@@ -3504,7 +3504,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
     }
    }
    profile.mark(orion::AudioStage::Recording);
-   if(renderFault||!latencyUnchanged()){if(printing)printing->failed=true;if(writer)recordingFault=true;transport=false;latencyFault=true;b.clearActiveBufferRegion();return;}
+   if(renderFault||(printing&&!latencyUnchanged())){if(printing)printing->failed=true;if(writer)recordingFault=true;transport=false;latencyFault=true;b.clearActiveBufferRegion();return;}
    for(size_t i=0;i<session.tracks.size();i++){auto& c=channels[i];if(!c.committed){c.soundcheck.inspect(6,ls[i],rs[i],n);if(printing&&c.calibration.guard&&c.soundcheck.overloaded()&&std::any_of(printing->takes.begin(),printing->takes.end(),[&](auto& t){return t.track==int(i);}))printing->failed=true;}capturePerformance(int(i),ls[i],rs[i],n);clipBus.clear(0,n);auto* cl=clipBus.getWritePointer(0);auto* cr=clipBus.getWritePointer(1);for(size_t ciIndex=0;ciIndex<clipTrackIndex.counts[i];++ciIndex){auto ci=clipTrackIndex.indices[i][ciIndex];auto& clip=audioClips[ci];if(clip.spec.take&&(!clip.spec.active||!c.committed))continue;if(clip.resident())clip.mix(cl,cr,n,automationFrame,sampleRate,session.bpm);else if(ci>=readAhead.size()||!readAhead[ci]||readAhead[ci]->failed.load()||!orion::mixReadAhead(clip.spec,readAhead[ci]->cache,clip.diskFrames,clip.diskRate,cl,cr,n,automationFrame,sampleRate,session.bpm)){diskUnderruns.fetch_add(1,std::memory_order_relaxed);diskFault=true;transport=false;if(printing)printing->failed=true;if(writer)recordingFault=true;b.clearActiveBufferRegion();return;}}c.clipAlign.process(cl,cr,n);for(int j=0;j<n;j++){ls[i][j]+=cl[j];rs[i][j]+=cr[j];}c.preMixAlign.process(ls[i],rs[i],n);keyBus.copyFrom(int(2*i),0,ls[i],n);keyBus.copyFrom(int(2*i+1),0,rs[i],n);}
    profile.mark(orion::AudioStage::Takes);
    for(size_t i=0;i<session.tracks.size();i++){auto& c=channels[i];float* ptr[2]={ls[i],rs[i]};juce::AudioBuffer<float> work(ptr,2,n);for(int k=0;k<2;k++)processSlot(c.fx[k],work,nullptr,n,&c.sidechains[k]);c.align.process(ls[i],rs[i],n);
