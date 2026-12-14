@@ -35,7 +35,18 @@ def expand_examples(entries,rows,canon):
     assert not denied&{canon(group_key(r)) for r in extra}
     return extra,dict(rejected)
 
-def experiment(train,dev,extra):
+def combined_weights(labels,original_count,example_weight,exponent,np,cap=4.):
+    if not 0<=original_count<=len(labels) or not 0<example_weight<=1 or not 0<=exponent<=1 or cap<1:
+        raise ValueError("Invalid weighting configuration")
+    mass=np.array([1.]*original_count+[example_weight]*(len(labels)-original_count),dtype=np.float64)
+    if not labels or exponent==0:return mass
+    counts=collections.defaultdict(float)
+    for label,w in zip(labels,mass):counts[label]+=float(w)
+    mean=float(mass.sum())/len(counts)
+    weights=mass*np.array([min(cap,(mean/counts[label])**exponent) for label in labels])
+    return weights*(mass.sum()/weights.sum())
+
+def experiment(train,dev,extra,balanced=False):
     import numpy as np
     from sklearn.feature_extraction import DictVectorizer
     from sklearn.linear_model import LogisticRegression
@@ -43,11 +54,12 @@ def experiment(train,dev,extra):
     for r in train:by[r["word"]].append(r)
     for r in dev:ev[r["word"]].append(r)
     for r in extra:add[r["word"]].append(r)
-    variants=(("control",0.),("rare",.25),("rare",1.),("all",.25),("all",1.))
-    results=[{"scope":scope,"exampleWeight":weight,"correct":0,"covered":0,
+    variants=[("control",0.,0.),("rare",.25,0.),("rare",1.,0.),("all",.25,0.),("all",1.,0.)]
+    if balanced:variants.extend([("control",0.,1.),("all",.25,.5),("all",.25,1.),("all",1.,.5),("all",1.,1.)])
+    results=[{"scope":scope,"exampleWeight":weight,"balanceExponent":exponent,"correct":0,"covered":0,
               "addedRows":0,"originalUnseenGold":0,"unseenGoldAfterExpansion":0,
               "originalUnseenCorrect":0,"rareCorrect":0,"rareN":0,"perWord":[]}
-             for scope,weight in variants]
+             for scope,weight,exponent in variants]
     for word,examples in sorted(ev.items()):
         original=by.get(word,[]);counts=collections.Counter(r["gold"] for r in original)
         for out in results:
@@ -62,7 +74,7 @@ def experiment(train,dev,extra):
                 x=v.fit_transform([vector(word,r["text"]) for r in rows])
                 z=v.transform([vector(word,r["text"]) for r in examples])
                 if x.shape[1]:
-                    weights=np.array([1.]*len(original)+[weight]*len(augmented))
+                    weights=combined_weights(labels,len(original),weight if augmented else 1.,out["balanceExponent"],np)
                     clf=LogisticRegression(C=4.,max_iter=400,solver="lbfgs",random_state=0).fit(x,labels,sample_weight=weights)
                     predictions=clf.predict(z)
             correct=0
@@ -86,7 +98,7 @@ def experiment(train,dev,extra):
 def main():
     from opencc import OpenCC
     from functools import lru_cache
-    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);p.add_argument("--balanced",action="store_true");a=p.parse_args()
     rows,_=read_groups(a.train);train,dev=split_rows(rows)
     convert=lru_cache(maxsize=32768)(OpenCC("t2s").convert)
     def canon(s):return signature("".join(convert(c) for c in s))
@@ -99,8 +111,8 @@ def main():
             "extraExamples":len(extra),"extraHeadwords":len({r["word"] for r in extra}),
             "extraSensePairs":len({(r["word"],r["gold"]) for r in extra}),
             "newSensePairs":len({(r["word"],r["gold"]) for r in extra}-known),
-            "rejected":rejected,"results":experiment(train,dev,extra),
-            "limitations":["Candidate-side dictionary examples from same CWN source, not a new independent corpus",
+            "rejected":rejected,"results":experiment(train,dev,extra,balanced=a.balanced),
+            "limitations":["Frequency balancing uses effective weighted sense counts and preserves total training mass within each configuration","Candidate-side dictionary examples from same CWN source, not a new independent corpus",
                            "No test-sense labels, gold POS or definitions used as prediction inputs",
                            "Exact normalized overlap removed against all accepted corpus contexts, including development; near duplicates not ruled out",
                            "Candidate inventory may contain senses absent from supervised training; dictionary examples are weak supervision",
