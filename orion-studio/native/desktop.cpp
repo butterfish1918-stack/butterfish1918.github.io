@@ -433,7 +433,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  static const Slot& instrumentSlot(const Channel& c,int layer){return layer==0?c.synth:c.extraSynth[size_t(layer-1)];}
  static bool hasInstrument(const Channel& c){for(int k=0;k<4;k++)if((instrumentSlot(c,k).ready&&instrumentSlot(c,k).instance)||instrumentSlot(c,k).deferred)return true;return false;}
  int selectedLayer()const {auto id=slotChoice.getSelectedId();return id==1?0:id>=10&&id<=12?id-9:-1;}
- void resetLocked(){archiveReviewToken=0;reviewPlaying=false;reviewFailed=false;reviewReaders.clear();countIn.clear();rehearsal=false;passage.clear();readAhead.clear();diskFault=false;stopHardware();syncLost=false;renderFault=false;renderNotice=false;syncNotice=false;midiInputQueue.reset(sampleRate);if(printing)printing->failed=true;transport=false;externalStarted=false;automationFrame=0;latencyFault=false;latencyNotice=false;eachSlot([&](Slot& sl,bool){restoreBaselines(sl);});engine->stop();for(auto& c:channels){for(auto& m:c.midi)m.reset();c.inputAlign.clear();c.preMixAlign.clear();c.tapeAlign.clear();c.tapeTrack.clear();c.micStrip.clear();for(auto& path:c.bleedPaths)path.clear();for(auto& paths:c.roomPaths)for(auto& path:paths)path.clear();c.mix.reset();c.align.clear();c.clipAlign.clear();}eachSlot([](Slot& sl,bool){for(auto& d:sl.outputAlign)d.clear();sl.keyAlign.clear();sl.audition.resetDelay();if(sl.instance&&sl.ready)sl.instance->reset();});for(auto& g:groups)g.align.clear();directAlign.clear();preMeter.reset();postMeter.reset();overload=false;sendDelay->reset(sampleRate);}
+ void resetLocked(){transport=false;externalStarted=false;archiveReviewToken=0;reviewPlaying=false;reviewFailed=false;reviewReaders.clear();countIn.clear();rehearsal=false;passage.clear();readAhead.clear();diskFault=false;stopHardware();syncLost=false;renderFault=false;renderNotice=false;syncNotice=false;midiInputQueue.reset(sampleRate);if(printing)printing->failed=true;transport=false;externalStarted=false;automationFrame=0;latencyFault=false;latencyNotice=false;eachSlot([&](Slot& sl,bool){restoreBaselines(sl);});engine->stop();for(auto& c:channels){for(auto& m:c.midi)m.reset();c.inputAlign.clear();c.preMixAlign.clear();c.tapeAlign.clear();c.tapeTrack.clear();c.micStrip.clear();for(auto& path:c.bleedPaths)path.clear();for(auto& paths:c.roomPaths)for(auto& path:paths)path.clear();c.mix.reset();c.align.clear();c.clipAlign.clear();}eachSlot([](Slot& sl,bool){for(auto& d:sl.outputAlign)d.clear();sl.keyAlign.clear();sl.audition.resetDelay();if(sl.instance&&sl.ready)sl.instance->reset();});for(auto& g:groups)g.align.clear();directAlign.clear();preMeter.reset();postMeter.reset();overload=false;sendDelay->reset(sampleRate);}
  void rebuildLocked(){resetLocked();if(!loaded)return;auto s=session;std::array<orion::Performer,16> performers{};for(size_t i=0;i<s.tracks.size();i++){performers[i]=channels[i].performer;auto& c=channels[i];s.tracks[i].volume=1;s.tracks[i].pan=0;if(c.committed||hasInstrument(c)){s.notes.erase(std::remove_if(s.notes.begin(),s.notes.end(),[&](auto& n){return n.track==int(i);}),s.notes.end());if(!c.committed)for(int k=0;k<4;k++)if(instrumentSlot(c,k).ready)c.midi[k].load(session,int(i),sampleRate,c.layers[k],c.performer,ensembleSeed);}}engine->load(std::move(s),sampleRate,performers,ensembleSeed);}
  static int slotLatency(const Slot& sl) noexcept {return sl.ready&&sl.instance?sl.instance->getLatencySamples():0;}
  bool groupLatencies(std::array<int,4>& out)const noexcept {for(int i=0;i<4;i++){int a=slotLatency(groups[i].fx[0]),b=slotLatency(groups[i].fx[1]);if(a<0||b<0||int64_t(a)+b>orion::maxCompensation)return false;out[i]=a+b;}return true;}
@@ -1781,10 +1781,10 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   midiMessageCount.fetch_add(1,std::memory_order_relaxed);if(m.isMidiClock()){auto now=midiNowUs(),last=lastClockUs.exchange(now);auto estimate=last&&now>=last?orion::clockPeriodEstimate(clockPeriodUs.load(),now-last):0;clockPeriodUs=estimate;if(estimate){auto n=clockPulseCount.load();if(n<24)clockPulseCount=n+1;}else clockPulseCount=0;}
   if(m.isMidiStart())incomingTransport.store(1);else if(m.isMidiStop())incomingTransport.store(2);
   if(m.isController())incomingCC.store((m.getChannel()<<16)|(m.getControllerNumber()<<8)|m.getControllerValue());
-  if(m.isNoteOnOrOff()||m.isPitchWheel()||m.isAftertouch()||m.isChannelPressure()||(m.isController()&&m.getControllerNumber()==64))midiInputQueue.addMessageToQueue(m);
+  if(m.isNoteOnOrOff()||m.isPitchWheel()||m.isAftertouch()||m.isChannelPressure()||(m.isController()&&orion::liveMidiController(m.getControllerNumber())))midiInputQueue.addMessageToQueue(m);
  }
  void panicHardware(){
-  {const juce::ScopedLock l(lock);if(writer)recordingFault=true;resetLocked();incomingTransport=0;incomingCC=-1;if(externalOut&&midiOutputPresent){externalOut->clearAllPendingMessages();externalOut->sendMessageNow(juce::MidiMessage::midiStop());for(int ch=1;ch<=16;ch++){externalOut->sendMessageNow(juce::MidiMessage::controllerEvent(ch,64,0));externalOut->sendMessageNow(juce::MidiMessage::allNotesOff(ch));externalOut->sendMessageNow(juce::MidiMessage::controllerEvent(ch,120,0));}}}
+  {const juce::ScopedLock l(lock);if(writer)recordingFault=true;stopForDeviceFaultLocked();incomingTransport=0;incomingCC=-1;if(externalOut&&midiOutputPresent){externalOut->clearAllPendingMessages();externalOut->sendMessageNow(juce::MidiMessage::midiStop());for(int ch=1;ch<=16;ch++){for(int pedal:{64,66,67})externalOut->sendMessageNow(juce::MidiMessage::controllerEvent(ch,pedal,0));externalOut->sendMessageNow(juce::MidiMessage::allNotesOff(ch));externalOut->sendMessageNow(juce::MidiMessage::controllerEvent(ch,120,0));externalOut->sendMessageNow(juce::MidiMessage::pitchWheel(ch,8192));}}}
   if(captureActive.load())finishRecording();setInfo(externalOut&&midiOutputPresent?"Emergency stop: local transport stopped; MIDI panic sent to connected output on all channels.":"Emergency stop: local transport stopped; no connected MIDI output to receive panic.");
  }
  void stopHardware(){
@@ -1792,7 +1792,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   bool any=scheduledClock||std::any_of(outputActive.begin(),outputActive.end(),[](bool v){return v;});
   if(!any)return;externalOut->clearAllPendingMessages();
   if(scheduledClock)externalOut->sendMessageNow(juce::MidiMessage::midiStop());
-  for(int ch=1;ch<=16;ch++)if(outputActive[ch]){externalOut->sendMessageNow(juce::MidiMessage::controllerEvent(ch,64,0));externalOut->sendMessageNow(juce::MidiMessage::allNotesOff(ch));}
+  for(int ch=1;ch<=16;ch++)if(outputActive[ch]){for(int pedal:{64,66,67})externalOut->sendMessageNow(juce::MidiMessage::controllerEvent(ch,pedal,0));externalOut->sendMessageNow(juce::MidiMessage::allNotesOff(ch));externalOut->sendMessageNow(juce::MidiMessage::pitchWheel(ch,8192));}
   outputActive.fill(false);scheduledClock=false;
  }
  orion::HardwarePreflight currentHardwarePreflight()const noexcept{
@@ -1808,8 +1808,12 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   bool in=inputPort.isNotEmpty()&&present(juce::MidiInput::getAvailableDevices(),inputPort);
   bool out=outputPort.isNotEmpty()&&present(juce::MidiOutput::getAvailableDevices(),outputPort);
   // Require explicit reapply after observed disconnection, even if an identifier returns.
+  const juce::ScopedTryLock l(lock);if(!l.isLocked()){nextMidiPresenceCheck=now;return;}
+  bool inputWasPresent=midiInputPresent;
   midiInputPresent=midiInputPresent&&in;midiOutputPresent=midiOutputPresent&&out;
-  const juce::ScopedTryLock l(lock);if(l.isLocked()&&externalStarted&&!midiInputPresent){if(writer)recordingFault=true;resetLocked();setInfo("External transport input disconnected; playback stopped. Reapply MIDI input.");}else if(l.isLocked()&&hardwareRunning.load()&&!midiOutputPresent){if(writer)recordingFault=true;resetLocked();setInfo("External MIDI output disconnected. Playback stopped; reapply Hardware MIDI before restarting.");}
+  bool liveRoute=hardware.inputTrack>=0&&hardware.inputTrack<int(session.tracks.size())&&!channels[hardware.inputTrack].committed;
+  if((inputWasPresent||externalStarted)&&orion::midiInputLossStops(externalStarted,transport||countIn.active,liveRoute,midiInputPresent)){stopForDeviceFaultLocked();incomingTransport=0;incomingCC=-1;setInfo("MIDI input disconnected; playback stopped to release held notes and pedals. Reapply MIDI input.");}
+  else if(hardwareRunning.load()&&!midiOutputPresent){stopForDeviceFaultLocked();incomingTransport=0;incomingCC=-1;setInfo("External MIDI output disconnected. Playback stopped; reapply Hardware MIDI before restarting.");}
  }
  void scheduleHardware(){
   if(!externalOut)return;
@@ -1822,7 +1826,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  void serviceHardware(){
   int cmd=incomingTransport.exchange(0);int cc=incomingCC.load();
   const juce::ScopedTryLock l(lock);if(!l.isLocked()){orion::retryMidiTransport(incomingTransport,cmd);return;}
-  if(syncLost.exchange(false)&&transport){transport=false;syncNotice=true;if(writer)recordingFault=true;if(printing)printing->failed=true;}if(!transport)stopHardware();
+  if(syncLost.exchange(false)){stopForDeviceFaultLocked();syncNotice=true;incomingCC=-1;return;}if(!transport)stopHardware();
   // Never apply external fader/transport edits to a captured save snapshot.
   // Discard held input instead of replaying it into a newly opened project.
   if(saveHold()||!midiInputPresent||recordingChooserPending){incomingCC.exchange(-1);return;}
@@ -1833,7 +1837,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  }
  int lastAppliedCC=-1;
  void configureHardware(const juce::String& in,const juce::String& out,orion::HardwareSettings cfg,int track,int channel){
-  if(!loaded||printing||captureActive.load()||loadingPlugin||saveHold()||recordingChooserPending)throw std::runtime_error("Stop recording or plugin loading first.");
+  if(!mixEditable()||saveHold()||recordingChooserPending||vinylDeskOpen||vinylPending||track<0||track>=int(session.tracks.size()))throw std::runtime_error("Stop active studio work and select a valid MIDI track first.");
   orion::validateHardware(cfg,int(session.tracks.size()));orion::validateMidiChannel(channel);
   for(size_t i=0;i<session.tracks.size();i++)if(int(i)!=track&&channel&&channels[i].midiChannel==channel)throw std::runtime_error("MIDI output channel already assigned to another track.");
   {const juce::ScopedLock l(lock);resetLocked();}
