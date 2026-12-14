@@ -329,4 +329,9 @@ Native modal/window layout and third-party scanning remain subject to Windows de
 
 B41–B44 are additionally covered by the scanner subprocess CTest target. The abrupt-exit fixture is not a real third-party plugin crash; physical VST3 testing remains necessary.
 
-The B01–B44 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Worker isolation applies to library discovery only; live VST3 probing/instantiation and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B45 | Select an exact cached instrument/effect from a multi-component bundle | Resolve only the chosen component; no explicit in-process discovery call before instantiation |
+| B46 | Select obsolete, duplicate, wrong-type or blocked cached component | Refuse before instantiation and preserve existing insert |
+| B47 | Instantiated component reports mismatched identity or version | Refuse replacement; explicit rescan/retry required |
+| B48 | Device or session changes during asynchronous creation, including a failed callback | Reject stale result before attributing failure to the component; preserve the prior classification |
+
+The B01–B48 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
