@@ -9,6 +9,18 @@ int main(){
  try{auto check=[](bool ok){if(!ok)throw std::runtime_error("Usability fixture failed");};juce::PluginDescription instrument;instrument.name="Test Instrument";instrument.manufacturerName="Fixture Vendor";instrument.pluginFormatName="VST3";instrument.fileOrIdentifier=dir.getChildFile("Multi.vst3").getFullPathName();instrument.uniqueId=1001;instrument.isInstrument=true;instrument.version="1";auto effect=instrument;effect.name="Test Effect";effect.uniqueId=1002;effect.isInstrument=false;
   orion::DiscoveryCache cache;cache.put(instrument);cache.put(effect);cache.put(instrument);check(cache.components.size()==2&&!orion::sameComponent(instrument,effect));auto unrelated=effect;unrelated.fileOrIdentifier=dir.getChildFile("Other/Multi.vst3").getFullPathName();check(!orion::sameComponent(effect,unrelated));cache.fail(effect,"Fixture effect failure");check(cache.failure(effect).isNotEmpty()&&cache.failure(instrument).isEmpty());cache.custom.add(dir.getFullPathName());auto path=dir.getChildFile("cache.xml");cache.write(path);orion::DiscoveryCache recalled;recalled.read(path);check(recalled.components.size()==2&&recalled.custom==cache.custom&&orion::sameComponent(recalled.components[0],instrument)&&orion::sameComponent(recalled.components[1],effect));
   check(recalled.failure(effect)=="Fixture effect failure"&&recalled.failure(instrument).isEmpty());recalled.clearFailure(effect);check(recalled.failure(effect).isEmpty());auto stage=recalled;stage.eraseBundle(instrument.fileOrIdentifier);check(stage.components.empty()&&recalled.components.size()==2);check(orion::chainSlotInstrument(0)&&!orion::chainSlotInstrument(9));check(!orion::mayContinueAfterSave(false,false,true));for(int bits=0;bits<8;++bits){bool writing=(bits&1)!=0,awaiting=(bits&2)!=0,pending=(bits&4)!=0;check(orion::sessionSaveHold(writing,awaiting,pending)==(bits!=0));check(orion::mayContinueAfterSave(writing,awaiting,pending)==(bits==5));}
+  // Resolve exact cached component without executing a plugin, including multi-component bundles.
+  auto bundle=juce::File(instrument.fileOrIdentifier);
+  auto installRejected=[&](const orion::DiscoveryCache& c,const juce::File& f,const juce::PluginDescription& d,bool synth){try{orion::cachedInstallDescription(c,f,d,synth);return false;}catch(const std::exception&){return true;}};
+  check(orion::sameComponent(orion::cachedInstallDescription(recalled,bundle,instrument,true),instrument));
+  check(orion::sameComponent(orion::cachedInstallDescription(recalled,bundle,effect,false),effect));
+  check(installRejected(recalled,bundle,instrument,false)&&installRejected(recalled,bundle,effect,true));
+  check(installRejected(cache,bundle,effect,false)&&installRejected(recalled,juce::File(unrelated.fileOrIdentifier),effect,false));
+  auto changed=instrument;changed.version="2";check(installRejected(recalled,bundle,changed,true));
+  auto duplicates=recalled;duplicates.components.push_back(instrument);check(installRejected(duplicates,bundle,instrument,true));
+  check(orion::installedComponentMatches(instrument,instrument)&&!orion::installedComponentMatches(instrument,effect)&&!orion::installedComponentMatches(instrument,changed));
+  auto wrongFormat=instrument;wrongFormat.pluginFormatName="Other";check(!orion::installedComponentMatches(instrument,wrongFormat));
+  auto wrongBundle=instrument;wrongBundle.fileOrIdentifier=unrelated.fileOrIdentifier;check(!orion::installedComponentMatches(instrument,wrongBundle));
   // Worker result protocol: only matching, unique VST3 components are accepted.
   auto scanOutput=dir.getChildFile("result.xml"),scanBundle=juce::File(instrument.fileOrIdentifier);
   juce::OwnedArray<juce::PluginDescription> scanFound;
