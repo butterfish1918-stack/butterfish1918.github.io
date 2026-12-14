@@ -1569,13 +1569,13 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION audio asset catalogue";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
  }
  void showRecordingRecovery(){
-  if(printing||captureActive.load()||loadingPlugin){setInfo("Stop recording or plugin loading first.");return;}
+  if(!updateIdle()||scanActive||saveHold()||vinylPending){setInfo("Stop studio work before recovering recordings.");return;}
   auto dir=recordingJournalDirectory();if(!dir.isDirectory()){setInfo("No interrupted recording journal directory found.");return;}
   chooser=std::make_unique<juce::FileChooser>("Choose interrupted recording journal (close other ORION instances first)",dir,"*.orion-recording");
   auto safe=juce::Component::SafePointer<Player>(this);chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){
    if(!safe||!f.getResult().existsAsFile())return;try{
-    if(safe->printing||safe->captureActive.load()||safe->loadingPlugin)throw std::runtime_error("Stop recording first.");
-    auto file=f.getResult();if(file.getSize()<1||file.getSize()>512*1024)throw std::runtime_error("Invalid journal size");
+    if(!safe->updateIdle()||safe->scanActive||safe->saveHold()||safe->vinylPending)throw std::runtime_error("Stop studio work before recovery.");
+    auto file=f.getResult();if(std::filesystem::is_symlink(recoveryPath(file))||file.getSize()<1||file.getSize()>512*1024)throw std::runtime_error("Invalid or unsafe recovery journal");
     std::ifstream in(recoveryPath(file),std::ios::binary);auto j=orion::readRecordingJournal(in);
     // Copy only; never modify a surviving recording or overwrite a destination.
     auto root=juce::File(juce::String::fromUTF8(j.streams.front().partial.c_str())).getParentDirectory();auto folder=root.getChildFile("Recovered "+juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S")+"-"+juce::Uuid().toString().substring(0,8));
@@ -1585,19 +1585,19 @@ class Player final : public juce::Component, public juce::AudioSource, private j
       auto partial=juce::File(juce::String::fromUTF8(stream.partial.c_str()));auto final=juce::File(juce::String::fromUTF8(stream.finalPath.c_str()));
       // A file already promoted before interruption is a candidate only if the
       // persistent staging file is absent. Its original remains untouched.
-      bool staged=partial.existsAsFile();auto source=staged?partial:final;if(!source.existsAsFile()||std::filesystem::is_symlink(recoveryPath(source)))throw std::runtime_error("Source missing or unsafe");
+      if(std::filesystem::is_symlink(recoveryPath(partial)))throw std::runtime_error("Unsafe staging path");bool staged=partial.exists();auto source=staged?partial:final;if(!source.existsAsFile()||std::filesystem::is_symlink(recoveryPath(source)))throw std::runtime_error("Source missing or unsafe");
       std::ifstream input(recoveryPath(source),std::ios::binary);if(!input)throw std::runtime_error("Cannot read surviving WAV");
-      auto size=source.getSize();auto info=orion::inspectInterruptedWave(input,uint64_t(size),j.rate,j.frames);
+      auto size=source.getSize();auto modified=source.getLastModificationTime();auto info=orion::inspectInterruptedWave(input,uint64_t(size),j.rate,j.frames,!staged);
       if(!info.frames)throw std::runtime_error("No complete audio frames");
       auto target=folder.getChildFile("Track "+juce::String(stream.track+1).paddedLeft('0',2)+(stream.dry?" - DRY":" - WET")+" - RECOVERED.wav");juce::TemporaryFile temp(target);
-      {std::ofstream out(recoveryPath(temp.getFile()),std::ios::binary|std::ios::trunc);orion::salvageWave(input,out,info);out.close();if(!out||source.getSize()!=size)throw std::runtime_error("Source changed during recovery");}
+      {std::ofstream out(recoveryPath(temp.getFile()),std::ios::binary|std::ios::trunc);orion::salvageWave(input,out,info);out.close();if(!out||source.getSize()!=size||source.getLastModificationTime()!=modified)throw std::runtime_error("Source changed during recovery");}
       juce::WavAudioFormat format;auto verifyStream=temp.getFile().createInputStream();if(!verifyStream)throw std::runtime_error("Cannot reopen recovered WAV");std::unique_ptr<juce::AudioFormatReader> verify(format.createReaderFor(verifyStream.release(),true));if(!verify||verify->numChannels!=2||verify->sampleRate!=j.rate||uint64_t(verify->lengthInSamples)!=info.frames)throw std::runtime_error("Recovered WAV verification failed");verify.reset();
       if(target.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize recovered WAV");
-      ++recovered;shortest=std::min(shortest,info.frames);longest=std::max(longest,info.frames);report<<target.getFileName()<<" | "<<juce::String(double(info.frames)/j.rate,3)<<" s | "<<(info.frames==j.frames?"expected length":"partial")<<"\n";
+      ++recovered;shortest=std::min(shortest,info.frames);longest=std::max(longest,info.frames);report<<target.getFileName()<<" | "<<juce::String(double(info.frames)/j.rate,3)<<" s | "<<(info.frames==j.frames?"expected length":"partial")<<(staged?" | journal staging source":" | existing destination candidate; identity unverified")<<"\n";
      }catch(const std::exception& e){report<<"Track "<<stream.track+1<<(stream.dry?" DRY":" WET")<<": "<<juce::String(e.what())<<"\n";}}
     report<<"\nRecovered "<<recovered<<" / "<<int(j.streams.size())<<" streams. Original files and journal retained. Not committed to arrangement.\n";
     if(recovered)report<<"Duration range: "<<juce::String(double(shortest)/j.rate,3)<<" – "<<juce::String(double(longest)/j.rate,3)<<" s.\n";
-    auto reportFile=folder.getChildFile("Recovery report.txt");reportFile.replaceWithText(report);
+    auto reportFile=folder.getChildFile("Recovery report.txt");if(!reportFile.replaceWithText(report))report<<"\nWarning: recovery report could not be saved; original files retained.\n";
     safe->setInfo("Recovered "+juce::String(recovered)+" WAVs; inspect "+folder.getFullPathName());
     juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,"ORION recording recovery",report+"\n"+folder.getFullPathName());
    }catch(const std::exception& e){safe->setInfo("Recovery failed: "+juce::String(e.what()));}
@@ -1662,12 +1662,12 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  void finishPrint(){
   if(!printing)return;
   std::unique_ptr<PrintJob> job;
-  {const juce::ScopedTryLock l(lock);if(!l.isLocked()||!printing)return;if(printDropout.exchange(false))printing->failed=true;for(auto& t:printing->takes)if(t.wet->failed.load()||(t.dry&&t.dry->failed.load()))printing->failed=true;if(!printing->ready&&!printing->failed)return;printActive=false;job=std::move(printing);resetLocked();}
-  if(job->failed){setInfo("Print interrupted; no takes committed. Partial files retained. Use Recover WAVs.");return;}
+  {const juce::ScopedTryLock l(lock);if(!l.isLocked()||!printing)return;if(printDropout.exchange(false))printing->failed=true;for(auto& t:printing->takes)if(t.wet->failed.load()||(t.dry&&t.dry->failed.load()))printing->failed=true;if(!printing->ready&&!printing->failed)return;printActive=false;job=std::move(printing);try{resetLocked();}catch(...){job->failed=true;deviceGraphFault=true;transport=false;}}
+  if(job->failed){job->takes.clear();setInfo("Print interrupted; no takes committed. Staging files and journal retained. Use Recover WAVs.");return;}
   std::vector<juce::File> created;bool madeFolder=false;
   try{
    madeFolder=job->ownsFolder;for(auto& take:job->takes){take.wet->finalize(take.total,job->rate);if(take.dry)take.dry->finalize(take.dryProgress.total,job->rate);}
-   auto replacement=audioClips;orion::PrintSelection selected;for(auto& take:job->takes)selected.tracks[take.track]=true;
+   auto replacement=audioClips;std::array<bool,16> previousCommitted{};for(size_t i=0;i<channels.size();++i)previousCommitted[i]=channels[i].committed;orion::PrintSelection selected;for(auto& take:job->takes)selected.tracks[take.track]=true;
    orion::prepareTakeSelection(replacement,selected,job->review);
    auto batchId=job->takes.size()>1?juce::Uuid().toString().toStdString():std::string{};auto date=juce::Time::getCurrentTime().formatted("%Y-%m-%d %H:%M:%S").toStdString();
    replacement.reserve(replacement.size()+job->takes.size());
@@ -1676,8 +1676,8 @@ class Player final : public juce::Component, public juce::AudioSource, private j
     orion::AudioClip clip;clip.spec.track=take.track;clip.spec.path=take.file.getFullPathName().toStdString();clip.spec.length=take.total/job->rate;clip.spec.take=true;clip.spec.active=!job->review;clip.spec.batch=batchId;clip.spec.date=date;clip.spec.provenance=job->batchReamp?("Batch reamp: "+juce::File(juce::String(job->reampPaths[take.track])).getFileName().toStdString()).substr(0,1024):job->reampData?"Reamp: "+job->origin:"Performance print";if(take.dry)clip.spec.dryPath=take.dryFile.getFullPathName().toStdString();clip.diskRate=job->rate;clip.diskFrames=take.total;clip.validateSource();orion::validateClip(clip.spec,int(session.tracks.size()),session.bars*16,session.bpm);replacement.push_back(std::move(clip));
    }
    {const juce::ScopedLock l(lock);audioClips.swap(replacement);if(!job->review)for(auto& take:job->takes)channels[take.track].committed=true;
-    try{if(!job->review)rebuildLocked();}catch(...){audioClips.swap(replacement);for(auto& take:job->takes)channels[take.track].committed=false;try{rebuildLocked();}catch(...){}throw;}++clipRevision;}
-   job->ownsFolder=false;job->journalFile.deleteFile();appendSessionEvent(std::string(job->review?"Recorded for review: ":"Committed ")+std::to_string(job->takes.size())+" recording(s).");refreshMixer();setInfo(juce::String(job->review?"Archived for review; activate in Takes / comp: ":"Committed; originals retained: ")+juce::String(int(job->takes.size()))+" tracks. "+(madeFolder?job->folder.getFileName():job->takes.front().file.getFileName()));
+    try{if(!job->review)rebuildLocked();}catch(...){audioClips.swap(replacement);for(size_t i=0;i<channels.size();++i)channels[i].committed=previousCommitted[i];try{rebuildLocked();}catch(...){deviceGraphFault=true;transport=false;}throw;}++clipRevision;}
+   job->ownsFolder=false;bool journalRemoved=job->journalFile.deleteFile();appendSessionEvent(std::string(job->review?"Recorded for review: ":"Committed ")+std::to_string(job->takes.size())+" recording(s).");refreshMixer();setInfo(juce::String(job->review?"Archived for review; activate in Takes / comp: ":"Committed; originals retained: ")+juce::String(int(job->takes.size()))+" tracks. "+(madeFolder?job->folder.getFileName():job->takes.front().file.getFileName())+(journalRemoved?"":" | Warning: completed recovery journal could not be removed."));
    if(job->punch){try{createPunchComposite(job->punch->base,audioClips.size()-1,job->punch->range,job->folder.getChildFile("Punch composite.wav"));}catch(const std::exception& e){setInfo("Donor archived; punch assembly failed: "+juce::String(e.what()));}}
   }catch(const std::exception& e){setInfo("Print not committed; recordings retained for recovery: "+juce::String(e.what()));}
  }
