@@ -5,8 +5,18 @@ enum class TimelineEdit {Move,TrimStart,TrimEnd,Split,Duplicate,FadeIn,FadeOut,R
 struct TimelineFades {double in=0,out=0;FadeCurve inCurve=FadeCurve::Linear,outCurve=FadeCurve::Linear;};
 inline ClipSpec setTimelineFades(ClipSpec c,const TimelineFades& fades,int tracks,int steps,double bpm){if(c.take)throw std::runtime_error("Performance takes are protected; use Takes / comp");c.fadeIn=fades.in;c.fadeOut=fades.out;c.inCurve=fades.inCurve;c.outCurve=fades.outCurve;validateClip(c,tracks,steps,bpm);return c;}
 inline const char* timelineEditName(TimelineEdit e){switch(e){case TimelineEdit::Move:return "Move clip";case TimelineEdit::TrimStart:return "Trim start";case TimelineEdit::TrimEnd:return "Trim end";case TimelineEdit::Split:return "Split clip";case TimelineEdit::Duplicate:return "Duplicate clip";case TimelineEdit::FadeIn:return "Fade in";case TimelineEdit::FadeOut:return "Fade out";case TimelineEdit::Remove:return "Remove reference";case TimelineEdit::ClearFades:return "Clear fades";case TimelineEdit::Crossfade:return "Crossfade overlap";case TimelineEdit::SetFades:return "Set precision fades";default:return "Timeline edit";}}
-inline int snapTimelineStep(double step,int grid,int maxStep){if(grid<1||maxStep<0||!std::isfinite(step))throw std::runtime_error("Invalid timeline snap");return std::clamp(int(std::llround(std::clamp(step,0.,double(maxStep))/grid))*grid,0,maxStep);}
-template<class T> struct TimelineHistory {static constexpr size_t limit=32;std::vector<T> past,future;static void push(std::vector<T>& stack,T state){stack.push_back(std::move(state));if(stack.size()>limit)stack.erase(stack.begin());}void record(const T& current){push(past,current);future.clear();}T restore(const T& current,bool undo){auto& from=undo?past:future;auto& to=undo?future:past;if(from.empty())throw std::runtime_error(undo?"No earlier timeline edit":"No later timeline edit");T next=from.back();push(to,current);from.pop_back();return next;}};
+inline int snapTimelineStep(double step,int grid,int maxStep){if(grid<1||maxStep<0||!std::isfinite(step))throw std::runtime_error("Invalid timeline snap");return int(std::clamp<int64_t>(std::llround(std::clamp(step,0.,double(maxStep))/grid)*int64_t(grid),int64_t(0),int64_t(maxStep)));}
+template<class T> struct TimelineHistory {
+ static constexpr size_t limit=32;std::vector<T> past,future;
+ static void push(std::vector<T>& stack,T state){stack.push_back(std::move(state));if(stack.size()>limit)stack.erase(stack.begin());}
+ void record(const T& current){push(past,current);future.clear();}
+ T restore(const T& current,bool undo){auto& from=undo?past:future;auto& to=undo?future:past;if(from.empty())throw std::runtime_error(undo?"No earlier timeline edit":"No later timeline edit");T next=from.back();push(to,current);from.pop_back();return next;}
+ void swap(TimelineHistory& other)noexcept{past.swap(other.past);future.swap(other.future);}
+};
+// Prepare history and clip state privately; a throwing validation/reset leaves both unchanged.
+template<class T,class Validate,class Reset> void commitTimelineEdit(T& current,TimelineHistory<T>& history,T next,TimelineHistory<T> staged,Validate&& validate,Reset&& reset){
+ validate(next);reset();current.swap(next);history.swap(staged);
+}
 inline double clipEndStep(const ClipSpec& c,double bpm){return c.step+c.length*bpm/15.;}
 inline std::vector<ClipSpec> editTimelineClip(const ClipSpec& source,TimelineEdit edit,int step,int tracks,int steps,double bpm,double sourceSeconds=-1.){
  validateClip(source,tracks,steps,bpm);
@@ -77,7 +87,7 @@ inline TimelineViewRange timelineZoomAt(int total,int requestedSpan,double ancho
  int span=std::clamp(requestedSpan,1,total);int first=int(std::llround(std::clamp(anchor,0.,double(total))-std::clamp(fraction,0.,1.)*span));
  return {std::clamp(first,0,total-span),span};
 }
-inline int timelineNudge(int cursor,int direction,int grid,int total) {if(grid<1||total<0||cursor<0||cursor>total||(direction!=1&&direction!=-1))throw std::runtime_error("Invalid cursor nudge");return std::clamp(cursor+direction*grid,0,total);}
+inline int timelineNudge(int cursor,int direction,int grid,int total) {if(grid<1||total<0||cursor<0||cursor>total||(direction!=1&&direction!=-1))throw std::runtime_error("Invalid cursor nudge");return int(std::clamp<int64_t>(int64_t(cursor)+int64_t(direction)*grid,0,total));}
 inline int timelineRulerInterval(int span,int pixels){
  if(span<1||pixels<1)throw std::runtime_error("Invalid timeline ruler");
  for(int n:{1,2,4,8,16,32,64,128,256,512,1024,2048,4096,8192,16384,32768,65536})if(double(n)*pixels/span>=70.)return n;
