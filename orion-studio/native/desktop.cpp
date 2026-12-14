@@ -951,7 +951,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   auto file=slots[*selected];juce::TemporaryFile temp(file);
   orion::RecoveryManifest state{std::move(json),std::move(rack),juce::Time::getCurrentTime().formatted("%Y-%m-%d %H:%M:%S").toStdString(),identity.first,identity.second};
   {std::ofstream out(fsPath(temp.getFile()),std::ios::binary|std::ios::trunc);orion::writeRecovery(out,state);out.close();if(!out)throw std::runtime_error("Cannot write recovery snapshot");}
-  {std::ifstream in(fsPath(temp.getFile()),std::ios::binary);auto checked=orion::readRecovery(in);if(checked.projectKey!=state.projectKey||checked.sourceFile!=state.sourceFile||checked.date!=state.date||checked.composition!=state.composition||orion::writeRack(checked.rack)!=orion::writeRack(state.rack))throw std::runtime_error("Recovery verification failed");}
+  {std::ifstream in(fsPath(temp.getFile()),std::ios::binary);orion::verifyRecoveryReadback(in,state);}
   if(!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize recovery snapshot");
   lastRecoverySignature=signature;recoverySignatureKnown=true;if(manual)bridgeStatus("Recovery snapshot saved: "+file.getFileName()+" (local asset references; "+juce::String(int(protectedSlots))+" protected slots)");if(protectedSlots)setInfo("Recovery saved; damaged or unsafe slots preserved: "+juce::String(int(protectedSlots)));
  }
