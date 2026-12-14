@@ -390,4 +390,11 @@ B79–B82 have a composed renderer self-test using synthetic exact-delay process
 
 B89–B92 use nine tempo/output-rate combinations (113.5, 137 and 179 BPM; 44.1, 48 and 96 kHz) with a 32 kHz source. The absolute clip start now uses the first sample at or after the exact timeline position instead of rounding to nearest. Fractional-grid clips in older sessions can consequently move by up to one sample; source files and session metadata are unchanged.
 
-The B01–B92 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B93 | Zoom or scroll into a trimmed clip, or display a source shorter than the clip reference | Waveform uses actual visible source intersection and occupies only corresponding timeline pixels |
+| B94 | Replace or remove a previewed WAV while studio is idle | Invalidate cached timeline thumbnail when size or modification time changes; missing source preview disappears |
+| B95 | Load comp previews with more than 12 available takes | Prioritize base and donor and bound thumbnail count |
+| B96 | Request comp passage extending beyond actual source length | Reject rather than silently shorten requested range; tolerate only one-sample final arrangement rounding |
+| B97 | Interrupt export between linked comp channels or dry/wet versions | Preserve original takes and incomplete-output marker; do not add partially rendered batch to session |
+| B98 | Complete synchronized comp export | Verify PCM channel count, bit depth, sample rate and frame count before adding inactive clips; remove incomplete marker after commit |
+
+The B01–B98 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
