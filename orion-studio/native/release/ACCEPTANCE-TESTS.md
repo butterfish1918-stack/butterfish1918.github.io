@@ -412,4 +412,12 @@ B89–B92 use nine tempo/output-rate combinations (113.5, 137 and 179 BPM; 44.1,
 | B110 | Inject graph reset failure before native arrangement replacement | Stop playback; retain previous arrangement metadata; report graph fault |
 | B111 | Inject graph rebuild failure after native arrangement mutation begins | Retain original audio assets and block playback/saving until complete project reopened |
 
-The B01–B111 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B112 | Read/write stereo streaming queue across ring wrap | Bulk copies reproduce individual sample reads; publish only complete written spans |
+| B113 | Insufficient read-ahead for a resampled block | Reject before modifying destination mix or consuming cache |
+| B114 | Change clip revision while playback graph is stale | Stop playback instead of rebuilding clip index or using old stream references inside audio callback |
+| B115 | Decoder fails outside clip's audible interval | Do not stop playback solely for that inactive interval; report failure when its audio is required |
+| B116 | Reset or preparation throws while starting playback | Stop and contain fault; no uncontrolled exception escapes the playback start handler |
+
+B112–B113 have core regression fixtures. These changes reduce per-sample copying overhead, but do not establish measured CPU improvement, allocation-free third-party processing, or extended-session stability.
+
+The B01–B116 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
