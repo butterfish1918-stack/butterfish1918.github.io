@@ -11,6 +11,21 @@ struct InsertTiming {
  bool validEffect()const noexcept{return latency>=0&&latency<=maxCompensation&&inputs>=2&&inputs<=4&&outputs==2;}
  bool matches(const InsertTiming& current)const noexcept{return latency==current.latency&&inputs==current.inputs&&outputs==current.outputs&&current.validEffect();}
 };
+// Validate the packed bus convention used by the desktop renderer, not merely totals.
+struct BusTopology {
+ std::array<int,8> inputs{},outputs{};bool extraEnabled=false;
+ bool valid(bool instrument)const noexcept{
+  if(extraEnabled)return false;
+  for(int n:inputs)if(n<0||n>2)return false;
+  for(int n:outputs)if(n<0||n>2)return false;
+  if(instrument){for(int n:inputs)if(n!=0)return false;return outputs[0]==1||outputs[0]==2;}
+  if(inputs[0]!=2||outputs[0]!=2)return false;
+  for(size_t i=2;i<inputs.size();++i)if(inputs[i]!=0)return false;
+  for(size_t i=1;i<outputs.size();++i)if(outputs[i]!=0)return false;
+  return true;
+ }
+ bool matches(const BusTopology& current,bool instrument)const noexcept{return valid(instrument)&&current.valid(instrument)&&inputs==current.inputs&&outputs==current.outputs;}
+};
 struct LatencyPlan {
  std::array<int,16> instrument{},channel{},clipDelay{},channelDelay{};
  int tracks=0,maximum=0,master=0;
