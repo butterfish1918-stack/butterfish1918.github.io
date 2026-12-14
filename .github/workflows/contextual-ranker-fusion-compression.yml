@@ -55,14 +55,15 @@ jobs:
         run: python classical-preview/contextual-ranker-test/training/joint_sequence.py --train /tmp/ud-train.conllu --dev /tmp/ud-dev.conllu --export-dir /tmp/joint-export --report joint-training-report.json
       - name: Compare portable inference to PyTorch
         run: node classical-preview/contextual-ranker-test/training/test-joint-sidecar.mjs /tmp/joint-export/model.json /tmp/joint-export/fixtures.json joint-parity-report.json
+      - name: Export pinned normalization dependency
+        run: python classical-preview/contextual-ranker-test/training/export_normalization.py --export-dir /tmp/fusion-normalization
       - name: Compress strongest fused student and measure accuracy retention
         env:
           OPENBLAS_NUM_THREADS: '1'
           OMP_NUM_THREADS: '1'
-        run: python classical-preview/contextual-ranker-test/training/sense_fusion.py --cwn /tmp/cwn-train.parquet --ud-train /tmp/ud-train.conllu --model /tmp/joint-export/model.json --report sense-fusion-report.json --export-dir /tmp/fusion-export
+        run: python classical-preview/contextual-ranker-test/training/sense_fusion.py --cwn /tmp/cwn-train.parquet --ud-train /tmp/ud-train.conllu --model /tmp/joint-export/model.json --report sense-fusion-report.json --export-dir /tmp/fusion-export --normalization-file /tmp/fusion-normalization/normalization.json
       - name: Validate portable fused predictions
         run: |
-          python classical-preview/contextual-ranker-test/training/export_normalization.py --export-dir /tmp/fusion-normalization
           node classical-preview/contextual-ranker-test/training/test-fusion-sidecar.mjs /tmp/fusion-export/model.json /tmp/joint-export/model.json /tmp/fusion-normalization/normalization.json /tmp/fusion-export/fixtures.json fusion-parity-report.json
       - uses: actions/upload-artifact@v4
         with:
