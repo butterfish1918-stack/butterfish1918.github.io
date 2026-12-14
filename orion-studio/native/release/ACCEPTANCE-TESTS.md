@@ -376,4 +376,11 @@ B41–B44 are additionally covered by the scanner subprocess CTest target. The a
 
 B79–B82 have a composed renderer self-test using synthetic exact-delay processors and the production compensation, routing and print helpers. This is not an end-to-end JUCE graph test or measured VST3/USB latency.
 
-The B01–B82 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B83 | Inject processor reset failure during a timeline move, trim, split or crossfade | Keep clip inventory and undo/redo history unchanged; no source WAV is modified |
+| B84 | Undo or redo an edit whose newly referenced WAV is missing or has changed format/duration | Reject transaction without consuming undo/redo history |
+| B85 | Edit or remove an audio clip in the older numeric editor during playback, review, recall or full save | Reject before changing clip state |
+| B86 | Remove an individual active take in the numeric editor and inject a graph rebuild failure | Restore the previous clip inventory and committed-track flag; block audio if rollback graph also fails |
+| B87 | Validate clips with negative/nonfinite source offsets or nonpositive/nonfinite lengths | Reject before accessing samples |
+| B88 | Nudge or snap with extreme grid values | Clamp the result without signed integer overflow |
+
+The B01–B88 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
