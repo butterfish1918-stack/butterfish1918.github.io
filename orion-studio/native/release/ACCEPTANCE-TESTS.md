@@ -383,4 +383,11 @@ B79–B82 have a composed renderer self-test using synthetic exact-delay process
 | B87 | Validate clips with negative/nonfinite source offsets or nonpositive/nonfinite lengths | Reject before accessing samples |
 | B88 | Nudge or snap with extreme grid values | Clamp the result without signed integer overflow |
 
-The B01–B88 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B89 | Split a resampled clip at a fractional-sample grid boundary | Adjacent pieces use one shared half-open sample boundary; original samples and existing outer fades are reproduced within numerical tolerance |
+| B90 | Trim the start of a resampled clip without adding an edge fade | Remaining samples preserve the original source phase and end boundary |
+| B91 | Render split clips from memory and streamed read-ahead using irregular blocks | Outputs match sample by sample; no cache underruns in the fully supplied fixture |
+| B92 | Crossfade two constant-level sources on fractional grid boundaries | Complementary linear fades preserve constant summed level throughout overlap |
+
+B89–B92 use nine tempo/output-rate combinations (113.5, 137 and 179 BPM; 44.1, 48 and 96 kHz) with a 32 kHz source. The absolute clip start now uses the first sample at or after the exact timeline position instead of rounding to nearest. Fractional-grid clips in older sessions can consequently move by up to one sample; source files and session metadata are unchanged.
+
+The B01–B92 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
