@@ -104,6 +104,7 @@ def main():
     from opencc import OpenCC
     p=argparse.ArgumentParser()
     for k in ("cwn","ud-train","model","report"):p.add_argument("--"+k,required=True)
+    p.add_argument("--expanded-encoder",action="store_true")
     a=p.parse_args()
     rows,_=read_groups(a.cwn);train,dev=split_rows(rows)
     convert=lru_cache(maxsize=32768)(OpenCC("t2s").convert)
@@ -135,27 +136,37 @@ def main():
     initial=np.random.default_rng(0).normal(0,.1,size=(len(chars)+2,64)).astype(np.float32)
     initial[0]=0
     for c,x in zip(available,projection):initial[ids[c]]=x
-    tv,skips=encode(train2,tokenizer,encoder,torch,np)
+    # Keep the vocabulary and static table fixed to the original corpus in both conditions.
+    encoder_rows=train2+extra2 if a.expanded_encoder else train2
+    tv,skips=encode(encoder_rows,tokenizer,encoder,torch,np)
     del encoder,embeddings
-    targets=teacher_targets(train2,tv);del tv
+    targets=teacher_targets(encoder_rows,tv);del tv
     samples=input_rows(extra2,ids)
     def fusion(net,tv,dv):
-        return experiment(train2,dev2,extra2,table,tf,df,ef,tv,dv,predict(net,samples))
+        # Re-index augmented encoder representations before the downstream ablation.
+        # All variants keep original training support strata and the same development rows.
+        original={i:tv[i] for i in range(len(train2))}
+        additional=({i:tv[len(train2)+i] for i in range(len(extra2))}
+                    if a.expanded_encoder else predict(net,samples))
+        return experiment(train2,dev2,extra2,table,tf,df,ef,original,dv,additional)
     # Reproduce the verified v92 representation-only architecture first.
     # No assumption that the still-running v93 auxiliary objective is better.
-    result=run(train2,dev2,ids,initial,targets,evaluate_extra=fusion)
+    result=run(encoder_rows,dev2,ids,initial,targets,evaluate_extra=fusion)
     report={"format":"athenaeum-cwn-neural-grammar-fusion-research","schema":1,"teacher":MODEL,"revision":REVISION,
             "sourceHashes":{k:hashlib.sha256(Path(getattr(a,k)).read_bytes()).hexdigest() for k in ("cwn","ud_train","model")},
-            "train":len(train2),"development":len(dev2),"extra":len(extra2),"teacherTargets":len(targets),"teacherSkips":skips,
+            "train":len(train2),"development":len(dev2),"extra":len(extra2),"encoderTrainingRows":len(encoder_rows),
+            "expandedEncoder":a.expanded_encoder,"teacherTargets":len(targets),"teacherSkips":skips,
             "excludedOverlap":{"train":len(train)-len(train2),"development":len(dev)-len(dev2),"extra":len(extra)-len(extra2)},
             "dictionaryExcluded":excluded,"dictionaryRejected":rejected,"grammarDimensions":len(GRAMMAR_KEYS),
             "grammarAvailable":{"train":sum(bool(x) for x in tf),"development":sum(bool(x) for x in df),"extra":sum(bool(x) for x in ef)},
             **result,
-            "limitations":["Encoder and static table fitted to original training rows only; dictionary expansion affects downstream classifier",
+            "limitations":["Encoder vocabulary and static table remain original-training-only; expanded encoder learns screened dictionary contexts as well" if a.expanded_encoder else "Encoder and static table fitted to original training rows only; dictionary expansion affects downstream classifier",
                            "Predicted grammar from separate UD training source; exact script-normalized overlap screened, near duplicates not ruled out",
                            "Static-grammar control uses gold labels without prototype distillation, not the earlier distilled fusion reference",
                            "Supplied target spans; no gold POS in inference; no browser export",
                            "Development comparison, not independent test or production assertions"]}
+    if a.expanded_encoder:
+        report["limitations"].append("Same epochs and architecture as v94, but additional training rows imply additional optimization steps and changed residual PCA; downstream fusion comparisons retain original support strata")
     Path(a.report).write_text(json.dumps(report,ensure_ascii=False)+"\n",encoding="utf-8")
     print("CWN_NEURAL_FUSION "+json.dumps(report,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()
