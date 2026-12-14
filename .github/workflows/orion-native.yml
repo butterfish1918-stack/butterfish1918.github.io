@@ -44,8 +44,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S orion-studio/native -B build -DORION_DESKTOP=ON
-      - run: cmake --build build --config Release --target OrionDesktop orion-update-test orion-usability-test --parallel 2
-      - run: ctest --test-dir build -C Release -R "orion-update-transfer|orion-usability-fixtures" --output-on-failure --verbose
+      - run: cmake --build build --config Release --target OrionDesktop orion-update-test orion-usability-test orion-scan-process-test --parallel 2
+      - run: ctest --test-dir build -C Release -R "orion-update-transfer|orion-usability-fixtures|orion-scan-process-fixtures" --output-on-failure --verbose
       - uses: actions/upload-artifact@v4
         with:
           name: ORION-Native-Preview-Windows
@@ -80,8 +80,8 @@ jobs:
       - name: Compile ASIO backend and desktop
         run: cmake --build build --config Release --target OrionDesktop --parallel 2
       - name: Build and run desktop regression fixtures
-        run: cmake --build build --config Release --target orion-update-test orion-usability-test --parallel 2
-      - run: ctest --test-dir build -C Release -R "orion-update-transfer|orion-usability-fixtures" --output-on-failure --verbose
+        run: cmake --build build --config Release --target orion-update-test orion-usability-test orion-scan-process-test --parallel 2
+      - run: ctest --test-dir build -C Release -R "orion-update-transfer|orion-usability-fixtures|orion-scan-process-fixtures" --output-on-failure --verbose
 
   windows-preview-package:
     needs: [core, desktop-windows, desktop-integrated-windows]
