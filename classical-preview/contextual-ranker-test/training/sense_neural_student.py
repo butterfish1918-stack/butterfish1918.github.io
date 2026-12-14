@@ -170,7 +170,7 @@ def main():
     from sklearn.decomposition import PCA
     from huggingface_hub import snapshot_download
     from transformers import AutoTokenizer,AutoModel
-    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);p.add_argument("--multitask",action="store_true");a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);p.add_argument("--multitask",action="store_true");p.add_argument("--export-dir");a=p.parse_args()
     rows,_=read_groups(a.train);train,dev=split_rows(rows)
     torch.set_num_threads(4);torch.manual_seed(0)
     path=snapshot_download(MODEL,revision=REVISION,allow_patterns=["config.json","tokenizer.json","tokenizer_config.json","vocab.txt","special_tokens_map.json","model.safetensors"])
@@ -189,10 +189,14 @@ def main():
     tv,skips=encode(train,tokenizer,encoder,torch,np)
     del encoder
     targets=teacher_targets(train,tv);del tv
+    def export_callback(net,tv,dv):
+        from neural_context_export import export_context
+        export_context(net,ids,dev,a.export_dir)
+        return {"exported":True}
     report={"format":"athenaeum-cwn-neural-context-student-research","schema":1,"teacher":MODEL,"revision":REVISION,
             "sourceSha256":hashlib.sha256(Path(a.train).read_bytes()).hexdigest(),"train":len(train),"development":len(dev),
             "teacherTargets":len(targets),"teacherSkips":skips,"vocabulary":len(chars),"pretrainedCharacters":len(available),
-            "representationDimensions":DIM,**run(train,dev,ids,initial,targets),
+            "representationDimensions":DIM,**run(train,dev,ids,initial,targets,evaluate_extra=export_callback if a.export_dir else None),
             "limitations":["Teacher encodes training rows only; no development representations used in training or PCA",
                            "Teacher residuals centered per headword with training means, then shared PCA",
                            "Student learns contextual vectors, downstream classifiers fit supervised training senses; no claim of teacher parity",
