@@ -1,0 +1,42 @@
+name: Contextual ranker cross-inventory transfer
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - '.github/workflows/contextual-ranker-cross-inventory.yml'
+      - 'classical-preview/contextual-ranker-test/training/sense_cross_inventory.py'
+      - 'classical-preview/contextual-ranker-test/training/test_sense_cross_inventory.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cross-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install 'pyarrow==19.0.1' 'numpy==1.26.4' 'scikit-learn==1.6.1' 'opencc-python-reimplemented==0.1.7'
+          python -m pip check
+      - name: Validate cross-inventory supervision
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: python -m unittest -v test_sense_cross_inventory.py
+      - name: Acquire pinned semantic corpora
+        run: |
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
+          echo '3caba1d4e7960bb6756605010ff6a5c562c42014ad19959a839ca5f797e27ec4  /tmp/cwn-train.parquet' | sha256sum -c -
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 100000000 'https://huggingface.co/datasets/wyy209/MiCLS/resolve/dc4713c88a89d5c8c63d4ef104421047ffabb2b5/train.tsv' -o /tmp/micls-train.tsv
+          echo '8c0bf6bfcfb6ab51cf6d8702deae4d21e444edaca4cf705d5f2ddd49fa40608b  /tmp/micls-train.tsv' | sha256sum -c -
+      - name: Compare cross-inventory learning against CWN-only supervision
+        run: python classical-preview/contextual-ranker-test/training/sense_cross_inventory.py --cwn /tmp/cwn-train.parquet --micls /tmp/micls-train.tsv --report cross-inventory-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cross-inventory-report
+          path: cross-inventory-report.json
+          if-no-files-found: error
