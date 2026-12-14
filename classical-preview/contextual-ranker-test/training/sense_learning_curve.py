@@ -25,7 +25,17 @@ def support_bucket(counts,word,gold):
     n=counts[word].get(gold,0)
     return "unseen-sense" if n==0 else "1-4" if n<5 else "5-19" if n<20 else "20-99" if n<100 else "100+"
 
-def evaluate(train,dev):
+def sense_weights(labels,exponent,cap,np):
+    if not 0<=exponent<=1 or cap<1:raise ValueError("Invalid sense weighting")
+    counts=collections.Counter(labels)
+    if not labels:return np.array([],dtype=np.float64)
+    # Normalize by the per-headword mean count; cap extreme upweighting and
+    # preserve total sample mass, so regularization is comparable across variants.
+    mean=len(labels)/len(counts)
+    weights=np.array([min(cap,(mean/counts[g])**exponent) for g in labels],dtype=np.float64)
+    return weights/weights.mean()
+
+def evaluate(train,dev,exponent=0.,cap=4.):
     import numpy as np
     from sklearn.feature_extraction import DictVectorizer
     from sklearn.linear_model import LogisticRegression
@@ -47,7 +57,7 @@ def evaluate(train,dev):
         x=v.fit_transform([vector(word,r["text"]) for r in rows])
         z=v.transform([vector(word,r["text"]) for _,r in examples])
         if not x.shape[1]:continue
-        clf=LogisticRegression(C=4.,max_iter=400,solver="lbfgs",random_state=0).fit(x,labels)
+        clf=LogisticRegression(C=4.,max_iter=400,solver="lbfgs",random_state=0).fit(x,labels,sample_weight=sense_weights(labels,exponent,cap,np))
         for (i,_),p in zip(examples,clf.predict(z)):predictions[i]=str(p)
     strata={k:{"n":0,"correct":0} for k in BUCKETS}
     words=collections.defaultdict(lambda:{"n":0,"correct":0,"unseenGold":0,"train":0,"senses":0})
@@ -66,7 +76,7 @@ def evaluate(train,dev):
         s["errors"]=s["n"]-s["correct"]
     # Oracle ceiling only for classifiers restricted to observed training sense IDs.
     return {"train":len(train),"trainGroups":len({group_key(r) for r in train}),
-            "development":len(dev),"correct":correct,"covered":len(predictions),
+            "development":len(dev),"correct":correct,"covered":len(predictions),"weightExponent":exponent,"weightCap":cap,
             "accuracy":correct/len(dev),"unseenGold":missing,"inventoryCeiling":1-missing/len(dev),
             "seenSenseAccuracy":correct/(len(dev)-missing) if missing<len(dev) else None,
             "strata":strata,"perWord":[{"word":w,**s} for w,s in sorted(words.items())]}
