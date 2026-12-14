@@ -310,4 +310,9 @@ Native modal/window layout and third-party scanning remain subject to Windows de
 | B29 | Make discovery checkpoint storage unavailable during a scan | Stop with a checkpoint-specific error; count the unsaved bundle as failed and preserve the previous cache |
 | B30 | View a long error while recovery is pending or the library is read-only | Scroll the diagnostic text; gate explanation remains visible in component details; scanning/loading stay disabled until safe |
 
-The B01–B30 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI.
+| B31 | Attempt to unload during playback, count-in, review, scan, pending recording chooser or full save | Refuse without resetting the transport or removing the existing insert |
+| B32 | Inject a graph rebuild failure during unload | Restore the entire previous slot, including automation, wet setting and comparison state; report if graph recovery also fails |
+| B33 | Change the audio device or session/slot revision while asynchronous plugin creation is pending | Reject stale installation, leave previous insert intact and retain the prior library classification |
+| B34 | Existing processor throws during reset before a new component is probed | Report reset failure, retain prior classification and do not start component discovery |
+
+The B01–B34 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI.
