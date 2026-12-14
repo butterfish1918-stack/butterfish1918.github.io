@@ -363,4 +363,10 @@ B41–B44 are additionally covered by the scanner subprocess CTest target. The a
 | B72 | Read back checkpoint with different valid rack or source identity | Reject replacement checkpoint and retain prior snapshot |
 | B73 | Extract portable WAV whose readback does not match packaged bytes | Abort recall before replacing rack |
 
-The B01–B73 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B74 | Effect changes main/auxiliary bus topology without changing total channels | Refuse incompatible topology before processing; stop transport if it changes during playback |
+| B75 | Instrument enables an output bus beyond the first eight supported buses or an unexpected input | Reject unsupported topology; do not silently discard enabled outputs |
+| B76 | Instrument moves an enabled output between buses while preserving total channels | Stop playback and require routing recalculation |
+| B77 | Instrument or recording insert changes topology/latency during a print block | Stop the print before the affected dry/wet recording checkpoint; preserve earlier partial audio and journal |
+| B78 | Use normal stereo effects with disabled, mono or stereo first auxiliary input | Preserve supported packing and latency alignment; unsupported extra enabled auxiliary buses are rejected |
+
+The B01–B78 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
