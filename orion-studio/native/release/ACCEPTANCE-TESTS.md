@@ -420,4 +420,11 @@ B89–B92 use nine tempo/output-rate combinations (113.5, 137 and 179 BPM; 44.1,
 
 B112–B113 have core regression fixtures. These changes reduce per-sample copying overhead, but do not establish measured CPU improvement, allocation-free third-party processing, or extended-session stability.
 
-The B01–B116 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B117 | Stress 64 streaming caches with irregular producer and consumer blocks, starting at nonzero absolute positions | Exact stereo samples across three complete wraps per cache; all capacity reclaimed after draining |
+| B118 | Serialize/restore a 128-bar, 16-track arrangement containing 250,000 notes and 128 clip references three times | Exact serialized rack roundtrip and stable per-track clip index |
+| B119 | Restart the restored dense arrangement 48 times | Stopped output silent; deterministic first 512 samples after every restart |
+| B120 | Run the stress suite in CTest | Completion within the 120-second watchdog; report measured elapsed wall time without treating it as a real-time throughput guarantee |
+
+B117–B120 are implemented in `orion-render --stress-test` (CTest `orion-core-stress`). The 64 caches hold 64 MiB of PCM in total, excluding overhead, and the fixture transfers 25,174,592 stereo frames. The producer/consumer blocks alternate in a single thread; this does not establish concurrent correctness, physical disk throughput, long-duration real-time performance, or JUCE/plugin memory stability. Repeated rack recall here tests the serialized core rack, not opening a desktop project with live VST3 instances.
+
+The B01–B120 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
