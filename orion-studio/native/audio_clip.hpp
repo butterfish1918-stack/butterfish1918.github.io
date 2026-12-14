@@ -51,7 +51,7 @@ struct AudioClip {
  void archive(){if(!spec.take||spec.active)throw std::runtime_error("Only inactive takes may be archived");unloadToDisk();}
  void validateSource()const{
   double rate=audio?audio->rate:diskRate;uint64_t frames=audio?audio->left.size():diskFrames;
-  if((audio&&audio->left.size()!=audio->right.size())||!frames||!std::isfinite(rate)||rate<8000||rate>192000||spec.offset+spec.length>frames/rate+1e-8)throw std::runtime_error("Missing or invalid clip audio");
+  if((audio&&audio->left.size()!=audio->right.size())||!frames||!std::isfinite(rate)||rate<8000||rate>192000||!std::isfinite(spec.offset)||!std::isfinite(spec.length)||spec.offset<0||spec.length<=0||spec.offset+spec.length>frames/rate+1e-8)throw std::runtime_error("Missing or invalid clip audio");
  }
  void hydrate(std::shared_ptr<const AudioData> data){
   if(!data||data->left.empty()||data->left.size()!=data->right.size()||(diskFrames&&(data->left.size()!=diskFrames||data->rate!=diskRate)))throw std::runtime_error("Archived WAV format or length changed");
