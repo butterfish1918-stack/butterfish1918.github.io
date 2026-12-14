@@ -397,4 +397,12 @@ B89–B92 use nine tempo/output-rate combinations (113.5, 137 and 179 BPM; 44.1,
 | B97 | Interrupt export between linked comp channels or dry/wet versions | Preserve original takes and incomplete-output marker; do not add partially rendered batch to session |
 | B98 | Complete synchronized comp export | Verify PCM channel count, bit depth, sample rate and frame count before adding inactive clips; remove incomplete marker after commit |
 
-The B01–B98 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B99 | Overlapping and simultaneous same-pitch notes at fractional tempo, including last-bar notes | Deterministic retriggers, note-off before subsequent note-on, no scheduled notes held at arrangement end |
+| B100 | Throw from MIDI event sink or reject invalid timeline reload | Exception reaches host fault handling; first failed emission not consumed; invalid load preserves previous schedule |
+| B101 | Route identical sequence to native instrument and hardware MIDI channel 16 | Matching event frame and pitch; correct external channel; note release before MIDI Stop |
+| B102 | Receive sustain, sostenuto, soft pedal and channel-mode reset messages from connected input | Supported controls reach the selected live instrument; other unmapped CCs remain excluded |
+| B103 | Disconnect MIDI input during playback dependent on that input | Stop transport/reset local instruments, invalidate pending input commands; require explicit port reapply |
+| B104 | Stop a routed external instrument or use emergency panic | Release pedals, send All Notes Off and center pitch wheel on addressed channels; emergency panic additionally sends All Sound Off |
+| B105 | Pending external Start coincides with detected hardware synchronization failure | Fault handling takes precedence; do not restart in the same service cycle |
+
+The B01–B105 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
