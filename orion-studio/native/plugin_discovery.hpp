@@ -28,6 +28,21 @@ struct DiscoveryCache{
   return result;
  }
 };
+// Resolve the exact user-selected cached component without loading or probing a bundle.
+inline juce::PluginDescription cachedInstallDescription(const DiscoveryCache& cache,const juce::File& bundle,const juce::PluginDescription& selected,bool instrument){
+ if(!bundle.hasFileExtension("vst3")||selected.pluginFormatName!="VST3"||selected.fileOrIdentifier!=bundle.getFullPathName())throw std::runtime_error("Invalid selected VST3 component");
+ const juce::PluginDescription* match=nullptr;
+ for(const auto& d:cache.components)if(sameComponent(d,selected)&&d.version==selected.version){if(match)throw std::runtime_error("Ambiguous cached component; rescan bundle");match=&d;}
+ if(!match)throw std::runtime_error("Selected component is no longer in the library; rescan bundle");
+ if(match->isInstrument!=instrument)throw std::runtime_error("Component type does not match the selected insert");
+ if(cache.failure(*match).isNotEmpty())throw std::runtime_error("Component failed earlier; explicitly allow retry");
+ return *match;
+}
+inline bool installedComponentMatches(const juce::PluginDescription& expected,const juce::PluginDescription& actual){
+ return actual.uniqueId==expected.uniqueId&&actual.name==expected.name&&actual.manufacturerName==expected.manufacturerName&&actual.isInstrument==expected.isInstrument&&actual.pluginFormatName==expected.pluginFormatName
+ &&(actual.fileOrIdentifier.isEmpty()||actual.fileOrIdentifier==expected.fileOrIdentifier)
+ &&(expected.version.isEmpty()||actual.version==expected.version);
+}
 // Enumerate bundle paths only; never descend into VST3 bundles or linked directories.
 inline std::vector<juce::File> discoverBundlePaths(const juce::StringArray& roots,const std::shared_ptr<std::atomic<bool>>& cancelled={}){
  std::vector<juce::File> files;std::set<std::filesystem::path> seen;size_t visited=0;
