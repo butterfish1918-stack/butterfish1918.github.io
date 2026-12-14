@@ -369,4 +369,11 @@ B41–B44 are additionally covered by the scanner subprocess CTest target. The a
 | B77 | Instrument or recording insert changes topology/latency during a print block | Stop the print before the affected dry/wet recording checkpoint; preserve earlier partial audio and journal |
 | B78 | Use normal stereo effects with disabled, mono or stereo first auxiliary input | Preserve supported packing and latency alignment; unsupported extra enabled auxiliary buses are rejected |
 
-The B01–B78 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B79 | Run composed synthetic impulse fixture with 1-, 7-, 64-sample and irregular blocks | All impulses arrive at master exactly 48 samples after source; no extra samples or stereo discrepancies |
+| B80 | Compare dry and wet recording windows with distinct recording-chain delays | Both contain the original 128-sample duration, including source samples zero and 127; no shifted or missing impulses |
+| B81 | Feed aligned sidechain into second insert after a seven-sample first insert | Main and key impulses coincide at sample 28 relative to source, independent of block boundaries |
+| B82 | Combine two unequal-latency groups and direct committed-clip path | All paths meet at the same master sample with expected summed amplitude |
+
+B79–B82 have a composed renderer self-test using synthetic exact-delay processors and the production compensation, routing and print helpers. This is not an end-to-end JUCE graph test or measured VST3/USB latency.
+
+The B01–B82 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
