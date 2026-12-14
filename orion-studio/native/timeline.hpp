@@ -18,6 +18,15 @@ template<class T,class Validate,class Reset> void commitTimelineEdit(T& current,
  validate(next);reset();current.swap(next);history.swap(staged);
 }
 inline double clipEndStep(const ClipSpec& c,double bpm){return c.step+c.length*bpm/15.;}
+// Map the visible intersection to the original source, not a stretched thumbnail.
+struct WaveformWindow {double firstStep=0,lastStep=0,sourceFirst=0,sourceLast=0;bool visible()const noexcept{return lastStep>firstStep&&sourceLast>sourceFirst;}};
+inline WaveformWindow waveformWindow(const ClipSpec& c,double first,double last,double bpm,double sourceSeconds)noexcept{
+ if(!std::isfinite(first)||!std::isfinite(last)||!std::isfinite(bpm)||bpm<=0||!std::isfinite(sourceSeconds)||sourceSeconds<=0||!std::isfinite(c.offset)||c.offset<0||!std::isfinite(c.length)||c.length<=0||c.offset>=sourceSeconds)return {};
+ double duration=std::min(c.length,sourceSeconds-c.offset);
+ double a=std::max(first,double(c.step)),b=std::min(last,c.step+duration*bpm/15.);
+ if(b<=a)return {};
+ return {a,b,std::clamp(c.offset+(a-c.step)*15./bpm,c.offset,sourceSeconds),std::clamp(c.offset+(b-c.step)*15./bpm,c.offset,sourceSeconds)};
+}
 inline std::vector<ClipSpec> editTimelineClip(const ClipSpec& source,TimelineEdit edit,int step,int tracks,int steps,double bpm,double sourceSeconds=-1.){
  validateClip(source,tracks,steps,bpm);
  if(source.take)throw std::runtime_error("Performance takes are protected; use Takes / comp");
