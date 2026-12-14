@@ -1,0 +1,53 @@
+name: Contextual ranker portable neural context encoder
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - '.github/workflows/contextual-ranker-neural-context-export.yml'
+      - 'classical-preview/contextual-ranker-test/training/neural_context_export.py'
+      - 'classical-preview/contextual-ranker-test/training/neural-context-sidecar.mjs'
+      - 'classical-preview/contextual-ranker-test/training/test-neural-context-sidecar.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contextual-research:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'pyarrow==19.0.1' 'numpy==1.26.4' 'scikit-learn==1.6.1' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'safetensors==0.5.3'
+          python -m pip check
+      - name: Test contextual learning safeguards
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: |
+          python -m unittest -v test_sense_neural_student.py
+          node test-neural-context-sidecar.mjs
+      - name: Acquire pinned semantic corpus
+        run: |
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
+          echo '3caba1d4e7960bb6756605010ff6a5c562c42014ad19959a839ca5f797e27ec4  /tmp/cwn-train.parquet' | sha256sum -c -
+      - name: Evaluate compact neural context representations
+        run: python classical-preview/contextual-ranker-test/training/sense_neural_student.py --train /tmp/cwn-train.parquet --report neural-student-report.json --export-dir /tmp/neural-context-export
+      - name: Compare all contextual vectors against PyTorch
+        run: node classical-preview/contextual-ranker-test/training/test-neural-context-sidecar.mjs /tmp/neural-context-export/model.json /tmp/neural-context-export/fixtures.json neural-context-parity-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neural-context-export-reports
+          path: |
+            neural-student-report.json
+            /tmp/neural-context-export/export-report.json
+            neural-context-parity-report.json
+          if-no-files-found: error
