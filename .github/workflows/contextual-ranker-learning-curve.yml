@@ -1,0 +1,40 @@
+name: Contextual ranker corpus learning curve
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - '.github/workflows/contextual-ranker-learning-curve.yml'
+      - 'classical-preview/contextual-ranker-test/training/sense_learning_curve.py'
+      - 'classical-preview/contextual-ranker-test/training/test_sense_learning_curve.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  learning-curve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install 'pyarrow==19.0.1' 'numpy==1.26.4' 'scikit-learn==1.6.1'
+          python -m pip check
+      - name: Validate nested partition and support statistics
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: python -m unittest -v test_sense_learning_curve.py
+      - name: Acquire pinned semantic corpus
+        run: |
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
+          echo '3caba1d4e7960bb6756605010ff6a5c562c42014ad19959a839ca5f797e27ec4  /tmp/cwn-train.parquet' | sha256sum -c -
+      - name: Measure training-data scaling and rare-sense error concentration
+        run: python classical-preview/contextual-ranker-test/training/sense_learning_curve.py --train /tmp/cwn-train.parquet --report learning-curve-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: learning-curve-report
+          path: learning-curve-report.json
+          if-no-files-found: error
