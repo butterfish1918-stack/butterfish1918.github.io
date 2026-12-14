@@ -614,32 +614,34 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   };
   auto panel=new Panel(safe,revision,sessionRevision,target,selectedLayer()>=0);juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel);o.dialogTitle="ORION / VST3 component library";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;o.launchAsync();
  }
- void installPlugin(const juce::File& file,std::optional<juce::PluginDescription> wanted={}){
+ void installPlugin(const juce::File& file,const juce::PluginDescription& wanted){
   auto* target=selectedSlot();const bool isSynth=selectedLayer()>=0;if(!target||!loaded||recallBlocked()||saveHold()||transitionPrompt||scanActive||vinylPending||!updateIdle()){setInfo("Open a session and finish active studio work before loading a plugin.");return;}
   if(target->deferred){setInfo("Deferred plugin state preserved. Save a rack and reopen normally, or explicitly unload the placeholder before replacing it.");return;}
   if(!file.getFileName().endsWithIgnoreCase(".vst3")){setInfo("Select a trusted .vst3 file or bundle.");return;}
   if(!file.exists()){setInfo("VST3 file missing.");return;}
-  auto key=libraryKey(file);if(wanted&&pluginDiscovery.failure(*wanted).isNotEmpty()){setInfo("Component failed earlier; explicitly allow retry.");return;}auto* entry=library.find(key);auto prior=entry?entry->result:orion::PluginResult::Unknown;try{beginLibraryLoad(key);}catch(const std::exception& e){setInfo(juce::String(e.what()));return;}
-  try{const juce::ScopedLock l(lock);resetLocked();}catch(const std::exception& e){finishLibraryLoad(key,prior,"Studio reset failed before component probing");setInfo("Studio reset failed; plugin not loaded: "+juce::String(e.what()));return;}catch(...){finishLibraryLoad(key,prior,"Studio reset failed before component probing");setInfo("Studio reset failed; plugin not loaded.");return;}
-  juce::OwnedArray<juce::PluginDescription> found;
-  try{for(int i=0;i<formats.getNumFormats();i++){auto* fmt=formats.getFormat(i);if(fmt->getName()=="VST3")fmt->findAllTypesForFile(found,file.getFullPathName());}}catch(...){finishLibraryLoad(key,orion::PluginResult::Failed,"Component probe failed");setInfo("Component probe failed; previous slot retained.");return;}
-  juce::PluginDescription* match=nullptr;int matches=0;for(auto* item:found)if(wanted?orion::sameComponent(*item,*wanted):found.size()==1){match=item;++matches;}if(matches!=1){finishLibraryLoad(key,orion::PluginResult::Unknown,"Component identity missing or ambiguous; rescan bundle");setInfo("Component changed or ambiguous. Rescan and select exact component; previous slot retained.");return;}auto desc=*match;identifyLibraryPlugin(key,desc);if(desc.isInstrument!=isSynth){finishLibraryLoad(key,orion::PluginResult::Unknown,"Discovered; wrong type for selected slot");setInfo(isSynth?"Select a VST3 instrument for this slot.":"Select a VST3 effect for this slot.");return;}
+  juce::PluginDescription desc;try{desc=orion::cachedInstallDescription(pluginDiscovery,file,wanted,isSynth);}catch(const std::exception& e){setInfo(juce::String(e.what()));return;}
+  auto key=libraryKey(file);auto* entry=library.find(key);auto prior=entry?entry->result:orion::PluginResult::Unknown;try{beginLibraryLoad(key);}catch(const std::exception& e){setInfo(juce::String(e.what()));return;}
+  try{const juce::ScopedLock l(lock);resetLocked();}catch(const std::exception& e){finishLibraryLoad(key,prior,"Studio reset failed before plugin creation");setInfo("Studio reset failed; plugin not loaded: "+juce::String(e.what()));return;}catch(...){finishLibraryLoad(key,prior,"Studio reset failed before plugin creation");setInfo("Studio reset failed; plugin not loaded.");return;}
+  identifyLibraryPlugin(key,desc);
   double rate;int block;uint64_t deviceGeneration;{const juce::ScopedLock l(lock);rate=sampleRate;block=maxBlock;deviceGeneration=recordDeviceGeneration.load();}const auto sessionRevision=clipRevision,slotRevision=pluginRevision;loadingPlugin=true;refreshMixer();
   auto safe=juce::Component::SafePointer<Player>(this);
   try{formats.createPluginInstanceAsync(desc,rate,block,[safe,target,isSynth,desc,key,prior,deviceGeneration,sessionRevision,slotRevision](std::unique_ptr<juce::AudioPluginInstance> instance,const juce::String& error){
    if(!safe)return;safe->loadingPlugin=false;
-   if(!instance){safe->failComponent(key,desc,prior,error);safe->setInfo("VST3 load failed: "+error);safe->refreshMixer();return;}
-   juce::PluginDescription actual;instance->fillInPluginDescription(actual);if(actual.uniqueId!=desc.uniqueId||actual.name!=desc.name||actual.manufacturerName!=desc.manufacturerName||actual.isInstrument!=desc.isInstrument){safe->failComponent(key,desc,prior,"Loaded component identity differs");safe->setInfo("Component identity mismatch; previous slot retained.");safe->refreshMixer();return;}
    try{
     const juce::ScopedLock l(safe->lock);
     if(safe->recordDeviceGeneration.load()!=deviceGeneration||safe->clipRevision!=sessionRevision||safe->pluginRevision!=slotRevision||!safe->loaded||safe->recallBlocked()||safe->saveHold()||safe->transitionPrompt||safe->scanActive||safe->vinylPending||!safe->updateIdle()){safe->finishLibraryLoad(key,prior,"Studio state changed; installation cancelled without marking component failed");safe->setInfo("Studio or audio device changed while loading; retry when idle.");safe->refreshMixer();return;}
+    if(!instance)throw std::runtime_error("VST3 load failed: "+error.toStdString());
+    juce::PluginDescription actual;instance->fillInPluginDescription(actual);
+    if(!orion::installedComponentMatches(desc,actual))throw std::runtime_error("Loaded component identity or version differs; rescan the bundle");
     if(!safe->configurePlugin(*instance,isSynth))throw std::runtime_error("Unsupported plugin bus layout");
     Slot replacement;replacement.description=desc;replacement.instance=std::move(instance);replacement.ready=true;safe->editorWindow.reset();Slot old=std::move(*target);*target=std::move(replacement);
     try{safe->rebuildLocked();}catch(...){auto failed=std::move(*target);*target=std::move(old);try{safe->rebuildLocked();}catch(...){safe->transport=false;}if(failed.instance)failed.instance->releaseResources();throw;}
     ++safe->pluginRevision;if(old.instance){try{old.instance->releaseResources();}catch(...){/* Replacement already committed; old processor is discarded. */}}
    }catch(const std::exception& e){safe->failComponent(key,desc,prior,juce::String(e.what()));safe->setInfo("Plugin load failed; previous slot retained: "+juce::String(e.what()));safe->refreshMixer();return;}
-   safe->finishLibraryLoad(key,orion::PluginResult::Ready,"Loaded and prepared successfully");safe->refreshMixer();safe->setInfo("Plugin installed in its requested slot.");
+   catch(...){safe->failComponent(key,desc,prior,"Unknown processor exception");safe->setInfo("Plugin load failed; previous slot retained.");safe->refreshMixer();return;}
+   safe->finishLibraryLoad(key,orion::PluginResult::Ready,"Loaded and prepared successfully");safe->refreshMixer();safe->setInfo(safe->libraryWritable?"Plugin installed in its requested slot.":"Plugin installed, but recovery journal update failed: "+safe->libraryError);
   });}catch(const std::exception& e){loadingPlugin=false;failComponent(key,desc,prior,juce::String(e.what()));setInfo("Plugin instantiation failed; previous slot retained: "+juce::String(e.what()));refreshMixer();}
+  catch(...){loadingPlugin=false;failComponent(key,desc,prior,"Unknown instantiation exception");setInfo("Plugin instantiation failed; previous slot retained.");refreshMixer();}
  }
  void removePlugin(){
   auto* sl=selectedSlot();if(!sl||!loaded||recallBlocked()||saveHold()||transitionPrompt||scanActive||vinylPending||!updateIdle()){setInfo("Stop playback, recording, review, scanning and saving before unloading a plugin.");return;}
