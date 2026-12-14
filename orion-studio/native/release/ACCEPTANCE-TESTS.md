@@ -405,4 +405,11 @@ B89–B92 use nine tempo/output-rate combinations (113.5, 137 and 179 BPM; 44.1,
 | B104 | Stop a routed external instrument or use emergency panic | Release pedals, send All Notes Off and center pitch wheel on addressed channels; emergency panic additionally sends All Sound Off |
 | B105 | Pending external Start coincides with detected hardware synchronization failure | Fault handling takes precedence; do not restart in the same service cycle |
 
-The B01–B105 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B106 | Create invalid or duplicate notes through tracker, generator or phrase tools | Reject mutation, restore previous composition and preserve undo/redo history |
+| B107 | Attempt an edit with no changes or inject a mutation exception | No unnecessary history entry; failed edit restores original pattern |
+| B108 | Undo/redo a valid composition snapshot | Validate before consuming history; preserve exact note values and hydrate pattern accessors |
+| B109 | Send a new arrangement while recording chooser, archive work or project recall is pending | Reject conflicting operation |
+| B110 | Inject graph reset failure before native arrangement replacement | Stop playback; retain previous arrangement metadata; report graph fault |
+| B111 | Inject graph rebuild failure after native arrangement mutation begins | Retain original audio assets and block playback/saving until complete project reopened |
+
+The B01–B111 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
