@@ -29,20 +29,23 @@ inline int runScannerWorker(const juce::StringArray& args) noexcept {
  }catch(...){return 3;}
 }
 class BundleScanner {
- juce::ChildProcess process;juce::File directory,output;uint32_t started=0;bool launched=false;
+ juce::ChildProcess process;juce::File directory,output;uint32_t started=0;int timeoutMs=scanTimeoutMs;bool launched=false;
 public:
  const juce::File bundle;
- explicit BundleScanner(const juce::File& file):bundle(file){
+ explicit BundleScanner(const juce::File& file):BundleScanner(file,juce::File::getSpecialLocation(juce::File::currentExecutableFile),scanTimeoutMs){}
+ // Explicit executable and deadline allow deterministic process tests without exposing fixture modes in the studio.
+ BundleScanner(const juce::File& file,const juce::File& executable,int deadlineMs):timeoutMs(deadlineMs),bundle(file){
+  if(deadlineMs<1||deadlineMs>scanTimeoutMs||!executable.existsAsFile())throw std::runtime_error("Invalid isolated scanner configuration");
   directory=juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("orion-vst3-scan-"+juce::Uuid().toString());
   if(directory.exists()||!directory.createDirectory().wasOk())throw std::runtime_error("Cannot create isolated scan directory");output=directory.getChildFile("result.xml");
-  juce::StringArray args{juce::File::getSpecialLocation(juce::File::currentExecutableFile).getFullPathName(),"--orion-vst3-scan-worker",bundle.getFullPathName(),output.getFullPathName()};
+  juce::StringArray args{executable.getFullPathName(),"--orion-vst3-scan-worker",bundle.getFullPathName(),output.getFullPathName()};
   if(!process.start(args,0)){directory.deleteRecursively();throw std::runtime_error("Cannot start isolated VST3 scanner");}launched=true;started=juce::Time::getMillisecondCounter();
  }
  ~BundleScanner(){if(cancel())directory.deleteRecursively();}
  BundleScanner(const BundleScanner&)=delete;BundleScanner& operator=(const BundleScanner&)=delete;
  bool running(){return launched&&process.isRunning();}
- bool timedOut()const{return uint32_t(juce::Time::getMillisecondCounter()-started)>=scanTimeoutMs;}
- bool cancel(){if(!running())return true;return process.kill()&&!process.isRunning();}
+ bool timedOut()const{return uint32_t(juce::Time::getMillisecondCounter()-started)>=uint32_t(timeoutMs);}
+ bool cancel(){if(!running())return true;if(!process.kill())return !running();return process.waitForProcessToFinish(500)&&!running();}
  std::vector<juce::PluginDescription> result(){if(running())throw std::runtime_error("Scanner still running");if(process.getExitCode()!=0)throw std::runtime_error("Isolated VST3 scanner failed or crashed (exit "+std::to_string(process.getExitCode())+")");return readScanResult(output,bundle);}
 };
 }
