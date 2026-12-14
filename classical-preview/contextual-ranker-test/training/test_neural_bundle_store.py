@@ -9,7 +9,8 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 from test_neural_rank_browser import synthetic,MODULES
 
-FILES=(*MODULES,"neural-bundle-store.mjs")
+FILES=(*MODULES,"neural-bundle-store.mjs","neural-research-worker.mjs","neural-research-session.mjs",
+       "research-lookup.mjs","sequence-sidecar.mjs","static-sidecar.mjs")
 
 def main():
     with tempfile.TemporaryDirectory() as d:
@@ -84,7 +85,26 @@ self.addEventListener('fetch',e=>e.respondWith(caches.match(e.request).then(r=>r
                           if(bundle?.version!=='v2'||bundle.assertionsEnabled!==false)throw Error('Missing saved model');
                           const ranked=r.rankNeural(bundle.model,'行','𠀀<行>後。');
                           if(ranked.candidates[0].id!=='b'||ranked.assertion!==null)throw Error('Offline ranking failed');
-                          await s.removeNeuralBundle();
+                          const worker=new Worker('./neural-research-worker.mjs',{type:'module'});
+                          async function lookup(id){
+                            return new Promise((resolve,reject)=>{
+                              const timer=setTimeout(()=>reject(Error('Neural worker timeout')),15000);
+                              worker.onmessage=e=>{if(e.data.id===id){clearTimeout(timer);resolve(e.data);}};
+                              worker.onerror=e=>{clearTimeout(timer);reject(Error(e.message));};
+                              worker.postMessage({kind:'rank',id,text:'𠀀行後。',start:2,end:3});
+                            });
+                          }
+                          try{
+                            const response=await lookup(1);
+                            if(response.bundle?.version!=='v2'||response.result?.selection.start!==2||
+                                response.result?.semantic?.candidates[0]?.id!=='b'||response.assertion!==null)
+                              throw Error('Offline worker ranking failed');
+                            await s.removeNeuralBundle();
+                            worker.postMessage({kind:'invalidate'});
+                            const removed=await lookup(2);
+                            if(removed.bundle?.status!=='not-installed'||removed.result?.semantic!==null)
+                              throw Error('Worker invalidation failed');
+                          }finally{worker.terminate();}
                           if(await s.readNeuralBundle()!==null||localStorage.getItem('reader-note-control')!=='preserve')throw Error('Removal isolation failed');
                           return {version:bundle.version,top:ranked.candidates[0].id,byteLength:bundle.byteLength};
                         }""")
@@ -92,7 +112,7 @@ self.addEventListener('fetch',e=>e.respondWith(caches.match(e.request).then(r=>r
                         results.append({"engine":engine.name,"offlineNewPage":offline,"originUnavailable":True,
                                         "atomicReplacement":True,"incompatibleUpdateRejected":True,
                                         "malformedUpdateRejected":True,"cancelledUpdatePreserved":True,
-                                        "mutationSnapshot":True,"removalIsolation":True,**result})
+                                        "mutationSnapshot":True,"removalIsolation":True,"offlineWorkerInference":True,"workerInvalidation":True,**result})
                         print("Neural bundle lifecycle passed",engine.name,flush=True)
                     finally:ctx.close();browser.close()
         finally:server.shutdown();server.server_close();thread.join()
