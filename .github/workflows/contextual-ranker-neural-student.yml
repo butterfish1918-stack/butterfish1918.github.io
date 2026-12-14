@@ -12,7 +12,7 @@ permissions:
 jobs:
   contextual-research:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       OPENBLAS_NUM_THREADS: '1'
       OMP_NUM_THREADS: '1'
@@ -34,7 +34,7 @@ jobs:
           curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
           echo '3caba1d4e7960bb6756605010ff6a5c562c42014ad19959a839ca5f797e27ec4  /tmp/cwn-train.parquet' | sha256sum -c -
       - name: Evaluate compact neural context representations
-        run: python classical-preview/contextual-ranker-test/training/sense_neural_student.py --train /tmp/cwn-train.parquet --report neural-student-report.json
+        run: python classical-preview/contextual-ranker-test/training/sense_neural_student.py --train /tmp/cwn-train.parquet --report neural-student-report.json --multitask
       - uses: actions/upload-artifact@v4
         with:
           name: neural-student-report
