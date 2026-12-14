@@ -768,6 +768,59 @@ check(strictReject(finalized,3),"Unrelated length rejected for finalized candida
  Session stress;stress.bars=1;stress.bpm=120;for(int j=0;j<16;j++){Sound t;t.mode=Helio;stress.tracks.push_back(t);for(int k=0;k<3;k++)stress.notes.push_back({j,0,16,48+k*7,90,0});}e->load(stress,48000);e->start();auto begin=std::chrono::steady_clock::now();for(int k=0;k<375;k++)e->process(l.data(),r.data(),256);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();std::cout<<"48-voice 2-second render wall time "<<sec<<" s\nALL TESTS PASSED\n";
 }
 
+// Bounded deterministic stress fixtures. No JUCE, physical devices or real-time scheduling.
+static void stressTest(){
+ auto started=std::chrono::steady_clock::now();
+ constexpr size_t streams=64,capacity=131072,frames=capacity*3+137;
+ std::vector<std::unique_ptr<StereoReadAhead>> rings;
+ for(size_t i=0;i<streams;i++)rings.push_back(std::make_unique<StereoReadAhead>(capacity,1000000000ull+i*17));
+ std::array<float,4096> inL{},inR{},outL{},outR{};
+ auto sample=[](size_t stream,uint64_t f){return float(int((f+stream*31)%65521)-32760)/32768.f;};
+ // Alternate producer and consumer blocks. Every cache wraps at least three times.
+ for(size_t i=0;i<streams;i++){
+  auto& ring=*rings[i];const uint64_t origin=1000000000ull+i*17;size_t written=0,read=0,step=0;
+  while(read<frames){
+   const size_t wanted=std::min({size_t(4096),frames-written,ring.free()});
+   if(wanted){for(size_t k=0;k<wanted;k++){inL[k]=sample(i,written+k);inR[k]=-inL[k];}check(ring.write(inL.data(),inR.data(),wanted)==wanted,"Stress ring write count");written+=wanted;}
+   constexpr size_t blocks[]={1,7,511,2048,4096,127,997};
+   size_t n=std::min({blocks[step++%7],frames-read,written-read});
+   if(n){check(ring.readBlock(origin+read,outL.data(),outR.data(),n),"Stress ring published span");for(size_t k=0;k<n;k++)check(outL[k]==sample(i,read+k)&&outR[k]==-outL[k],"Stress ring stereo sample integrity");read+=n;ring.consumeBefore(origin+read);}
+  }
+  check(written==frames&&ring.free()==capacity&&ring.end()==origin+frames,"Stress ring exact completion");
+ }
+ const auto pcmBytes=streams*capacity*2*sizeof(float);
+ check(pcmBytes==64ull*1024*1024,"64 stream cache budget");
+ rings.clear();
+ std::cout<<"Streaming stress passed: "<<streams*frames<<" stereo frames, "<<pcmBytes/(1024*1024)<<" MiB PCM cache\\n";
+ // Maximum supported note count and arrangement length; distinct starts/pitches.
+ Session dense;dense.bars=128;dense.bpm=137;dense.tracks.resize(16);
+ for(auto& t:dense.tracks){t.mode=Sine;t.volume=.1f;}
+ dense.notes.reserve(250000);
+ for(int i=0;i<250000;i++)dense.notes.push_back({(i/8)%16,i/128,1,48+i%8,60+i%40,0});
+ validate(dense);auto text=sessionText(dense);std::istringstream input(text);auto recalled=readSession(input);
+ check(recalled.notes.size()==250000&&sessionText(recalled)==text,"Maximum arrangement roundtrip");
+ Rack rack;rack.session=recalled;
+ for(int i=0;i<16;i++){RackChannel channel;channel.id="stress-"+std::to_string(i);channel.name="Stress "+std::to_string(i);channel.placement=defaultPlacement(i);rack.channels.push_back(std::move(channel));}
+ for(size_t i=0;i<clipLimit;i++){ClipSpec c;c.path="fixture-"+std::to_string(i)+".wav";c.track=int(i%16);c.step=int((i/16)*16);c.length=.1;rack.clips.push_back(std::move(c));}
+ auto saved=writeRack(rack);
+ auto engine=std::make_unique<Engine>();std::array<float,512> left{},right{},referenceL{},referenceR{};
+ for(int cycle=0;cycle<3;cycle++){
+  auto restored=readRack(saved);check(restored.clips.size()==clipLimit&&writeRack(restored)==saved,"Repeated dense rack roundtrip");
+  ClipTrackIndex index;check(index.build(restored.clips.size(),[&](size_t k){return restored.clips[k].track;}),"Maximum clip index");
+  for(int t=0;t<16;t++)check(index.counts[t]==8&&index.indices[t][7]==size_t(t+112),"Stable maximum clip track order");
+  engine->load(std::move(restored.session),48000);engine->start();engine->process(left.data(),right.data(),512);
+  if(!cycle){referenceL=left;referenceR=right;check(std::any_of(left.begin(),left.end(),[](float v){return std::isfinite(v)&&v!=0;}),"Dense arrangement produces audio");}
+  check(left==referenceL&&right==referenceR,"Repeated recall produces identical first block");
+  for(int repeat=0;repeat<16;repeat++){
+   engine->stop();engine->process(left.data(),right.data(),512);
+   check(std::all_of(left.begin(),left.end(),[](float v){return v==0;})&&std::all_of(right.begin(),right.end(),[](float v){return v==0;}),"Repeated stop is silent");
+   engine->start();engine->process(left.data(),right.data(),512);check(left==referenceL&&right==referenceR,"Repeated start clears voice and scheduler state");
+  }
+ }
+ std::cout<<"Arrangement stress passed: 250000 notes, 16 tracks, 128 clips, 3 recalls, 48 stop/restart cycles\\n";
+ std::cout<<"STRESS TEST PASSED in "<<std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count()<<" seconds (unpaced core simulation)\\n";
+}
+
 static void workflowTest(const std::filesystem::path& base){
  namespace fs=std::filesystem;
  fs::create_directories(base);
@@ -801,4 +854,4 @@ static void workflowTest(const std::filesystem::path& base){
  std::cout<<"WORKFLOW TEST PASSED: "<<dir.u8string()<<"\n";
 }
 
-int main(int argc,char** argv){try{if(argc==3&&std::string(argv[1])=="--workflow-test"){workflowTest(std::filesystem::u8path(argv[2]));return 0;}if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
+int main(int argc,char** argv){try{if(argc==3&&std::string(argv[1])=="--workflow-test"){workflowTest(std::filesystem::u8path(argv[2]));return 0;}if(argc==2&&std::string(argv[1])=="--test"){selfTest();return 0;}if(argc==2&&std::string(argv[1])=="--stress-test"){stressTest();return 0;}if(argc!=3){std::cerr<<"Usage: orion-render input.orion-render output.wav\n";return 2;}std::ifstream in(argv[1]);check(bool(in),"Cannot open input");render(readSession(in),argv[2]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
