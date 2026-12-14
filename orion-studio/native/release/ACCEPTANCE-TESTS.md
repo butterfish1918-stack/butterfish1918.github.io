@@ -305,4 +305,9 @@ Native modal/window layout and third-party scanning remain subject to Windows de
 | B25 | Archive a pending recovery journal, with and without a conflicting destination | Preserve exact bytes; on failure retain gate and original report; never erase or overwrite an existing report |
 | B26 | Scan installed bundles with quarantined entries | Show separate processed, failed and skipped counts; resume may omit previously cached and blocked bundles before counting |
 
-The B01–B26 table is a manual/integration acceptance checklist, not a claim that all cases have been exercised in a running Windows GUI.
+| B27 | Scan a mixture of working, failed and quarantined VST3 bundles | Final counts distinguish processed, failed, skipped and not attempted; last failure remains readable and copyable after refreshing or filtering |
+| B28 | Cancel during folder enumeration, then during component discovery | Enumeration cancellation reports that no bundles were probed in that pass; discovery cancellation retains completed checkpoints and reports the remaining count |
+| B29 | Make discovery checkpoint storage unavailable during a scan | Stop with a checkpoint-specific error; count the unsaved bundle as failed and preserve the previous cache |
+| B30 | View a long error while recovery is pending or the library is read-only | Scroll the diagnostic text; gate explanation remains visible in component details; scanning/loading stay disabled until safe |
+
+The B01–B30 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI.
