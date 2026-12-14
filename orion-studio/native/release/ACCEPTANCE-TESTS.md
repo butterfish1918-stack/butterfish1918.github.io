@@ -355,4 +355,12 @@ B41–B44 are additionally covered by the scanner subprocess CTest target. The a
 | B65 | Restart with retained recording journals | Offer review or defer; no automatic recovery, import, deletion or overwrite |
 | B66 | Read legacy version-one performance print journal | Preserve backward-compatible multitrack recovery |
 
-The B01–B66 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B67 | Fail graph rebuild after rack replacement begins during portable project recall | Retain extracted WAVs; block playback, rack capture and full save until successful reopen; do not claim previous rack restored |
+| B68 | Fail project validation or asset extraction before rack mutation | Preserve previous rack; clean up only uncommitted extracted files |
+| B69 | Device restarts during staged plugin recall with unchanged nominal rate and block size | Reject stale staged rack before replacement |
+| B70 | Delay or reject composition acknowledgement after native rack replacement | Keep audio and saving blocked until successful acknowledgement or reopen |
+| B71 | Submit duplicate browser save request during an existing save-and-continue operation | Do not cancel or replace the active save |
+| B72 | Read back checkpoint with different valid rack or source identity | Reject replacement checkpoint and retain prior snapshot |
+| B73 | Extract portable WAV whose readback does not match packaged bytes | Abort recall before replacing rack |
+
+The B01–B73 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
