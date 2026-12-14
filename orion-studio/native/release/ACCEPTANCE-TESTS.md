@@ -322,4 +322,11 @@ Native modal/window layout and third-party scanning remain subject to Windows de
 | B39 | Simulate failure to launch the scanner process | Stop discovery with a launch error; retain the prior plugin classification |
 | B40 | Invoke scanner worker with invalid arguments | Exit nonzero without constructing Player or opening the studio |
 
-The B01–B40 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Worker isolation applies to library discovery only; live VST3 probing/instantiation and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B41 | Launch controlled scanner subprocess with valid output, abrupt nonzero exit, missing or malformed XML | Only the successful, valid result is accepted; subprocess failure does not terminate the test parent |
+| B42 | Worker writes valid XML but exits nonzero before normal completion | Discard the result; exit status takes precedence over output |
+| B43 | Run shortened-deadline sleeping fixture and immediate cancellation fixture | Terminate and confirm exit within bounded wait; do not accept output |
+| B44 | Launch desktop executable in invalid worker mode | Exact exit code 2; no studio window or project initialization |
+
+B41–B44 are additionally covered by the scanner subprocess CTest target. The abrupt-exit fixture is not a real third-party plugin crash; physical VST3 testing remains necessary.
+
+The B01–B44 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Worker isolation applies to library discovery only; live VST3 probing/instantiation and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
