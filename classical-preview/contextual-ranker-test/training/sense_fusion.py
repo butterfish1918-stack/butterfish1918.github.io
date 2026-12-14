@@ -89,8 +89,22 @@ def main():
     p=argparse.ArgumentParser()
     for k in ("cwn","ud-train","model","report"):p.add_argument("--"+k,required=True)
     p.add_argument("--export-dir")
+    p.add_argument("--normalization-file")
     a=p.parse_args();rows,_=read_groups(a.cwn);train,dev=split_rows(rows)
     convert=lru_cache(maxsize=32768)(OpenCC("t2s").convert)
+    normalization_hash=None
+    if a.export_dir:
+        if not a.normalization_file:raise ValueError("Exact normalization file required for fusion export")
+        raw=Path(a.normalization_file).read_bytes()
+        normalization_hash=hashlib.sha256(raw).hexdigest()
+        if normalization_hash!="b033f2e23acfc0a6de73c5045c0460ad3b3e931fc91d3c6c26c75ebf5e135871":raise ValueError("Unexpected normalization checkpoint")
+        table_raw=json.loads(raw)
+        normalization=dict(table_raw["pairs"])
+        # Check every source character against the original converter before using the exported table.
+        from export_normalization import accepted
+        chars={c for r in rows for c in r["text"]}
+        if any(normalization.get(c,c)!=accepted(c,convert(c)) for c in chars):raise ValueError("Normalization differs on corpus characters")
+        convert=lambda c:normalization.get(c,c)
     # Screen exact overlap in both original script and a script-normalized representation.
     def canon(s):return signature("".join(convert(c) for c in s))
     denied=ud_signatures(a.ud_train);normalized={canon(s) for s in denied}
@@ -126,10 +140,11 @@ def main():
             "limitations":["Matched development controls; no fresh independent evaluation","Supplied target spans; all grammatical features predicted","Traditional-to-simplified conversion used for grammar only; no dictionary mappings","BERT training teacher only; runtime export not included"]}
     if compression is not None:
         report["compression"]=finalize_static(compression,len(dev2),chars,q,scale,export_dir=a.export_dir,
-            fusion={"grammarScale":2.,"grammarKeys":list(GRAMMAR_KEYS),"jointSha256":report["sourceHashes"]["model"],"normalization":{"converter":"opencc-python-reimplemented","version":"0.1.7","configuration":"t2s"}})
+            fusion={"grammarScale":2.,"grammarKeys":list(GRAMMAR_KEYS),"jointSha256":report["sourceHashes"]["model"],"normalization":{"converter":"opencc-python-reimplemented","version":"0.1.7","configuration":"t2s","sha256":normalization_hash}})
         if len(fixtures)!=len(dev2):raise ValueError("Incomplete parity fixture coverage")
         (Path(a.export_dir)/"fixtures.json").write_text(json.dumps(fixtures,ensure_ascii=False),encoding="utf-8")
-        report["limitations"][-1]="BERT training teacher only; transient fusion export, no portable runtime yet"
+        report["normalizationSha256"]=normalization_hash
+        report["limitations"][-1]="BERT training teacher only; transient fusion export; no deployment"
     Path(a.report).write_text(json.dumps(report,ensure_ascii=False)+"\n",encoding="utf-8")
     print("SENSE_FUSION "+json.dumps(report,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()
