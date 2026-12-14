@@ -2341,7 +2341,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   juce::DialogWindow::LaunchOptions o;o.content.setOwned(panel.release());o.dialogTitle="ORION studio / session logbook";o.dialogBackgroundColour=juce::Colour(0xff181e1c);o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=false;o.launchAsync();
  }
  void renderCompRecipe(size_t base,const std::vector<orion::CompPassage>& recipe,const juce::File& parent,bool dry=false){
-  if(!mixEditable()||!parent.isDirectory())throw std::runtime_error("Stop recording and choose an existing folder");
+  if(!mixEditable()||saveHold()||!parent.isDirectory())throw std::runtime_error("Stop recording, plugin work or saving and choose an existing folder");
   auto specs=clipSpecs();auto members=orion::takeMembers(specs,base);auto rate=audioClips.at(base).diskRate;auto frames=audioClips.at(base).diskFrames;
   orion::validateCompRecipe(recipe,specs,base,session.bars*16,session.bpm,rate,frames);if(dry)orion::validateDryComp(specs,base,recipe);
   if(members.size()>orion::clipLimit-audioClips.size())throw std::runtime_error("Not enough clip capacity");
@@ -2353,6 +2353,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   auto free=parent.getBytesFreeOnVolume();if(free>=0&&uint64_t(free)<members.size()*(dry?2:1)*(frames*6+4096))throw std::runtime_error("Insufficient disk space");
   {const juce::ScopedLock l(lock);resetLocked();}
   auto folder=parent.getChildFile("ORION Comp "+juce::Uuid().toString().substring(0,12));if(folder.exists()||!folder.createDirectory().wasOk())throw std::runtime_error("Cannot create comp folder");
+  auto pending=folder.getChildFile("INCOMPLETE COMP.txt");if(!pending.replaceWithText("Comp export is incomplete or has not been added to the session. Original take files are unchanged.\n"))throw std::runtime_error("Cannot write comp status marker");
   std::vector<orion::AudioClip> staged;staged.reserve(members.size());auto batch=members.size()>1?juce::Uuid().toString().toStdString():std::string{};
   std::string notes="Base "+std::to_string(base+1)+"; ";for(auto& p:recipe)notes+="take "+std::to_string(p.donor+1)+" steps "+std::to_string(p.range.firstStep)+"-"+std::to_string(p.range.lastStep)+" fade "+std::to_string(p.range.fade)+"s; ";
   auto recipeBytes=orion::writeCompDocument({base,recipe,dry},specs,session.bars*16,session.bpm);auto recipeFile=folder.getChildFile("Source recipe.orion-comp");if(!recipeFile.replaceWithData(recipeBytes.data(),recipeBytes.size()))throw std::runtime_error("Cannot save source recipe");
@@ -2366,13 +2367,13 @@ class Player final : public juce::Component, public juce::AudioSource, private j
    for(uint64_t pos=0;pos<frames;){int n=int(std::min<uint64_t>(8192,frames-pos));if(!ar->read(&a,0,n,juce::int64(pos),true,true))throw std::runtime_error("Base WAV read failed");
     for(size_t j=0;j<windows.size();j++){auto w=windows[j];if(pos>=w.last||pos+uint64_t(n)<=w.first)continue;if(!dr[j]->read(&b,0,n,juce::int64(pos),true,true))throw std::runtime_error("Donor WAV read failed");orion::blendPunchBlock(a.getWritePointer(0),a.getWritePointer(1),b.getReadPointer(0),b.getReadPointer(1),n,pos,w);}
     if(!writer->writeFromAudioSampleBuffer(a,0,n))throw std::runtime_error("Comp WAV write failed");pos+=uint64_t(n);}
-   writer.reset();auto verified=std::unique_ptr<juce::AudioFormatReader>(format.createReaderFor(temp.getFile().createInputStream().release(),true));if(!verified||verified->sampleRate!=rate||uint64_t(verified->lengthInSamples)!=frames||verified->numChannels!=2)throw std::runtime_error("Comp output verification failed");verified.reset();if(file.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize comp WAV");
+   writer.reset();auto verified=std::unique_ptr<juce::AudioFormatReader>(format.createReaderFor(temp.getFile().createInputStream().release(),true));if(!verified||verified->sampleRate!=rate||uint64_t(verified->lengthInSamples)!=frames||verified->numChannels!=2||verified->bitsPerSample!=24)throw std::runtime_error("Comp output verification failed");verified.reset();if(file.exists()||!temp.overwriteTargetFileWithTemporary())throw std::runtime_error("Cannot finalize comp WAV");
    return file;};
    auto file=renderVersion(false);juce::File dryFile;if(dry)dryFile=renderVersion(true);
    auto clip=audioClips[m.second];clip.audio.reset();clip.spec.path=file.getFullPathName().toStdString();clip.spec.active=false;clip.spec.batch=batch;clip.spec.dryPath=dry?dryFile.getFullPathName().toStdString():std::string{};clip.spec.rating=0;clip.spec.date=juce::Time::getCurrentTime().formatted("%Y-%m-%d %H:%M:%S").toStdString();clip.spec.provenance=std::string(dry?"Parallel dry/wet comp: ":"Graphical comp: ")+std::to_string(recipe.size())+" passages";clip.spec.comment=notes.substr(0,1024);clip.validateSource();orion::validateClip(clip.spec,int(session.tracks.size()),session.bars*16,session.bpm);staged.push_back(std::move(clip));
   }
   auto next=audioClips;for(auto& clip:staged)next.push_back(std::move(clip));
-  {const juce::ScopedLock l(lock);audioClips.swap(next);++clipRevision;}appendSessionEvent("Archived graphical comp: "+std::to_string(members.size())+" channels, "+std::to_string(recipe.size())+" passages.");setInfo("Comp archived for review; activate in Takes / comp. Original takes unchanged.");
+  {const juce::ScopedLock l(lock);audioClips.swap(next);++clipRevision;}bool markerRemoved=pending.deleteFile();appendSessionEvent("Archived graphical comp: "+std::to_string(members.size())+" channels, "+std::to_string(recipe.size())+" passages.");setInfo(markerRemoved?"Comp archived for review; activate in Takes / comp. Original takes unchanged.":"Comp archived for review; status marker could not be removed. Original takes unchanged.");
  }
  void startTakeReview(size_t index,int first,int last,bool dry=false){
   if(!mixEditable()||!audioReady()||index>=audioClips.size())throw std::runtime_error("Take or audio device unavailable, or recording active");
@@ -2813,7 +2814,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   if(!mixEditable()){setInfo("Stop recording or plugin loading first.");return;}
   {const juce::ScopedLock l(lock);resetLocked();}
   auto safe=juce::Component::SafePointer<Player>(this);auto rev=clipRevision;auto pr=pluginRevision;
-  auto valid=[safe,rev,pr]{return safe&&safe->mixEditable()&&safe->clipRevision==rev&&safe->pluginRevision==pr;};
+  auto valid=[safe,rev,pr]{return safe&&safe->mixEditable()&&!safe->saveHold()&&safe->clipRevision==rev&&safe->pluginRevision==pr;};
   auto panel=std::make_unique<TakeCompPanel>(clipSpecs(),chosenTrack,session.bars*16,session.bpm,[safe,valid](size_t base,std::vector<orion::CompPassage> recipe,bool dry){
    if(!valid())throw std::runtime_error("Session changed; reopen comp editor");auto& c=safe->audioClips.at(base);orion::validateCompRecipe(recipe,safe->clipSpecs(),base,safe->session.bars*16,safe->session.bpm,c.diskRate,c.diskFrames);
    safe->chooser=std::make_unique<juce::FileChooser>("Choose folder for new comp take(s)",juce::File::getSpecialLocation(juce::File::userMusicDirectory),"");
