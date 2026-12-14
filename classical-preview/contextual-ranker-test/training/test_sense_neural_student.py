@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 import torch
-from sense_neural_student import input_rows,batch_inputs,ContextStudent,teacher_targets,classify
+from sense_neural_student import input_rows,batch_inputs,ContextStudent,teacher_targets,classify,sense_supervision,masked_sense_loss
 
 class NeuralStudentTests(unittest.TestCase):
     def test_exact_target_regions_and_padding(self):
@@ -22,6 +22,20 @@ class NeuralStudentTests(unittest.TestCase):
         self.assertEqual(set(result),set(vectors))
         np.testing.assert_allclose(result[0],-result[1],atol=1e-6)
         np.testing.assert_allclose(result[2],-result[3],atol=1e-6)
+    def test_masked_headword_supervision(self):
+        rows=[{"word":"行","gold":"a"},{"word":"行","gold":"b"},{"word":"走","gold":"a"}]
+        classes,allowed,labels,groups=sense_supervision(rows)
+        self.assertEqual(len(classes),3)
+        mask=allowed[groups]
+        logits=torch.zeros((3,3),requires_grad=True)
+        changed=torch.where(mask,logits,torch.full_like(logits,10000.))
+        loss=masked_sense_loss(changed,mask,labels)
+        self.assertAlmostEqual(float(loss),2*np.log(2)/3,places=6)
+        loss.backward()
+        self.assertTrue(torch.isfinite(logits.grad).all())
+        self.assertTrue((logits.grad[~mask]==0).all())
+        with self.assertRaises(ValueError):
+            masked_sense_loss(logits,mask,torch.tensor([2,0,2]))
     def test_unseen_sense_stays_in_denominator(self):
         train=[{"word":"行","text":"甲<行>乙","gold":"a"},{"word":"行","text":"丙<行>丁","gold":"b"}]
         dev=[{"word":"行","text":"甲<行>乙","gold":"a"},{"word":"行","text":"甲<行>丙","gold":"c"}]
