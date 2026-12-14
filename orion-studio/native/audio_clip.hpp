@@ -15,6 +15,19 @@ struct ClipSpec {
  int track=0,step=0;std::string path;double offset=0,length=1,fadeIn=0,fadeOut=0;float gain=1;bool take=false;bool active=true;std::string batch,date,comment;int rating=0;std::string dryPath,provenance;FadeCurve inCurve=FadeCurve::Linear,outCurve=FadeCurve::Linear;
 };
 inline float clipEnvelope(const ClipSpec& c,double t) noexcept {float env=c.gain;if(c.fadeIn>0)env*=float(fadeWeight(t/c.fadeIn,c.inCurve));if(c.fadeOut>0)env*=float(fadeWeight((c.length-t)/c.fadeOut,c.outCurve));return env;}
+// Use a single absolute half-open sample window, rather than independently
+// rounding the start and duration. Adjacent clips then share one boundary.
+// The tiny tolerance absorbs floating-point error near exact integer samples.
+struct ClipSampleWindow {
+ double origin=0,rate=0;uint64_t first=0,last=0;
+ double seconds(uint64_t frame)const noexcept{return std::max(0.,(double(frame)-origin)/rate);}
+};
+inline ClipSampleWindow clipSampleWindow(const ClipSpec& c,double rate,double bpm) noexcept{
+ if(!std::isfinite(rate)||rate<8000||rate>192000||!std::isfinite(bpm)||bpm<30||bpm>300||c.step<0||c.step>65536||!std::isfinite(c.length)||c.length<=0||c.length>600)return {};
+ double origin=double(c.step)*15./bpm*rate,end=origin+c.length*rate;
+ auto boundary=[](double x){return uint64_t(std::max(0.,std::ceil(x-1e-6)));};
+ return {origin,rate,boundary(origin),boundary(end)};
+}
 constexpr size_t audioAssetLimit=clipLimit*2;
 template<class R,class F> void forEachAsset(R& rack,F&& fn){for(auto& c:rack.clips){fn(c.path);if(!c.dryPath.empty())fn(c.dryPath);}}
 inline void validateClip(const ClipSpec& c,int tracks,int steps,double bpm){
@@ -59,10 +72,9 @@ struct AudioClip {
  }
  void mix(float* l,float* r,int n,uint64_t frame,double rate,double bpm)const noexcept{
   if(!audio||audio->left.empty()||n<=0)return;
-  auto start=uint64_t(std::llround(spec.step*15.0/bpm*rate));
-  auto count=uint64_t(std::ceil(spec.length*rate));auto end=start+count;
-  auto a=std::max(frame,start),b=std::min(frame+uint64_t(n),end);if(a>=b)return;
-  for(uint64_t f=a;f<b;f++){double t=double(f-start)/rate;if(t>=spec.length)break;double p=(spec.offset+t)*audio->rate;size_t i=size_t(p);if(i>=audio->left.size())break;size_t j=std::min(i+1,audio->left.size()-1);float frac=float(p-i),env=clipEnvelope(spec,t);
+  auto window=clipSampleWindow(spec,rate,bpm);
+  auto a=std::max(frame,window.first),b=std::min(frame+uint64_t(n),window.last);if(a>=b)return;
+  for(uint64_t f=a;f<b;f++){double t=window.seconds(f);double p=(spec.offset+t)*audio->rate;size_t i=size_t(p);if(i>=audio->left.size())break;size_t j=std::min(i+1,audio->left.size()-1);float frac=float(p-i),env=clipEnvelope(spec,t);
    auto interpolate=[&](const std::vector<float>& x){float v=x[i]+(x[j]-x[i])*frac;return std::isfinite(v)?v*env:0.f;};
    l[f-frame]+=interpolate(audio->left);r[f-frame]+=interpolate(audio->right);}
  }
