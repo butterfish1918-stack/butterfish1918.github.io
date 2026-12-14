@@ -1,5 +1,6 @@
 import unittest
-from sense_example_expansion import expand_examples,experiment
+from sense_example_expansion import expand_examples,experiment,combined_weights
+import numpy as np
 from sense_learn import signature
 
 class ExampleExpansionTests(unittest.TestCase):
@@ -20,6 +21,18 @@ class ExampleExpansionTests(unittest.TestCase):
         extra,rejected=expand_examples(profiles,rows,lambda s:signature(s.replace("銀","银")))
         self.assertEqual(extra,[])
         self.assertEqual(rejected["corpusOverlap"],1)
+    def test_combined_weights(self):
+        labels=["a"]*12+["b"]*2+["c"]
+        for exponent in (0.,.5,1.):
+            w=combined_weights(labels,14,.25,exponent,np)
+            self.assertAlmostEqual(float(w.sum()),14.25)
+            self.assertTrue(np.all(w>0))
+            if exponent==0:np.testing.assert_allclose(w,[1.]*14+[.25])
+        full=combined_weights(labels,15,1.,1.,np)
+        self.assertGreater(full[-1],full[0])
+        from sense_learning_curve import sense_weights
+        np.testing.assert_allclose(full,sense_weights(labels,1.,4.,np))
+        with self.assertRaises(ValueError):combined_weights(labels,16,.25,1.,np)
     def test_expansion_ceiling(self):
         train=[{"word":"行","text":"甲<行>乙","gold":"a"}]
         dev=[{"word":"行","text":"丁<行>戊","gold":"b"}]
