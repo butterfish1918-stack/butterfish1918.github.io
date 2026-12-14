@@ -340,4 +340,11 @@ B41–B44 are additionally covered by the scanner subprocess CTest target. The a
 | B52 | Change audio device while recording chooser or archive work is active | Refuse conflicting device-settings operation |
 | B53 | Return to a supported device format after a previous graph-preparation failure | Only successful preparation and approved route permit audio; no automatic transport restart |
 
-The B01–B53 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B54 | Reset throws after multitrack print completion | Abort commit; close writers and retain staged audio and journal |
+| B55 | Graph rebuild fails during print activation | Restore prior clip inventory and all committed-track flags |
+| B56 | Recover a finalized destination with invalid RIFF size, wrong frame count or stale data header | Reject rather than interpret unrelated trailing bytes as audio |
+| B57 | Recover a missing staging file with an exact-length finalized destination | Copy only; report explicitly that destination identity is unverified |
+| B58 | Recovery source changes during copy or is a symbolic link | Refuse that stream and retain the original |
+| B59 | Completed recording journal cannot be deleted | Report remaining journal without treating successful audio commit as failed |
+
+The B01–B59 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
