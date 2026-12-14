@@ -1,0 +1,40 @@
+name: Contextual ranker near-duplicate leakage audit
+on:
+  push:
+    branches: ["feature/contextual-ranker-pilot"]
+    paths:
+      - '.github/workflows/contextual-ranker-overlap-audit.yml'
+      - 'classical-preview/contextual-ranker-test/training/sense_overlap_audit.py'
+      - 'classical-preview/contextual-ranker-test/training/test_sense_overlap_audit.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  example-expansion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install 'pyarrow==19.0.1' 'numpy==1.26.4' 'scikit-learn==1.6.1' 'opencc-python-reimplemented==0.1.7' 'rapidfuzz==3.12.2'
+          python -m pip check
+      - name: Validate overlap screening
+        working-directory: classical-preview/contextual-ranker-test/training
+        run: python -m unittest -v test_sense_overlap_audit.py
+      - name: Acquire pinned semantic corpus
+        run: |
+          curl --fail --location --retry 3 --max-time 180 --max-filesize 40000000 'https://huggingface.co/datasets/lopentu/Chinese-Wordnet-SemCor/resolve/65d08163152c87d707feefaade195d71f751d9b1/data/train-00000-of-00001.parquet' -o /tmp/cwn-train.parquet
+          echo '3caba1d4e7960bb6756605010ff6a5c562c42014ad19959a839ca5f797e27ec4  /tmp/cwn-train.parquet' | sha256sum -c -
+      - name: Compare matched lexical controls before and after near-duplicate screening
+        run: python classical-preview/contextual-ranker-test/training/sense_overlap_audit.py --train /tmp/cwn-train.parquet --report overlap-audit-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: overlap-audit-report
+          path: overlap-audit-report.json
+          if-no-files-found: error
