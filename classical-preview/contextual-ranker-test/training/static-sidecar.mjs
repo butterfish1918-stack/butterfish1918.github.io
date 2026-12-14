@@ -4,7 +4,7 @@ const DIM=32, SIZE=198, WINDOWS=[3,8,24];
 const validString=(s,n)=>typeof s==='string'&&s.length>0&&[...s].length<=n;
 export function loadStatic(data,{grammarKeys=null}={}){
  const fusion=grammarKeys!==null;
- if(fusion&&(!Array.isArray(grammarKeys)||grammarKeys.length!==87||JSON.stringify(data?.grammarKeys)!==JSON.stringify(grammarKeys)||data?.grammarScale!==2||!(/^[a-f0-9]{64}$/).test(data?.jointSha256)||data?.normalization?.converter!=='opencc-python-reimplemented'||data.normalization.version!=='0.1.7'||data.normalization.configuration!=='t2s'))throw Error('Invalid fusion dependencies');
+ if(fusion&&(!Array.isArray(grammarKeys)||grammarKeys.length!==87||JSON.stringify(data?.grammarKeys)!==JSON.stringify(grammarKeys)||data?.grammarScale!==2||!(/^[a-f0-9]{64}$/).test(data?.jointSha256)||data?.normalization?.converter!=='opencc-python-reimplemented'||data.normalization.version!=='0.1.7'||data.normalization.configuration!=='t2s'||!(/^[a-f0-9]{64}$/).test(data.normalization.sha256)))throw Error('Invalid fusion dependencies');
  if(data?.format!==(fusion?'athenaeum-fusion-student-research':'athenaeum-static-student-research')||data.schema!==1||data.inventory!=='CWN 2.0'||data.assertionsEnabled!==false||![256,1024,4096].includes(data.lexicalCap)||data.teacherMix!==.25||data.denseScale!==1||JSON.stringify(data.windows)!==JSON.stringify(WINDOWS))throw Error('Invalid static sidecar');
  const t=data.table;
  if(!t||t.dimensions!==DIM||!Number.isFinite(t.scale)||t.scale<=0||t.scale>10||!Array.isArray(t.characters)||t.characters.length>20000||t.characters.some(c=>!validString(c,1))||new Set(t.characters).size!==t.characters.length)throw Error('Invalid character table');
