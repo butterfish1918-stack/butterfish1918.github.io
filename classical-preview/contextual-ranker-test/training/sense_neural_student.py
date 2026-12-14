@@ -170,7 +170,8 @@ def main():
     from sklearn.decomposition import PCA
     from huggingface_hub import snapshot_download
     from transformers import AutoTokenizer,AutoModel
-    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);p.add_argument("--multitask",action="store_true");p.add_argument("--export-dir");a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);p.add_argument("--multitask",action="store_true");p.add_argument("--export-dir");p.add_argument("--export-rank",action="store_true");a=p.parse_args()
+    if a.export_rank and not a.export_dir:raise ValueError("Rank export requires encoder export")
     rows,_=read_groups(a.train);train,dev=split_rows(rows)
     torch.set_num_threads(4);torch.manual_seed(0)
     path=snapshot_download(MODEL,revision=REVISION,allow_patterns=["config.json","tokenizer.json","tokenizer_config.json","vocab.txt","special_tokens_map.json","model.safetensors"])
@@ -192,6 +193,9 @@ def main():
     def export_callback(net,tv,dv):
         from neural_context_export import export_context
         export_context(net,ids,dev,a.export_dir)
+        if a.export_rank:
+            from neural_rank_export import export_rank
+            return export_rank(train,dev,tv,dv,a.export_dir)
         return {"exported":True}
     report={"format":"athenaeum-cwn-neural-context-student-research","schema":1,"teacher":MODEL,"revision":REVISION,
             "sourceSha256":hashlib.sha256(Path(a.train).read_bytes()).hexdigest(),"train":len(train),"development":len(dev),
