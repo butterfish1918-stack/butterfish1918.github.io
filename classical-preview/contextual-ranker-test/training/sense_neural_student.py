@@ -111,33 +111,63 @@ def classify(train,dev,tv,dv,dim):
         out["rareAccuracy"]=out["rareCorrect"]/out["rareN"] if out["rareN"] else None
     return stats
 
-def run(train,dev,ids,initial,targets):
+def sense_supervision(rows):
+    # Separate word/sense identities even if the source reuses a sense ID.
+    classes=sorted({(r["word"],r["gold"]) for r in rows})
+    index={pair:i for i,pair in enumerate(classes)}
+    words=sorted({w for w,_ in classes})
+    word_ids={w:i for i,w in enumerate(words)}
+    allowed=torch.zeros((len(words),len(classes)),dtype=torch.bool)
+    for i,(w,_) in enumerate(classes):allowed[word_ids[w],i]=True
+    labels=torch.tensor([index[r["word"],r["gold"]] for r in rows],dtype=torch.long)
+    groups=torch.tensor([word_ids[r["word"]] for r in rows],dtype=torch.long)
+    return classes,allowed,labels,groups
+
+def masked_sense_loss(logits,allowed,labels):
+    if not bool(allowed.gather(1,labels[:,None]).all()):
+        raise ValueError("Gold sense absent from training inventory")
+    return nn.functional.cross_entropy(logits.masked_fill(~allowed,float("-inf")),labels)
+
+def run(train,dev,ids,initial,targets,supervision_weight=0.):
+    if supervision_weight<0:raise ValueError("Invalid supervision weight")
     torch.manual_seed(0);rng=random.Random(0)
     net=ContextStudent(len(ids)+2,initial)
-    opt=torch.optim.AdamW(net.parameters(),lr=.002,weight_decay=.01)
+    head=None
+    if supervision_weight:
+        classes,allowed,labels,groups=sense_supervision(train)
+        # Separate RNG scope retains the baseline encoder's dropout sequence.
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(1)
+            head=nn.Linear(DIM,len(classes))
+    params=list(net.parameters())+(list(head.parameters()) if head is not None else [])
+    opt=torch.optim.AdamW(params,lr=.002,weight_decay=.01)
     ts,ds=input_rows(train,ids),input_rows(dev,ids)
     keys=sorted(targets);results=[]
     for epoch in range(1,13):
-        net.train();rng.shuffle(keys);loss_sum=0.
+        net.train();rng.shuffle(keys);loss_sum=0.;sense_sum=0.
         for start in range(0,len(keys),64):
             batch=keys[start:start+64]
             gold=torch.as_tensor(np.stack([targets[i] for i in batch]))
             opt.zero_grad()
             pred=net(*batch_inputs(ts,batch,rng))
             loss=nn.functional.mse_loss(pred,gold)+.25*(1-nn.functional.cosine_similarity(pred,gold,dim=1).mean())
-            loss.backward();nn.utils.clip_grad_norm_(net.parameters(),5.);opt.step()
+            if head is not None:
+                sense=masked_sense_loss(head(pred),allowed[groups[batch]],labels[batch])
+                sense_sum+=float(sense.detach())*len(batch)
+                loss=loss+supervision_weight*sense
+            loss.backward();nn.utils.clip_grad_norm_(params,5.);opt.step()
             loss_sum+=float(loss.detach())*len(batch)
         print("NEURAL_STUDENT_EPOCH",epoch,loss_sum/len(keys),flush=True)
         if epoch in (6,12):
             tv,dv=predict(net,ts),predict(net,ds)
-            results.append({"epoch":epoch,"trainLoss":loss_sum/len(keys),"classifiers":classify(train,dev,tv,dv,DIM)})
-    return {"parameters":sum(p.numel() for p in net.parameters()),"float32WeightBytes":4*sum(p.numel() for p in net.parameters()),"checkpoints":results}
+            results.append({"epoch":epoch,"trainLoss":loss_sum/len(keys),"trainSenseLoss":sense_sum/len(keys) if head is not None else None,"classifiers":classify(train,dev,tv,dv,DIM)})
+    return {"supervisionWeight":supervision_weight,"trainingOnlyHeadParameters":sum(p.numel() for p in head.parameters()) if head is not None else 0,"parameters":sum(p.numel() for p in net.parameters()),"float32WeightBytes":4*sum(p.numel() for p in net.parameters()),"checkpoints":results}
 
 def main():
     from sklearn.decomposition import PCA
     from huggingface_hub import snapshot_download
     from transformers import AutoTokenizer,AutoModel
-    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--train",required=True);p.add_argument("--report",required=True);p.add_argument("--multitask",action="store_true");a=p.parse_args()
     rows,_=read_groups(a.train);train,dev=split_rows(rows)
     torch.set_num_threads(4);torch.manual_seed(0)
     path=snapshot_download(MODEL,revision=REVISION,allow_patterns=["config.json","tokenizer.json","tokenizer_config.json","vocab.txt","special_tokens_map.json","model.safetensors"])
@@ -165,6 +195,9 @@ def main():
                            "Student learns contextual vectors, downstream classifiers fit supervised training senses; no claim of teacher parity",
                            "Weight bytes exclude classifier, character index and runtime; no browser export",
                            "Development comparison, not independent evaluation or production assertions"]}
+    if a.multitask:
+        report["multitask"]=[run(train,dev,ids,initial,targets,supervision_weight=w) for w in (.5,1.)]
+        report["limitations"].append("Auxiliary head trained only on training senses, masked per headword; excluded from inference parameter count and downstream classifier")
     Path(a.report).write_text(json.dumps(report,ensure_ascii=False)+"\n",encoding="utf-8")
     print("CWN_NEURAL_STUDENT "+json.dumps(report,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()
