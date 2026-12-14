@@ -334,4 +334,10 @@ B41–B44 are additionally covered by the scanner subprocess CTest target. The a
 | B47 | Instantiated component reports mismatched identity or version | Refuse replacement; explicit rescan/retry required |
 | B48 | Device or session changes during asynchronous creation, including a failed callback | Reject stale result before attributing failure to the component; preserve the prior classification |
 
-The B01–B48 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B49 | Audio callbacks stop beyond the watchdog deadline and resume before the next UI tick | Latch interruption before processing the returning block; stop transport and retain partial recordings |
+| B50 | Reconnect the interface or change the device format while a recording chooser is open | Invalidate the captured device generation; refuse stale recording initiation |
+| B51 | Processor throws during device reset, release or preparation, or rejects the new bus layout | Contain exception; keep processor state and refuse audio processing through incomplete graph; report need to inspect plugins and reopen device |
+| B52 | Change audio device while recording chooser or archive work is active | Refuse conflicting device-settings operation |
+| B53 | Return to a supported device format after a previous graph-preparation failure | Only successful preparation and approved route permit audio; no automatic transport restart |
+
+The B01–B53 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
