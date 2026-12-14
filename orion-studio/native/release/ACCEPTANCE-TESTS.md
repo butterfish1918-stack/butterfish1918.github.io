@@ -347,4 +347,12 @@ B41–B44 are additionally covered by the scanner subprocess CTest target. The a
 | B58 | Recovery source changes during copy or is a symbolic link | Refuse that stream and retain the original |
 | B59 | Completed recording journal cannot be deleted | Report remaining journal without treating successful audio commit as failed |
 
-The B01–B59 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
+| B60 | Start ordinary mono or stereo capture and terminate the application before writer finalization | A version-two journal identifies the original WAV, channel count, rate and frame ceiling; copy complete available frames only |
+| B61 | Recover interrupted 24-bit mono WAV with incomplete trailing frame or finalized odd-byte data length | Preserve complete PCM frames and correct RIFF padding; do not convert to stereo |
+| B62 | Start vinyl capture longer than ten minutes and interrupt it | Recovery accepts the recorded frame ceiling; original staging capture stays unchanged; markers and archive metadata are not reconstructed |
+| B63 | Open recovery journal for a direct recording still owned by another instance | Refuse while journal lock is held |
+| B64 | Complete and verify a normal direct recording | Remove its journal only after verification; retain journal if recording failed or deletion failed |
+| B65 | Restart with retained recording journals | Offer review or defer; no automatic recovery, import, deletion or overwrite |
+| B66 | Read legacy version-one performance print journal | Preserve backward-compatible multitrack recovery |
+
+The B01–B66 tables are manual/integration acceptance checklists, not a claim that all cases have been exercised in a running Windows GUI. Library discovery runs in a worker. Normal installation resolves the exact cached component without an explicit in-process discovery pass; JUCE and the plugin may still execute discovery internally during instantiation. Live instantiation, recall and processing remain in the DAW process. This is crash containment, not an operating-system security sandbox.
