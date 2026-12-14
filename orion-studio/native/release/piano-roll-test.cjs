@@ -24,3 +24,18 @@ assert.equal(run([0,1],{kind:'accent',grid:1,amount:12}).selection[0].vel,102);a
 console.log('Clipboard, rectangle selection, deterministic velocity humanisation and accents passed');
 
 const same=vm.runInNewContext(code+'\nsameRollNotes');assert.ok(same(notes,run([0],{kind:'move',steps:0,pitch:0}).notes));assert.equal(run([0],{kind:'velocity',delta:1}).notes[0].pitch,60);assert.equal(extra.boxRollNotes(notes,16,2,2,60,60).length,0);assert.equal(extra.boxRollNotes(notes,16,1,3,61,60).length,0);console.log('Stable order, zero-area rectangle and no-op comparisons passed');
+
+const transactions=vm.runInNewContext(code+'\n({validateCompositionNotes,checkedCompositionEdit})');
+let project={tracks:[{activePattern:0,patterns:[{cycle:16,notes:notes.map(n=>({...n}))}]}]};
+const snapshot=JSON.stringify(project),rollback=p=>{project=p};
+assert.throws(()=>transactions.checkedCompositionEdit(project,()=>{project.tracks[0].patterns[0].notes.push({...notes[0]})},rollback),/Duplicate note/);
+assert.equal(JSON.stringify(project),snapshot);
+assert.throws(()=>transactions.checkedCompositionEdit(project,()=>{project.tracks[0].patterns[0].notes[0].dur=0;throw Error('Injected mutation failure')},rollback),/Injected mutation failure/);
+assert.equal(JSON.stringify(project),snapshot);
+assert.equal(transactions.checkedCompositionEdit(project,()=>{},rollback).changed,false);
+const valid=transactions.checkedCompositionEdit(project,()=>{project.tracks[0].patterns[0].notes[0].vel=110},rollback);
+assert.equal(valid.before,snapshot);assert.equal(valid.changed,true);
+assert.throws(()=>transactions.checkedCompositionEdit(project,()=>{project.tracks[0].patterns[0].notes[0].cents=Infinity},rollback),/Invalid note/);
+assert.equal(project.tracks[0].patterns[0].notes[0].vel,110);assert.equal(project.tracks[0].patterns[0].notes[0].cents,12);
+assert.throws(()=>extra.copyRollNotes(notes,[2]),/Select notes/);assert.equal(extra.copyRollNotes(notes,[0,0]).length,1);
+console.log('Composition mutation rollback, no-op detection and selection bounds passed');
