@@ -4,6 +4,9 @@
 namespace orion {
 // Preserve a command that arrived while the message thread was trying to acquire the engine lock.
 inline void retryMidiTransport(std::atomic<int>& pending,int command) noexcept{if(command){int empty=0;pending.compare_exchange_strong(empty,command);}}
+// Pedals and channel-mode releases must reach the instrument, not just the fader mapper.
+constexpr bool liveMidiController(int cc)noexcept{return cc==64||cc==66||cc==67||cc==120||cc==121||cc==123;}
+constexpr bool midiInputLossStops(bool externalTransport,bool playing,bool liveRoute,bool inputPresent)noexcept{return !inputPresent&&(externalTransport||(playing&&liveRoute));}
 struct HardwareSettings {bool clock=false,transport=false;int inputTrack=-1,cc=-1,ccChannel=0;};
 inline void validateHardware(const HardwareSettings& h,int tracks){
  if(h.clock&&h.transport)throw std::runtime_error("Choose clock master OR incoming transport to avoid MIDI transport feedback");
