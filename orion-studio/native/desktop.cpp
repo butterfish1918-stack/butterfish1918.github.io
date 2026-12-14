@@ -233,7 +233,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  std::unique_ptr<juce::FileChooser> chooser;
  orion::DiscoveryCache pluginDiscovery;bool scanActive=false;
  std::unique_ptr<orion::Engine> engine=std::make_unique<orion::Engine>();
- struct Slot {std::unique_ptr<juce::AudioPluginInstance> instance;juce::PluginDescription description;std::vector<orion::ParameterLane> automation;orion::PluginAB comparison;std::optional<orion::RackPlugin> deferred;juce::String deferReason;orion::EffectAudition audition;float wet=1.f;std::vector<float> baseline;std::array<orion::StereoDelay,8> outputAlign;std::array<int,8> busChannels{};orion::StereoDelay keyAlign;int keyChannels=0,plannedFxLatency=0;orion::InsertTiming plannedInsert;bool ready=false;};
+ struct Slot {std::unique_ptr<juce::AudioPluginInstance> instance;juce::PluginDescription description;std::vector<orion::ParameterLane> automation;orion::PluginAB comparison;std::optional<orion::RackPlugin> deferred;juce::String deferReason;orion::EffectAudition audition;float wet=1.f;std::vector<float> baseline;std::array<orion::StereoDelay,8> outputAlign;std::array<int,8> busChannels{};orion::StereoDelay keyAlign;int keyChannels=0,plannedFxLatency=0;orion::InsertTiming plannedInsert;orion::BusTopology plannedBuses;bool ready=false;};
  struct Channel {orion::ChannelMix mix;orion::Automation automation;Slot synth;std::array<Slot,3> extraSynth;std::array<orion::LayerSettings,4> layers{};std::array<orion::OutputRoutes,4> outputs{orion::defaultOutputs(),orion::defaultOutputs(),orion::defaultOutputs(),orion::defaultOutputs()};orion::Performer performer;std::array<orion::Sidechain,2> sidechains{};int group=-1;orion::BleedRow bleed{};std::array<orion::BleedPath,16> bleedPaths;orion::RoomPlacement placement;orion::MicSettings microphones;orion::MicStrip micStrip;orion::SoundcheckSettings calibration;orion::SoundcheckStrip soundcheck;int midiChannel=0;std::array<std::array<orion::BleedPath,orion::roomPathCount>,16> roomPaths;orion::StereoDelay preMixAlign,tapeAlign;orion::TapeTrack tapeTrack;std::array<Slot,2> fx;std::array<Slot,4> rec;bool committed=false;std::array<orion::MidiTimeline,4> midi;orion::StereoDelay inputAlign;std::array<int,4> plannedLayerLatency{};orion::StereoDelay align,clipAlign;};
  std::vector<orion::AudioClip> audioClips;uint64_t clipRevision=0;juce::TimeSliceThread readThread{"ORION WAV read-ahead"};std::vector<std::unique_ptr<WaveReadAhead>> readAhead;std::vector<std::unique_ptr<WaveReadAhead>> reviewReaders;float reviewGain=1.f;uint64_t reviewFrame=0,reviewFirst=0,reviewEnd=0;bool reviewPlaying=false,reviewFailed=false;uint64_t archiveReviewToken=0,archiveReviewSerial=0;std::atomic<uint64_t> diskUnderruns{0};bool diskFault=false;
  struct PrintTrack:orion::StreamPrintProgress {int track=0;juce::File file,dryFile,wetPartial,dryPartial;std::unique_ptr<WaveWriteAhead> wet,dry;orion::StreamPrintProgress dryProgress;};
@@ -450,19 +450,24 @@ class Player final : public juce::Component, public juce::AudioSource, private j
   for(size_t i=0;i<session.tracks.size();i++){auto& c=channels[i];int a=c.committed?0:tape.enabled?boundary+orion::tapeLatency(sampleRate):raw[i];int b=slotLatency(c.fx[0]),d=slotLatency(c.fx[1]);if(!valid(a)||!valid(b)||!valid(d)||int64_t(b)+d>orion::maxCompensation)return false;synth[i]=a;effects[i]=b+d;}
   int a=slotLatency(masterFx[0]),b=slotLatency(masterFx[1]);if(!valid(a)||!valid(b)||int64_t(a)+b>orion::maxCompensation)return false;std::array<int,4> gl{};if(!groupLatencies(gl))return false;master=a+b+*std::max_element(gl.begin(),gl.end());return master<=orion::maxCompensation;
  }
+ static orion::BusTopology pluginBuses(const juce::AudioPluginInstance& p) noexcept{
+  orion::BusTopology result;
+  for(bool input:{true,false}){auto& buses=input?result.inputs:result.outputs;for(int i=0;i<p.getBusCount(input);++i){int n=p.getChannelCountOfBus(input,i);if(i<int(buses.size()))buses[size_t(i)]=n;else if(n!=0)result.extraEnabled=true;}}
+  return result;
+ }
  static orion::InsertTiming insertTiming(const Slot& sl) noexcept{
   if(!sl.ready||!sl.instance)return {};
   return {slotLatency(sl),sl.instance->getTotalNumInputChannels(),sl.instance->getTotalNumOutputChannels()};
  }
  static bool insertUnchanged(const Slot& sl) noexcept{
   if(!sl.ready||!sl.instance)return sl.plannedInsert.inputs==0;
-  return sl.plannedInsert.matches(insertTiming(sl));
+  return sl.plannedInsert.matches(insertTiming(sl))&&sl.plannedBuses.matches(pluginBuses(*sl.instance),false);
  }
  bool latencyUnchanged()const noexcept {
   for(size_t i=0;i<session.tracks.size();i++){const auto& c=channels[i];if(!c.committed)for(const auto& sl:c.rec)if(!insertUnchanged(sl))return false;for(const auto& sl:c.fx)if(!insertUnchanged(sl))return false;}
   for(const auto& g:groups)for(const auto& sl:g.fx)if(!insertUnchanged(sl))return false;
   for(const auto& sl:masterFx)if(!insertUnchanged(sl))return false;
-  for(size_t i=0;i<session.tracks.size();i++)if(!channels[i].committed)for(int k=0;k<4;k++){auto& sl=instrumentSlot(channels[i],k);if(slotLatency(sl)!=channels[i].plannedLayerLatency[k])return false;if(sl.ready&&sl.instance){for(int b=0;b<8;b++)if((b<sl.instance->getBusCount(false)?sl.instance->getChannelCountOfBus(false,b):0)!=sl.busChannels[b])return false;if(sl.instance->getTotalNumOutputChannels()>16)return false;}}
+  for(size_t i=0;i<session.tracks.size();i++)if(!channels[i].committed)for(int k=0;k<4;k++){auto& sl=instrumentSlot(channels[i],k);if(slotLatency(sl)!=channels[i].plannedLayerLatency[k])return false;if(sl.ready&&sl.instance){if(!sl.plannedBuses.matches(pluginBuses(*sl.instance),true)||sl.instance->getTotalNumOutputChannels()>16)return false;}}
   std::array<int,4> gl{};if(!groupLatencies(gl)||gl!=groupTiming.latency)return false;
   if(tape.enabled){std::array<int,16> raw{};int boundary=0;if(!rawRecordingLatencies(raw,boundary)||raw!=tapeRawLatency||boundary!=tapeBoundary)return false;}
   std::array<int,16> synth{},fx{};int master=0;if(!readLatencies(synth,fx,master)||master!=latencyPlan.master||latencyPlan.tracks!=int(session.tracks.size()))return false;
@@ -470,7 +475,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  }
  void prepareLatency(){std::array<int,16> synth{},fx{};int master=0;if(!readLatencies(synth,fx,master))throw std::runtime_error("Plugin latency exceeds supported bounds.");
   auto timing=orion::planMixTiming(int(session.tracks.size()),synth,fx,master);auto plan=timing.final;
-  eachSlot([&](Slot& sl,bool instrument){if(!instrument){sl.plannedInsert=insertTiming(sl);if(sl.ready&&sl.instance&&!sl.plannedInsert.validEffect())throw std::runtime_error("Unsupported insert channel layout or latency; inspect plugin routing.");}});
+  eachSlot([&](Slot& sl,bool instrument){if(sl.ready&&sl.instance){sl.plannedBuses=pluginBuses(*sl.instance);if(!sl.plannedBuses.valid(instrument))throw std::runtime_error("Unsupported plugin bus topology; inspect routing.");}else sl.plannedBuses={};if(!instrument){sl.plannedInsert=insertTiming(sl);if(sl.ready&&sl.instance&&!sl.plannedInsert.validEffect())throw std::runtime_error("Unsupported insert channel layout or latency; inspect plugin routing.");}});
   int global=sourceLatency();size_t budget=0;tapeRawLatency={};if(!rawRecordingLatencies(tapeRawLatency,tapeBoundary))throw std::runtime_error("Invalid recording latency");
   auto reserveDelay=[&](orion::StereoDelay& d,int n){budget+=size_t(n)*2*sizeof(float);if(budget>128*1024*1024)throw std::runtime_error("Compensation buffers exceed 128 MiB; simplify routing.");d.prepare(n);};
   for(size_t i=0;i<channels.size();i++){auto& c=channels[i];bool active=i<session.tracks.size()&&!c.committed;reserveDelay(c.align,plan.channelDelay[i]);reserveDelay(c.clipAlign,plan.clipDelay[i]);reserveDelay(c.inputAlign,active?global:0);reserveDelay(c.preMixAlign,timing.pre[i]);reserveDelay(c.tapeAlign,active&&tape.enabled?tapeBoundary-tapeRawLatency[i]:0);if(active&&tape.enabled){budget+=size_t(orion::tapeBufferSize(sampleRate))*2*sizeof(float);if(budget>128*1024*1024)throw std::runtime_error("Tape and compensation buffers exceed 128 MiB.");}c.tapeTrack.prepare(sampleRate,active&&tape.enabled);c.micStrip.prepare(active?c.microphones:orion::MicSettings{},sampleRate);c.soundcheck.prepare(c.calibration,sampleRate);
@@ -506,7 +511,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
    for(int b=1;b<std::min(8,layout.outputBuses.size());b++){auto candidate=layout;candidate.outputBuses.set(b,juce::AudioChannelSet::stereo());if(p.setBusesLayout(candidate)){layout=candidate;continue;}candidate.outputBuses.set(b,juce::AudioChannelSet::mono());if(p.setBusesLayout(candidate))layout=candidate;}
    if(p.getTotalNumInputChannels()!=0||p.getTotalNumOutputChannels()<1||p.getTotalNumOutputChannels()>16)return false;
   }
-  p.setRateAndBufferSizeDetails(sampleRate,maxBlock);p.prepareToPlay(sampleRate,maxBlock);return true;
+  if(!pluginBuses(p).valid(isInstrument))return false;p.setRateAndBufferSizeDetails(sampleRate,maxBlock);p.prepareToPlay(sampleRate,maxBlock);return pluginBuses(p).valid(isInstrument);
  }
 
  static juce::File libraryFile(){return studioProfileDirectory().getChildFile("Plugin library.txt");}
@@ -661,7 +666,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
  }
  void processSlot(Slot& sl,juce::AudioBuffer<float>& work,orion::MidiTimeline* timeline,int n,const orion::Sidechain* route=nullptr,bool liveInput=false){if(!sl.ready||!sl.instance)return;
   if(!timeline&&!insertUnchanged(sl)){renderFault=true;work.clear();return;}
-  if(timeline&&(sl.instance->getTotalNumInputChannels()!=0||sl.instance->getTotalNumOutputChannels()!=work.getNumChannels())){renderFault=true;work.clear();return;}
+  if(timeline&&(!sl.plannedBuses.matches(pluginBuses(*sl.instance),true)||sl.instance->getTotalNumInputChannels()!=0||sl.instance->getTotalNumOutputChannels()!=work.getNumChannels())){renderFault=true;work.clear();return;}
   bool audition=!timeline&&work.getNumChannels()==2&&sl.audition.enabled;
   bool blend=!timeline&&work.getNumChannels()==2&&sl.wet<1.f;
   if(audition||blend){if(slotLatency(sl)!=sl.audition.latency){renderFault=true;work.clear();return;}for(int c=0;c<2;c++)auditionScratch.copyFrom(c,0,work,c,0,n);sl.audition.reference.process(auditionScratch.getWritePointer(0),auditionScratch.getWritePointer(1),n);if(audition&&sl.audition.bypass){for(int c=0;c<2;c++)work.copyFrom(c,0,auditionScratch,c,0,n);return;}}
@@ -672,7 +677,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
    std::copy_n(work.getReadPointer(0),n,ptr[0]);std::copy_n(work.getReadPointer(1),n,ptr[1]);
    if(route&&route->source>=0&&route->source<int(session.tracks.size())){const float* a=keyBus.getReadPointer(2*route->source),*b=keyBus.getReadPointer(2*route->source+1);orion::copySidechain(*route,keyChannels,a,b,ptr[2],ptr[3],n);sl.keyAlign.process(ptr[2],ptr[3],n);}
    juce::AudioBuffer<float> combined(ptr,2+keyChannels,n);sl.instance->processBlock(combined,midiBuffer);work.copyFrom(0,0,ptr[0],n);work.copyFrom(1,0,ptr[1],n);
-  }else if(!timeline&&work.getNumChannels()==2&&keyChannels!=0){work.clear();}
+  }else if(!timeline&&work.getNumChannels()==2&&keyChannels!=0){renderFault=true;work.clear();}
   else sl.instance->processBlock(work,midiBuffer);
   for(int ch=0;ch<work.getNumChannels();ch++){auto* p=work.getWritePointer(ch);for(int i=0;i<n;i++)if(!std::isfinite(p[i])){p[i]=0;renderFault=true;}}
   if(blend)orion::blendInsert(work.getWritePointer(0),work.getWritePointer(1),auditionScratch.getReadPointer(0),auditionScratch.getReadPointer(1),n,sl.wet);
@@ -3464,7 +3469,8 @@ class Player final : public juce::Component, public juce::AudioSource, private j
    // First render and route immutable instrument outputs; only then process recording destinations.
    for(size_t i=0;i<session.tracks.size();i++){auto& c=channels[i];if(c.committed||hasInstrument(c)||(printing&&printing->reamping(int(i)))){std::fill_n(ls[i],n,0.f);std::fill_n(rs[i],n,0.f);}else c.inputAlign.process(ls[i],rs[i],n);}
    for(size_t i=0;i<session.tracks.size();i++){auto& c=channels[i];if(c.committed||(printing&&printing->reamping(int(i))))continue;for(int k=0;k<4;k++){auto& sl=instrumentSlot(c,k);if(!sl.ready||!sl.instance)continue;
-     int count=sl.instance->getTotalNumOutputChannels();if(count<1||count>16)continue;layerBus.clear(0,n);float* ptrs[16];for(int ch=0;ch<count;ch++)ptrs[ch]=layerBus.getWritePointer(ch);juce::AudioBuffer<float> layerWork(ptrs,count,n);processSlot(sl,layerWork,&c.midi[k],n,nullptr,!printing&&k==0&&hardware.inputTrack==int(i));
+     int count=sl.instance->getTotalNumOutputChannels();if(count<1||count>16){renderFault=true;continue;}layerBus.clear(0,n);float* ptrs[16];for(int ch=0;ch<count;ch++)ptrs[ch]=layerBus.getWritePointer(ch);juce::AudioBuffer<float> layerWork(ptrs,count,n);processSlot(sl,layerWork,&c.midi[k],n,nullptr,!printing&&k==0&&hardware.inputTrack==int(i));
+     if(renderFault||!sl.plannedBuses.matches(pluginBuses(*sl.instance),true)||slotLatency(sl)!=c.plannedLayerLatency[k]){renderFault=true;transport=false;if(printing)printing->failed=true;if(writer)recordingFault=true;b.clearActiveBufferRegion();return;}
      int offset=0;for(int b=0;b<8;b++){int countBus=sl.busChannels[b];if(countBus<1)continue;int dest=orion::outputTarget(c.outputs[k][b],int(i));if((countBus==1||countBus==2)&&offset+countBus<=count&&dest>=0&&dest<int(session.tracks.size())&&!channels[dest].committed){clipBus.clear(0,n);auto* a=clipBus.getWritePointer(0);auto* bptr=clipBus.getWritePointer(1);std::copy_n(ptrs[offset],n,a);std::copy_n(ptrs[offset+(countBus==2?1:0)],n,bptr);sl.outputAlign[b].process(a,bptr,n);orion::sumOutput(c.outputs[k][b],c.layers[k],a,bptr,ls[dest],rs[dest],n);}offset+=countBus;}
    }}
    if(printing&&printing->reampData){int i=printing->reampTrack;orion::copyReampBlock(*printing->reampData,ls[i],rs[i],n,automationFrame);channels[i].inputAlign.process(ls[i],rs[i],n);}
@@ -3474,6 +3480,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
      source->cache.consumeBefore(automationFrame+uint64_t(n));channels[i].inputAlign.process(ls[i],rs[i],n);
     }
    }
+    if(renderFault||!latencyUnchanged()){if(printing)printing->failed=true;if(writer)recordingFault=true;transport=false;latencyFault=true;b.clearActiveBufferRegion();return;}
     for(size_t i=0;i<session.tracks.size();i++)captureDry(int(i),ls[i],rs[i],n);
     profile.mark(orion::AudioStage::Instruments);
     // Acoustic spill uses immutable direct signals at the aligned instrument boundary, never other microphone sums.
@@ -3497,6 +3504,7 @@ class Player final : public juce::Component, public juce::AudioSource, private j
     }
    }
    profile.mark(orion::AudioStage::Recording);
+   if(renderFault||!latencyUnchanged()){if(printing)printing->failed=true;if(writer)recordingFault=true;transport=false;latencyFault=true;b.clearActiveBufferRegion();return;}
    for(size_t i=0;i<session.tracks.size();i++){auto& c=channels[i];if(!c.committed){c.soundcheck.inspect(6,ls[i],rs[i],n);if(printing&&c.calibration.guard&&c.soundcheck.overloaded()&&std::any_of(printing->takes.begin(),printing->takes.end(),[&](auto& t){return t.track==int(i);}))printing->failed=true;}capturePerformance(int(i),ls[i],rs[i],n);clipBus.clear(0,n);auto* cl=clipBus.getWritePointer(0);auto* cr=clipBus.getWritePointer(1);for(size_t ciIndex=0;ciIndex<clipTrackIndex.counts[i];++ciIndex){auto ci=clipTrackIndex.indices[i][ciIndex];auto& clip=audioClips[ci];if(clip.spec.take&&(!clip.spec.active||!c.committed))continue;if(clip.resident())clip.mix(cl,cr,n,automationFrame,sampleRate,session.bpm);else if(ci>=readAhead.size()||!readAhead[ci]||readAhead[ci]->failed.load()||!orion::mixReadAhead(clip.spec,readAhead[ci]->cache,clip.diskFrames,clip.diskRate,cl,cr,n,automationFrame,sampleRate,session.bpm)){diskUnderruns.fetch_add(1,std::memory_order_relaxed);diskFault=true;transport=false;if(printing)printing->failed=true;if(writer)recordingFault=true;b.clearActiveBufferRegion();return;}}c.clipAlign.process(cl,cr,n);for(int j=0;j<n;j++){ls[i][j]+=cl[j];rs[i][j]+=cr[j];}c.preMixAlign.process(ls[i],rs[i],n);keyBus.copyFrom(int(2*i),0,ls[i],n);keyBus.copyFrom(int(2*i+1),0,rs[i],n);}
    profile.mark(orion::AudioStage::Takes);
    for(size_t i=0;i<session.tracks.size();i++){auto& c=channels[i];float* ptr[2]={ls[i],rs[i]};juce::AudioBuffer<float> work(ptr,2,n);for(int k=0;k<2;k++)processSlot(c.fx[k],work,nullptr,n,&c.sidechains[k]);c.align.process(ls[i],rs[i],n);
