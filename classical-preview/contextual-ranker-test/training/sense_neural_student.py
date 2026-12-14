@@ -128,7 +128,7 @@ def masked_sense_loss(logits,allowed,labels):
         raise ValueError("Gold sense absent from training inventory")
     return nn.functional.cross_entropy(logits.masked_fill(~allowed,float("-inf")),labels)
 
-def run(train,dev,ids,initial,targets,supervision_weight=0.):
+def run(train,dev,ids,initial,targets,supervision_weight=0.,evaluate_extra=None,epochs=12):
     if supervision_weight<0:raise ValueError("Invalid supervision weight")
     torch.manual_seed(0);rng=random.Random(0)
     net=ContextStudent(len(ids)+2,initial)
@@ -143,7 +143,8 @@ def run(train,dev,ids,initial,targets,supervision_weight=0.):
     opt=torch.optim.AdamW(params,lr=.002,weight_decay=.01)
     ts,ds=input_rows(train,ids),input_rows(dev,ids)
     keys=sorted(targets);results=[]
-    for epoch in range(1,13):
+    if epochs not in (6,12):raise ValueError("Invalid epoch count")
+    for epoch in range(1,epochs+1):
         net.train();rng.shuffle(keys);loss_sum=0.;sense_sum=0.
         for start in range(0,len(keys),64):
             batch=keys[start:start+64]
@@ -160,7 +161,9 @@ def run(train,dev,ids,initial,targets,supervision_weight=0.):
         print("NEURAL_STUDENT_EPOCH",epoch,loss_sum/len(keys),flush=True)
         if epoch in (6,12):
             tv,dv=predict(net,ts),predict(net,ds)
-            results.append({"epoch":epoch,"trainLoss":loss_sum/len(keys),"trainSenseLoss":sense_sum/len(keys) if head is not None else None,"classifiers":classify(train,dev,tv,dv,DIM)})
+            checkpoint={"epoch":epoch,"trainLoss":loss_sum/len(keys),"trainSenseLoss":sense_sum/len(keys) if head is not None else None,"classifiers":classify(train,dev,tv,dv,DIM)}
+            if evaluate_extra is not None:checkpoint["fusion"]=evaluate_extra(net,tv,dv)
+            results.append(checkpoint)
     return {"supervisionWeight":supervision_weight,"trainingOnlyHeadParameters":sum(p.numel() for p in head.parameters()) if head is not None else 0,"parameters":sum(p.numel() for p in net.parameters()),"float32WeightBytes":4*sum(p.numel() for p in net.parameters()),"checkpoints":results}
 
 def main():
